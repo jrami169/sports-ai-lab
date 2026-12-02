@@ -34,7 +34,9 @@ from src.core.db.models import (
 )
 from src.core.evals.picks import (
     MARKET_LABELS,
+    classify_confidence_label,
     get_staking_config,
+    rank_event_picks,
     summarize_paper_trading,
 )
 from src.core.evals.value import evaluate_selection_value, remove_vig_proportional
@@ -365,12 +367,18 @@ def collect_dashboard_data(
                 PaperPick.event_id.in_(event_ids),
                 PaperPick.status != "void_leakage",
             )
-            .order_by(PaperPick.ev.desc(), PaperPick.id.asc())
+            .order_by(PaperPick.stake_kelly.desc(), PaperPick.ev.desc(), PaperPick.id.asc())
         ).all()
+        pick_ranks = rank_event_picks(pick_rows)
         for pk in pick_rows:
+            rank = pick_ranks.get(int(pk.id), 1)
             picks_by_event.setdefault(pk.event_id, []).append(
                 {
                     "id": pk.id,
+                    "pick_rank": rank,
+                    "is_principal": rank == 1,
+                    "tier": "principal" if rank == 1 else "secundario",
+                    "confidence_label": classify_confidence_label(float(pk.stake_kelly)),
                     "market": pk.market,
                     "market_label": MARKET_LABELS.get(pk.market, pk.market),
                     "selection": pk.selection,
@@ -388,9 +396,12 @@ def collect_dashboard_data(
                     "pnl_flat": pk.pnl_flat,
                 }
             )
+        for ev_list in picks_by_event.values():
+            ev_list.sort(key=lambda item: (item["pick_rank"], item["id"]))
 
     matches: list[dict[str, Any]] = []
     leagues_present: set[str] = set()
+    league_match_counts: dict[str, int] = {}
     today_str = ref_today.isoformat()
     today_count = 0
     briefs_ok_count = 0
@@ -404,7 +415,9 @@ def collect_dashboard_data(
         is_today = ev_date_str == today_str
         if is_today:
             today_count += 1
-        leagues_present.add(str(r["league_name"]))
+        lg_name = str(r["league_name"])
+        leagues_present.add(lg_name)
+        league_match_counts[lg_name] = league_match_counts.get(lg_name, 0) + 1
 
         m_preds = preds_by_event.get(eid, {})
         m_elo = elo_by_event.get(eid, {})
@@ -556,6 +569,8 @@ def collect_dashboard_data(
                 "value_hits": sorted(match_value_hits, key=lambda x: -(x["ev"] or 0.0)),
                 "has_value": len(match_value_hits) > 0,
                 "picks": ev_picks,
+                "principal_pick": ev_picks[0] if ev_picks else None,
+                "secondary_picks": ev_picks[1:] if len(ev_picks) > 1 else [],
                 "has_picks": len(ev_picks) > 0,
                 "kelly_exposure": ev_kelly_exposure,
                 "flat_exposure": ev_flat_exposure,
@@ -572,7 +587,14 @@ def collect_dashboard_data(
 
     all_value_signals.sort(key=lambda x: (not x["is_today"], -(x["ev"] or 0.0)))
     today_value_signals = [v for v in all_value_signals if v["is_today"]]
-    all_active_picks.sort(key=lambda x: (not x["is_today"], -(x["ev"] or 0.0)))
+    all_active_picks.sort(
+        key=lambda x: (
+            not x["is_today"],
+            not x["is_principal"],
+            -float(x["stake_kelly"]),
+            -(x["ev"] or 0.0),
+        )
+    )
     today_active_picks = [p for p in all_active_picks if p["is_today"]]
 
     # Resumen Paper Trading + Curva SVG determinista
@@ -580,10 +602,14 @@ def collect_dashboard_data(
     staking_cfg = get_staking_config()
 
     def _build_svg_curve(points: list[dict[str, Any]]) -> dict[str, Any]:
-        w, h, pad_x, pad_y = 640, 170, 56, 20
+        w, h, pad_x, pad_y = 640, 175, 56, 20
         if len(points) < 2:
             return {"has_data": False, "width": w, "height": h, "pad_x": pad_x, "pad_y": pad_y}
-        vals = [p["kelly"] for p in points] + [p["flat"] for p in points]
+        vals = (
+            [p["kelly"] for p in points]
+            + [p.get("kelly_principal", p["kelly"]) for p in points]
+            + [p["flat"] for p in points]
+        )
         y_min = min(vals)
         y_max = max(vals)
         span = max(y_max - y_min, 5.0)
@@ -608,6 +634,9 @@ def collect_dashboard_data(
             "y_max_label": f"{y_hi:.1f} u",
             "y_min_label": f"{y_lo:.1f} u",
             "kelly_poly": " ".join(_xy(i, p["kelly"]) for i, p in enumerate(points)),
+            "kelly_principal_poly": " ".join(
+                _xy(i, p.get("kelly_principal", p["kelly"])) for i, p in enumerate(points)
+            ),
             "flat_poly": " ".join(_xy(i, p["flat"]) for i, p in enumerate(points)),
         }
 
@@ -907,6 +936,7 @@ def collect_dashboard_data(
         "market_validation_mode": val_mode,
         "market_validation_rows": market_validation_rows,
         "leagues": sorted(leagues_present),
+        "league_counts": league_match_counts,
         "matches": matches,
         "value_signals": all_value_signals,
         "today_value_signals": today_value_signals,

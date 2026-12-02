@@ -142,6 +142,16 @@
       border-radius: 8px; padding: 7px 12px; font-size: 0.86rem; min-width: 220px;
     }
     .search-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .league-select-wrap {
+      display: flex; align-items: center; gap: 8px; margin-left: auto;
+    }
+    .league-select-label { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+    .league-select {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 32px 7px 12px; font-size: 0.85rem; font-weight: 600;
+      cursor: pointer; min-width: 195px;
+    }
+    .league-select:focus { outline: 2px solid var(--accent); border-color: transparent; }
 
     .toolbar-row {
       display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
@@ -283,15 +293,46 @@
 
     /* Picks Sugeridos + Gestión de Stake + Paper Trading */
     .picks-box {
-      background: rgba(34, 197, 94, 0.07);
-      border: 1px solid rgba(34, 197, 94, 0.32);
-      border-radius: 10px;
-      padding: 10px 12px;
+      background: rgba(34, 197, 94, 0.05);
+      border: 1px solid rgba(34, 197, 94, 0.28);
+      border-radius: 12px;
+      padding: 12px;
       margin-bottom: 12px;
+      display: flex; flex-direction: column; gap: 10px;
     }
     .picks-box-head {
       display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
-      font-size: 0.8rem; font-weight: 700; color: #86efac; margin-bottom: 8px;
+      font-size: 0.79rem; font-weight: 700; color: #86efac;
+    }
+    .pick-principal-card {
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(56, 189, 248, 0.08));
+      border: 1px solid rgba(52, 211, 153, 0.55);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .pick-principal-left { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .pick-principal-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .badge.principal {
+      background: rgba(250, 204, 21, 0.18); color: #fde047; border: 1px solid rgba(250, 204, 21, 0.45);
+      font-weight: 800; letter-spacing: 0.03em;
+    }
+    .badge.secondary {
+      background: rgba(148, 163, 184, 0.14); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);
+      font-weight: 600;
+    }
+    .pick-principal-title { font-size: 0.96rem; font-weight: 800; color: #f8fafc; }
+    .pick-principal-meta { font-size: 0.79rem; color: #cbd5e1; font-variant-numeric: tabular-nums; }
+    .stake-hero {
+      display: flex; flex-direction: column; align-items: flex-end; justify-content: center;
+      background: rgba(15, 23, 42, 0.8); border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 9px; padding: 6px 11px; min-width: 104px; font-variant-numeric: tabular-nums;
+    }
+    .stake-hero-val { font-size: 1.05rem; font-weight: 800; color: #38bdf8; line-height: 1.15; }
+    .stake-hero-sub { font-size: 0.7rem; color: var(--muted); }
+    .pick-secondary-section { display: flex; flex-direction: column; gap: 6px; }
+    .pick-secondary-heading {
+      font-size: 0.73rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
     }
     .pick-list { display: flex; flex-direction: column; gap: 6px; }
     .pick-row {
@@ -300,7 +341,7 @@
       padding: 6px 10px; font-size: 0.8rem;
     }
     .pick-row-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .pick-row-right { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+    .pick-row-right { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
     .stake-pill {
       background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35);
       border-radius: 6px; padding: 2px 7px; font-weight: 700; font-size: 0.76rem;
@@ -318,12 +359,42 @@
       display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
       font-size: 0.8rem; color: var(--muted);
     }
-    .bankroll-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    /* Resumen de unidades por tipo de pick (Tab 2) */
+    .tier-balance-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 12px; margin-bottom: 18px;
+    }
+    .tier-balance-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .tier-balance-card.tier-principal { border-color: rgba(250, 204, 21, 0.4); }
+    .tier-balance-card.tier-global { border-color: rgba(56, 189, 248, 0.4); }
+    .tier-card-title { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .tier-card-pnl { font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .tier-card-pnl.pos { color: #4ade80; }
+    .tier-card-pnl.neg { color: #f87171; }
+    .tier-card-pnl.neutral { color: #e2e8f0; }
+    .tier-card-row { font-size: 0.79rem; color: #cbd5e1; display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+    .tier-card-muted { font-size: 0.75rem; color: var(--muted); }
+
+    /* Tarjetas explicativas principales (Tab 3) */
+    .bankroll-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .metric-explain-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 15px 16px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .metric-explain-title { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+    .metric-explain-val { font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .metric-explain-sub { font-size: 0.81rem; color: #e2e8f0; font-variant-numeric: tabular-nums; }
+    .metric-explain-help { font-size: 0.76rem; color: var(--muted); line-height: 1.38; margin-top: 2px; border-top: 1px dashed var(--border-soft); padding-top: 6px; }
+
+    .analytics-two-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 18px; margin-bottom: 18px; }
     .curve-card {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
       padding: 14px 16px; margin-bottom: 20px;
     }
-    .curve-legend { display: flex; gap: 16px; font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+    .curve-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
     .curve-dot { display: inline-block; width: 10px; height: 10px; border-radius: 99px; margin-right: 5px; vertical-align: middle; }
   </style>
 </head>
@@ -388,39 +459,11 @@
       </div>
     </header>
 
-    <section class="kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-label">Partidos Hoy ({{ today_str }})</div>
-        <div class="kpi-value">{{ kpis.today_matches }}</div>
-        <div class="kpi-sub">{{ kpis.upcoming_matches }} programados en los próximos {{ days_ahead }} días</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">
-          <span>Picks Sugeridos Hoy</span>
-          <button type="button" class="help-tip" data-tip="Selecciones que pasan las 4 compuertas: EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}%, Edge ≥ +{{ (staking_cfg.min_edge * 100)|round(1) }}%, Prob. Modelo ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% y cuota entre {{ staking_cfg.min_odds }} y {{ staking_cfg.max_odds }}.">?</button>
-        </div>
-        <div class="kpi-value" style="color:#86efac;">{{ kpis.today_picks_count }}</div>
-        <div class="kpi-sub">Señal Kelly: {{ "%.2f"|format(kpis.today_kelly_exposure) }} u · Flat: {{ "%.1f"|format(kpis.today_flat_exposure) }} u ({{ kpis.all_picks_count }} en {{ days_ahead }}d)</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">
-          <span>Bankroll Virtual (100 u)</span>
-          <button type="button" class="help-tip" data-tip="Seguimiento simulado en unidades abstractas (inicio 100 u): las unidades Kelly 0.25x (máx 5% por pick) miden el nivel de confianza de cada pick; las exposiciones simultáneas entre partidos son acumulativas y pueden superar 100 u.">?</button>
-        </div>
-        <div class="kpi-value" style="color:#7dd3fc;">{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</div>
-        <div class="kpi-sub">Flat: {{ "%.2f"|format(paper_summary.bankroll_flat) }} u · Liquidados: {{ paper_summary.settled_picks }} · Pendientes: {{ paper_summary.pending_picks }}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-label">Cobertura de Cuotas</div>
-        <div class="kpi-value">{{ kpis.events_with_odds }} / {{ kpis.upcoming_matches }}</div>
-        <div class="kpi-sub">Partidos con cuotas pre-partido en los 5 mercados</div>
-      </div>
-    </section>
-
     <nav class="tabs" role="tablist">
       <button class="tab-btn active" data-tab="matches" role="tab">Jornada y Mercados ({{ matches|length }})</button>
       <button class="tab-btn" data-tab="radar" role="tab">Picks y Stake ({{ active_picks|length }})</button>
       <button class="tab-btn" data-tab="audit" role="tab">Rendimiento y Validación</button>
+      <button class="tab-btn" data-tab="models" role="tab">Comparación de Modelos</button>
     </nav>
 
     <!-- ==================== TAB 1: JORNADA Y MERCADOS ==================== -->
@@ -433,80 +476,27 @@
       </div>
 
       <div class="filter-bar">
-        <div class="filter-group" id="date-filters">
-          <button class="pill-btn {% if kpis.today_picks_count > 0 %}active{% endif %}" data-date="today">Hoy ({{ kpis.today_matches }})</button>
-          <button class="pill-btn {% if kpis.today_picks_count == 0 %}active{% endif %}" data-date="all">Próximos {{ days_ahead }} días ({{ matches|length }})</button>
-        </div>
-        <div class="filter-group" id="league-filters">
-          <button class="pill-btn active" data-league="all">Todas las ligas</button>
-          {% for lg in leagues %}
-            <button class="pill-btn" data-league="{{ lg }}">{{ lg }}</button>
-          {% endfor %}
-        </div>
         <div class="filter-group">
-          <button class="pill-btn" id="picks-only-btn">Solo con Picks</button>
-          <button class="pill-btn" id="value-only-btn">Solo con VALOR</button>
+          <div class="filter-group" id="date-filters">
+            <button class="pill-btn {% if kpis.today_picks_count > 0 %}active{% endif %}" data-date="today">Hoy ({{ kpis.today_matches }})</button>
+            <button class="pill-btn {% if kpis.today_picks_count == 0 %}active{% endif %}" data-date="all">Próximos {{ days_ahead }} días ({{ matches|length }})</button>
+          </div>
           <input type="search" id="search-box" class="search-input" placeholder="Buscar equipo o jugador..." />
+          <button class="pill-btn" id="toggle-ctx-btn" type="button">Expandir novedades</button>
+        </div>
+        <div class="league-select-wrap">
+          <label for="league-select" class="league-select-label">Liga:</label>
+          <select id="league-select" class="league-select" aria-label="Filtrar partidos por liga">
+            <option value="all">Todas las ligas ({{ matches|length }})</option>
+            {% for lg in leagues %}
+              <option value="{{ lg }}">{{ lg }} ({{ league_counts.get(lg, 0) }})</option>
+            {% endfor %}
+          </select>
         </div>
       </div>
 
       <div class="toolbar-row">
         <div id="match-counter"></div>
-        <div class="filter-group">
-          <button class="pill-btn active" id="view-cards-btn">Tarjetas Detalladas</button>
-          <button class="pill-btn" id="view-table-btn">Tabla Comparativa</button>
-          <button class="pill-btn" id="toggle-ctx-btn">Expandir novedades</button>
-        </div>
-      </div>
-
-      <!-- VISTA TABLA COMPARATIVA -->
-      <div id="summary-table-wrap" class="table-wrap" style="display:none;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th class="left">Fecha · Liga</th>
-              <th class="left">Partido</th>
-              <th>1X2 (Local / Emp / Visita)</th>
-              <th>Sin Empate (DNB)</th>
-              <th>Ambos Anotan</th>
-              <th>Goles Esp. (Tot)</th>
-              <th>Más 2.5</th>
-              <th>Goles L — V</th>
-              <th>Mejor Valor</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for m in matches %}
-            {% set p1x2 = m.predictions.get('1x2') %}
-            {% set pdnb = m.predictions.get('dnb') %}
-            {% set pbtts = m.predictions.get('btts') %}
-            {% set ptot = m.predictions.get('total_goals') %}
-            {% set phg = m.predictions.get('home_goals') %}
-            {% set pag = m.predictions.get('away_goals') %}
-            <tr class="summary-row"
-                data-event-id="{{ m.event_id }}"
-                data-is-today="{{ '1' if m.is_today else '0' }}"
-                data-league="{{ m.league_name }}"
-                data-has-val="{{ '1' if m.has_value else '0' }}"
-                data-has-picks="{{ '1' if m.has_picks else '0' }}"
-                data-search="{{ m.search_blob }}">
-              <td class="left">{{ m.event_date }} · <strong>{{ m.league_name }}</strong></td>
-              <td class="left"><strong>{{ m.home_name }}</strong> vs <strong>{{ m.away_name }}</strong></td>
-              <td>{% if p1x2 %}{{ "%.1f"|format(p1x2.home * 100) }}% / {{ "%.1f"|format(p1x2.draw * 100) }}% / {{ "%.1f"|format(p1x2.away * 100) }}%{% else %}—{% endif %}</td>
-              <td>{% if pdnb %}L {{ "%.1f"|format(pdnb.home * 100) }}% · V {{ "%.1f"|format(pdnb.away * 100) }}%{% else %}—{% endif %}</td>
-              <td>{% if pbtts %}{{ "%.1f"|format(pbtts.yes * 100) }}%{% else %}—{% endif %}</td>
-              <td>{% if ptot %}<strong>{{ "%.2f"|format(ptot.expected) }}</strong>{% else %}—{% endif %}</td>
-              <td>{% if ptot %}{{ "%.1f"|format(ptot.over_25 * 100) }}%{% else %}—{% endif %}</td>
-              <td>{% if phg and pag %}{{ "%.2f"|format(phg.expected) }} — {{ "%.2f"|format(pag.expected) }}{% else %}—{% endif %}</td>
-              <td>
-                {% if m.value_hits %}
-                  <span class="badge ok">{{ m.value_hits[0].selection_label }} ({{ "%+.1f"|format(m.value_hits[0].ev * 100) }}%)</span>
-                {% else %}<span class="badge muted">—</span>{% endif %}
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
       </div>
 
       <!-- VISTA TARJETAS DETALLADAS (5 MERCADOS SIN CORTES) -->
@@ -548,29 +538,57 @@
             </div>
           </div>
 
-          <!-- PICKS SUGERIDOS CON GESTIÓN DE STAKE (O NO BET) -->
-          {% if m.picks %}
+          <!-- PICKS SUGERIDOS CLASIFICADOS: PRINCIPAL + SECUNDARIOS (O NO BET) -->
+          {% if m.principal_pick %}
+          {% set pp = m.principal_pick %}
           <div class="picks-box">
             <div class="picks-box-head">
-              <span>Picks Sugeridos ({{ m.picks|length }}) · Filtro Prob ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% &amp; EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}%</span>
-              <span>Exposición partido: Kelly {{ "%.2f"|format(m.kelly_exposure) }} u · Flat {{ "%.1f"|format(m.flat_exposure) }} u</span>
+              <span>
+                1 Pick Principal{% if m.secondary_picks %} + {{ m.secondary_picks|length }} Secundario{{ 's' if m.secondary_picks|length > 1 else '' }}{% endif %}
+              </span>
+              <span>Total partido: <strong>{{ "%.2f"|format(m.kelly_exposure) }} u</strong> (Kelly) · {{ "%.1f"|format(m.flat_exposure) }} u (Flat)</span>
             </div>
-            <div class="pick-list">
-              {% for pk in m.picks %}
-              <div class="pick-row">
-                <div class="pick-row-left">
-                  <span class="badge ok">{{ pk.market_label }}</span>
-                  <strong>{{ pk.selection_label }}</strong>
-                  <span style="color:var(--muted);">Prob {{ "%.1f"|format(pk.model_prob * 100) }}% · Cuota {{ "%.2f"|format(pk.market_odds) }}</span>
+
+            <div class="pick-principal-card">
+              <div class="pick-principal-left">
+                <div class="pick-principal-badges">
+                  <span class="badge principal">★ PICK PRINCIPAL</span>
+                  <span class="badge ok">{{ pp.market_label }}</span>
+                  <span class="badge accent">Confianza {{ pp.confidence_label }}</span>
                 </div>
-                <div class="pick-row-right">
-                  <span class="ev-pos">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
-                  <span class="stake-pill">Kelly {{ "%.2f"|format(pk.stake_kelly) }} u</span>
-                  <span class="flat-pill">Flat {{ "%.1f"|format(pk.stake_flat) }} u</span>
+                <div class="pick-principal-title">{{ pp.selection_label }}</div>
+                <div class="pick-principal-meta">
+                  Prob. {{ "%.1f"|format(pp.model_prob * 100) }}% · Cuota <strong>{{ "%.2f"|format(pp.market_odds) }}</strong> · <span class="ev-pos">EV {{ "%+.1f"|format(pp.ev * 100) }}%</span>
                 </div>
               </div>
-              {% endfor %}
+              <div class="stake-hero">
+                <span class="stake-hero-val">{{ "%.2f"|format(pp.stake_kelly) }} u</span>
+                <span class="stake-hero-sub">Stake Kelly · Flat {{ "%.1f"|format(pp.stake_flat) }} u</span>
+              </div>
             </div>
+
+            {% if m.secondary_picks %}
+            <div class="pick-secondary-section">
+              <div class="pick-secondary-heading">Picks Secundarios ({{ m.secondary_picks|length }})</div>
+              <div class="pick-list">
+                {% for pk in m.secondary_picks %}
+                <div class="pick-row">
+                  <div class="pick-row-left">
+                    <span class="badge secondary">Secundario #{{ pk.pick_rank }}</span>
+                    <span class="badge ok">{{ pk.market_label }}</span>
+                    <strong>{{ pk.selection_label }}</strong>
+                    <span style="color:var(--muted);">Prob {{ "%.1f"|format(pk.model_prob * 100) }}% · Cuota {{ "%.2f"|format(pk.market_odds) }}</span>
+                  </div>
+                  <div class="pick-row-right">
+                    <span class="ev-pos">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                    <span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span>
+                    <span class="flat-pill">Flat {{ "%.1f"|format(pk.stake_flat) }} u</span>
+                  </div>
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+            {% endif %}
           </div>
           {% else %}
           <div class="no-bet-box">
@@ -771,18 +789,62 @@
 
     <!-- ==================== TAB 2: PICKS Y GESTIÓN DE STAKE ==================== -->
     <section id="tab-radar" class="tab-panel">
+      {% set t_glob = paper_summary.by_tier.global %}
+      {% set t_prin = paper_summary.by_tier.principal %}
+      {% set t_sec = paper_summary.by_tier.secundario %}
+
       <div class="section-title">
-        <span>Cartera de Picks Sellados (Prob ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% · EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}% · Edge ≥ +{{ (staking_cfg.min_edge * 100)|round(1) }}% · Cuota {{ staking_cfg.min_odds }}–{{ staking_cfg.max_odds }})</span>
+        <span>Balance de Unidades Ganadas / Perdidas (Global vs. Principales vs. Secundarios)</span>
+      </div>
+
+      <div class="tier-balance-grid">
+        {% for tkey, tcard, css_cls in [('global', t_glob, 'tier-global'), ('principal', t_prin, 'tier-principal'), ('secundario', t_sec, '')] %}
+        <div class="tier-balance-card {{ css_cls }}">
+          <div class="tier-card-title">
+            <span>{{ tcard.label }}</span>
+            {% if tkey == 'principal' %}<span class="badge principal">★ #1</span>{% elif tkey == 'secundario' %}<span class="badge secondary">#2+</span>{% else %}<span class="badge accent">TOTAL</span>{% endif %}
+          </div>
+          <div class="tier-card-pnl {% if tcard.pnl_kelly > 0 %}pos{% elif tcard.pnl_kelly < 0 %}neg{% else %}neutral{% endif %}">
+            {{ "%+.2f"|format(tcard.pnl_kelly) }} u <span style="font-size:0.78rem; font-weight:600; color:var(--muted);">Kelly</span>
+          </div>
+          <div class="tier-card-row">
+            <span>Referencia Flat (1 u):</span>
+            <strong class="{% if tcard.pnl_flat > 0 %}ev-pos{% elif tcard.pnl_flat < 0 %}ev-neg{% endif %}">{{ "%+.2f"|format(tcard.pnl_flat) }} u</strong>
+          </div>
+          <div class="tier-card-row">
+            <span>Liquidados (G / P / N):</span>
+            <span>{{ tcard.won }}G / {{ tcard.lost }}P / {{ tcard.void }}N {% if tcard.win_rate is not none %}({{ "%.1f"|format(tcard.win_rate * 100) }}%){% endif %}</span>
+          </div>
+          <div class="tier-card-row">
+            <span>Retorno sobre arriesgado:</span>
+            <span>{% if tcard.yield_kelly is not none %}{{ "%+.1f"|format(tcard.yield_kelly * 100) }}%{% else %}Sin liquidados{% endif %}</span>
+          </div>
+          <div class="tier-card-muted">
+            En juego (pendientes): {{ tcard.pending_picks }} picks · {{ "%.2f"|format(tcard.open_kelly) }} u Kelly ({{ "%.1f"|format(tcard.open_flat) }} u Flat)
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <div class="filter-bar">
         <div class="filter-group" id="radar-date-filters">
           <button class="pill-btn {% if today_active_picks %}active{% endif %}" data-rdate="today">Solo Hoy ({{ today_active_picks|length }})</button>
           <button class="pill-btn {% if not today_active_picks %}active{% endif %}" data-rdate="all">Próximos {{ days_ahead }} días ({{ active_picks|length }})</button>
         </div>
-      </div>
-
-      <div class="info-strip">
-        <span>
-          <strong>Gestión de stake activa:</strong> Bankroll virtual base <strong>100.0 u</strong> (sin moneda). Cada pick calcula <strong>Kelly Fraccional (0.25x, tope 5 %)</strong> y registra en paralelo <strong>Flat (1.0 u)</strong> para auditar la calidad pura del modelo. Los picks se sellan antes del pitazo inicial (cero fuga temporal).
-        </span>
+        <div class="filter-group" id="radar-tier-filters">
+          <button class="pill-btn active" data-rtier="all">Todos</button>
+          <button class="pill-btn" data-rtier="principal">★ Principales</button>
+          <button class="pill-btn" data-rtier="secundario">Secundarios</button>
+        </div>
+        <div class="league-select-wrap">
+          <label for="radar-league-select" class="league-select-label">Liga:</label>
+          <select id="radar-league-select" class="league-select" aria-label="Filtrar picks por liga">
+            <option value="all">Todas las ligas</option>
+            {% for lg in leagues %}
+              <option value="{{ lg }}">{{ lg }}</option>
+            {% endfor %}
+          </select>
+        </div>
       </div>
 
       {% if active_picks %}
@@ -791,33 +853,42 @@
           <thead>
             <tr>
               <th class="left">Fecha</th>
+              <th class="left">Tipo</th>
               <th class="left">Liga · Partido</th>
               <th class="left">Mercado · Selección</th>
               <th>Prob.</th>
               <th>Cuota</th>
-              <th>Edge</th>
               <th>EV</th>
-              <th>Kelly <button type="button" class="help-tip" data-tip="Kelly Fraccional 0.25x con tope máximo de 5% del bankroll actual (en unidades abstractas).">?</button></th>
-              <th>Flat <button type="button" class="help-tip" data-tip="Auditoría paralela con 1.0 unidad fija por pick para medir rendimiento puro sin efecto de tamaño.">?</button></th>
-              <th>Estado</th>
+              <th>Unidades (Kelly)</th>
+              <th>Flat</th>
+              <th>Estado / PnL</th>
             </tr>
           </thead>
           <tbody>
             {% for pk in active_picks %}
-            <tr class="radar-row {% if pk.is_today %}highlight-row{% endif %}" data-is-today="{{ '1' if pk.is_today else '0' }}">
+            <tr class="radar-row {% if pk.is_principal %}highlight-row{% endif %}"
+                data-is-today="{{ '1' if pk.is_today else '0' }}"
+                data-tier="{{ pk.tier }}"
+                data-league="{{ pk.league_name }}">
               <td class="left">{{ pk.event_date }}{% if pk.is_today %} <span class="badge ok">HOY</span>{% endif %}</td>
+              <td class="left">
+                {% if pk.is_principal %}
+                  <span class="badge principal">★ Principal</span>
+                {% else %}
+                  <span class="badge secondary">Secundario #{{ pk.pick_rank }}</span>
+                {% endif %}
+              </td>
               <td class="left">{{ pk.league_name }} · <strong>{{ pk.match }}</strong></td>
               <td class="left">{{ pk.market_label }} — <strong>{{ pk.selection_label }}</strong></td>
               <td>{{ "%.1f"|format(pk.model_prob * 100) }}%</td>
               <td><strong>{{ "%.2f"|format(pk.market_odds) }}</strong></td>
-              <td class="ev-pos">{% if pk.edge is not none %}{{ "%+.1f"|format(pk.edge * 100) }}%{% else %}—{% endif %}</td>
               <td class="ev-pos">{{ "%+.1f"|format(pk.ev * 100) }}%</td>
-              <td><span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span></td>
+              <td><span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span> <span style="font-size:0.72rem;color:var(--muted);">({{ pk.confidence_label }})</span></td>
               <td><span class="flat-pill">{{ "%.1f"|format(pk.stake_flat) }} u</span></td>
               <td>
-                {% if pk.status == 'won' %}<span class="badge ok">GANADO</span>
-                {% elif pk.status == 'lost' %}<span class="badge danger">PERDIDO</span>
-                {% elif pk.status == 'void' %}<span class="badge warn">NULO</span>
+                {% if pk.status == 'won' %}<span class="badge ok">GANADO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
+                {% elif pk.status == 'lost' %}<span class="badge danger">PERDIDO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
+                {% elif pk.status == 'void' %}<span class="badge warn">NULO 0.00 u</span>
                 {% else %}<span class="badge accent">PEND.</span>{% endif %}
               </td>
             </tr>
@@ -871,85 +942,283 @@
     <!-- ==================== TAB 3: RENDIMIENTO Y VALIDACIÓN ==================== -->
     <section id="tab-audit" class="tab-panel">
       <div class="section-title">
-        <span>Paper Trading — Gestión de Bankroll Virtual (Base 100.0 u · Kelly 0.25x máx 5% vs Flat 1.0 u)</span>
+        <span>Resumen de Resultados Reales (Liquidados Post-Partido)</span>
       </div>
 
       <div class="bankroll-grid">
-        <div class="kpi-card">
-          <div class="kpi-label">
-            <span>Bankroll Kelly (0.25x · máx 5%)</span>
-            <button type="button" class="help-tip" data-tip="Saldo actual en unidades abstractas aplicando Kelly Fraccional 0.25x acotado al 5% por pick.">?</button>
+        <div class="metric-explain-card">
+          <div class="metric-explain-title">1. Ganancia / Pérdida por Confianza (Kelly)</div>
+          <div class="metric-explain-val" style="color:{% if paper_summary.pnl_kelly >= 0 %}#4ade80{% else %}#f87171{% endif %};">
+            {{ "%+.2f"|format(paper_summary.pnl_kelly) }} u
           </div>
-          <div class="kpi-value" style="color:#38bdf8;">{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</div>
-          <div class="kpi-sub">PnL: {{ "%+.2f"|format(paper_summary.pnl_kelly) }} u · ROI: {{ "%+.2f"|format(paper_summary.roi_kelly * 100) }}% · DD Máx: {{ "%.1f"|format(paper_summary.max_drawdown_kelly * 100) }}%</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">
-            <span>Auditoría Paralela Flat (1.0 u)</span>
-            <button type="button" class="help-tip" data-tip="Misma cartera apostando siempre 1.0 u fija por pick. Sirve para aislar la calidad del modelo del efecto del tamaño de apuesta.">?</button>
+          <div class="metric-explain-sub">
+            Saldo actual: <strong>{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</strong> (inicio 100 u) · Caída máx.: {{ "%.1f"|format(paper_summary.max_drawdown_kelly * 100) }}%
           </div>
-          <div class="kpi-value" style="color:#a5b4fc;">{{ "%.2f"|format(paper_summary.bankroll_flat) }} u</div>
-          <div class="kpi-sub">PnL: {{ "%+.2f"|format(paper_summary.pnl_flat) }} u · ROI: {{ "%+.2f"|format(paper_summary.roi_flat * 100) }}% · DD Máx: {{ "%.1f"|format(paper_summary.max_drawdown_flat * 100) }}%</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-label">
-            <span>Yield &amp; Tasa de Acierto</span>
-            <button type="button" class="help-tip" data-tip="Yield = Ganancia neta ÷ Total unidades apostadas. Mide la eficiencia real sobre el capital rotado.">?</button>
-          </div>
-          <div class="kpi-value" style="color:#86efac;">
-            {% if paper_summary.yield_kelly is not none %}{{ "%+.2f"|format(paper_summary.yield_kelly * 100) }}%{% else %}Pendiente{% endif %}
-          </div>
-          <div class="kpi-sub">
-            Acierto: {% if paper_summary.win_rate is not none %}{{ "%.1f"|format(paper_summary.win_rate * 100) }}% ({{ paper_summary.won }}G / {{ paper_summary.lost }}P / {{ paper_summary.void }}N){% else %}0 liquidados ({{ paper_summary.pending_picks }} pend.){% endif %}
+          <div class="metric-explain-help">
+            Mide el balance neto asignando más unidades a los picks donde el modelo detecta mayor confianza y ventaja (hasta 5 u por pick).
           </div>
         </div>
-        <div class="kpi-card">
-          <div class="kpi-label">
-            <span>CLV Medio (Closing Line Value)</span>
-            <button type="button" class="help-tip" data-tip="Mide si tomamos mejores cuotas que la cuota de cierre justo antes del pitazo inicial: (Cuota tomada ÷ Cuota cierre) − 1. Un CLV positivo sostenido valida ventaja real.">?</button>
+
+        <div class="metric-explain-card">
+          <div class="metric-explain-title">2. Resultado Base sin Ponderar (Flat 1 u)</div>
+          <div class="metric-explain-val" style="color:{% if paper_summary.pnl_flat >= 0 %}#a5b4fc{% else %}#f87171{% endif %};">
+            {{ "%+.2f"|format(paper_summary.pnl_flat) }} u
           </div>
-          <div class="kpi-value" style="color:#fde68a;">
+          <div class="metric-explain-sub">
+            Saldo actual: <strong>{{ "%.2f"|format(paper_summary.bankroll_flat) }} u</strong> (inicio 100 u) · Caída máx.: {{ "%.1f"|format(paper_summary.max_drawdown_flat * 100) }}%
+          </div>
+          <div class="metric-explain-help">
+            Mismos picks apostando exactamente 1.0 unidad en todos. Sirve para comprobar si las selecciones ganan por sí solas sin depender del tamaño de apuesta.
+          </div>
+        </div>
+
+        <div class="metric-explain-card">
+          <div class="metric-explain-title">3. Tasa de Acierto y Retorno sobre lo Arriesgado</div>
+          <div class="metric-explain-val" style="color:#86efac;">
+            {% if paper_summary.win_rate is not none %}{{ "%.1f"|format(paper_summary.win_rate * 100) }}%{% else %}Sin datos{% endif %}
+          </div>
+          <div class="metric-explain-sub">
+            <strong>{{ paper_summary.won }}</strong> ganados · <strong>{{ paper_summary.lost }}</strong> perdidos · <strong>{{ paper_summary.void }}</strong> nulos
+            {% if paper_summary.yield_kelly is not none %} · Retorno: <strong>{{ "%+.1f"|format(paper_summary.yield_kelly * 100) }}%</strong>{% endif %}
+          </div>
+          <div class="metric-explain-help">
+            {% if paper_summary.yield_kelly is not none %}
+              Por cada 100 u arriesgadas en picks ya terminados, el sistema ha generado {{ "%+.1f"|format(paper_summary.yield_kelly * 100) }} u netas. ({{ paper_summary.pending_picks }} picks siguen pendientes.)
+            {% else %}
+              Se calculará automáticamente al cerrarse los partidos liquidados ({{ paper_summary.pending_picks }} picks pendientes).
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="metric-explain-card">
+          <div class="metric-explain-title">4. Calidad de Cuota vs. Cierre (CLV)</div>
+          <div class="metric-explain-val" style="color:#fde68a;">
             {% if paper_summary.avg_clv_pct is not none %}{{ "%+.2f"|format(paper_summary.avg_clv_pct * 100) }}%{% else %}N/D{% endif %}
           </div>
-          <div class="kpi-sub">Se actualiza automáticamente al cerrar cada jornada</div>
+          <div class="metric-explain-sub">
+            {% if paper_summary.avg_clv_pct is none %}
+              Esperando cierres pre-partido
+            {% elif paper_summary.avg_clv_pct > 0.005 %}
+              <span class="badge ok">Superando al mercado al cierre</span>
+            {% elif paper_summary.avg_clv_pct < -0.005 %}
+              <span class="badge warn">Por debajo de la cuota de cierre</span>
+            {% else %}
+              <span class="badge accent">En línea con la cuota de cierre</span>
+            {% endif %}
+          </div>
+          <div class="metric-explain-help">
+            Compara la cuota a la que sellamos el pick contra la cuota final justo antes de iniciar el partido. Valores positivos sostenidos confirman ventaja real a largo plazo.
+          </div>
         </div>
       </div>
 
       <div class="curve-card">
-        <div style="font-size:0.86rem; font-weight:700; margin-bottom:8px;">Curva de Evolución del Bankroll (u)</div>
+        <div style="font-size:0.88rem; font-weight:700; margin-bottom:8px;">Curva de Evolución del Bankroll (Global vs. Solo Picks Principales vs. Flat 1 u)</div>
         {% if svg_curve.has_data %}
-        <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:170px; display:block;">
+        <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:175px; display:block;">
           <line x1="{{ svg_curve.pad_x|default(56) }}" y1="{{ svg_curve.base_y }}" x2="{{ svg_curve.width - 18 }}" y2="{{ svg_curve.base_y }}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>
           <polyline fill="none" stroke="#818cf8" stroke-width="2" points="{{ svg_curve.flat_poly }}"/>
+          <polyline fill="none" stroke="#34d399" stroke-width="2.2" stroke-dasharray="6 3" points="{{ svg_curve.kelly_principal_poly }}"/>
           <polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="{{ svg_curve.kelly_poly }}"/>
           <text x="{{ svg_curve.label_x|default(50) }}" y="16" text-anchor="end" fill="#94a3b8" font-size="10">{{ svg_curve.y_max_label }}</text>
           <text x="{{ svg_curve.label_x|default(50) }}" y="{{ svg_curve.height - 6 }}" text-anchor="end" fill="#94a3b8" font-size="10">{{ svg_curve.y_min_label }}</text>
         </svg>
         <div class="curve-legend">
-          <span><span class="curve-dot" style="background:#38bdf8;"></span>Kelly 0.25x (máx 5%)</span>
-          <span><span class="curve-dot" style="background:#818cf8;"></span>Flat (1.0 u)</span>
+          <span><span class="curve-dot" style="background:#38bdf8;"></span>Global Kelly (todos los picks)</span>
+          <span><span class="curve-dot" style="background:#34d399;"></span>Solo Picks Principales (#1 por partido)</span>
+          <span><span class="curve-dot" style="background:#818cf8;"></span>Referencia Flat (1.0 u fija)</span>
           <span>Línea punteada: Base 100.0 u</span>
         </div>
         {% else %}
         <div style="color:var(--muted); font-size:0.84rem; padding:12px 0;">
           {% if paper_summary.pending_picks > 0 %}
-            La curva comparativa Kelly vs Flat se dibujará automáticamente en cuanto se liquiden los primeros <strong>{{ paper_summary.pending_picks }} picks sellados</strong> tras finalizar los partidos.
+            La curva comparativa se dibujará automáticamente en cuanto se liquiden los primeros <strong>{{ paper_summary.pending_picks }} picks sellados</strong> tras finalizar los partidos.
           {% else %}
-            La curva comparativa Kelly vs Flat se dibujará automáticamente cuando existan al menos 2 picks liquidados en producción.
+            La curva comparativa se dibujará automáticamente cuando existan al menos 2 picks liquidados en producción.
           {% endif %}
         </div>
         {% endif %}
       </div>
 
+      <!-- ANÁLISIS POR JERARQUÍA: GLOBAL VS PRINCIPALES VS SECUNDARIOS -->
+      <div class="section-title" style="margin-top:18px;">
+        <span>Rendimiento por Clasificación de Pick (¿Conviene filtrar solo Principales?)</span>
+      </div>
+      <div class="table-wrap" style="margin-bottom:20px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Grupo</th>
+              <th>Liquidados</th>
+              <th>G / P / N</th>
+              <th>Acierto</th>
+              <th>Cuota Media</th>
+              <th>Arriesgado (Kelly)</th>
+              <th>PnL Kelly</th>
+              <th>Retorno (Yield)</th>
+              <th>PnL Flat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for tgrp in [paper_summary.by_tier.global, paper_summary.by_tier.principal, paper_summary.by_tier.secundario] %}
+            <tr class="{% if loop.index == 2 %}highlight-row{% endif %}">
+              <td class="left"><strong>{{ tgrp.label }}</strong></td>
+              <td>{{ tgrp.settled_picks }}</td>
+              <td>{{ tgrp.won }} / {{ tgrp.lost }} / {{ tgrp.void }}</td>
+              <td>{% if tgrp.win_rate is not none %}{{ "%.1f"|format(tgrp.win_rate * 100) }}%{% else %}—{% endif %}</td>
+              <td>{% if tgrp.avg_odds is not none %}{{ "%.2f"|format(tgrp.avg_odds) }}{% else %}—{% endif %}</td>
+              <td>{{ "%.2f"|format(tgrp.staked_kelly) }} u</td>
+              <td class="{% if tgrp.pnl_kelly > 0 %}ev-pos{% elif tgrp.pnl_kelly < 0 %}ev-neg{% endif %}">{{ "%+.2f"|format(tgrp.pnl_kelly) }} u</td>
+              <td>{% if tgrp.yield_kelly is not none %}{{ "%+.1f"|format(tgrp.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
+              <td class="{% if tgrp.pnl_flat > 0 %}ev-pos{% elif tgrp.pnl_flat < 0 %}ev-neg{% endif %}">{{ "%+.2f"|format(tgrp.pnl_flat) }} u</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- ANÁLISIS POR CONFIANZA Y RANGO DE CUOTA -->
+      {% if paper_summary.by_confidence or paper_summary.by_odds_band %}
+      <div class="analytics-two-col">
+        <div>
+          <div class="section-title"><span>Rendimiento por Nivel de Confianza (Stake Kelly)</span></div>
+          <div class="table-wrap" style="margin-bottom:0;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="left">Nivel de Confianza</th>
+                  <th>G/P/N</th>
+                  <th>Acierto</th>
+                  <th>PnL Kelly</th>
+                  <th>Yield</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for bc in paper_summary.by_confidence %}
+                <tr>
+                  <td class="left"><strong>{{ bc.label }}</strong></td>
+                  <td>{{ bc.won }}/{{ bc.lost }}/{{ bc.void }}</td>
+                  <td>{% if bc.win_rate is not none %}{{ "%.1f"|format(bc.win_rate * 100) }}%{% else %}—{% endif %}</td>
+                  <td class="{% if bc.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bc.pnl_kelly) }} u</td>
+                  <td>{% if bc.yield_kelly is not none %}{{ "%+.1f"|format(bc.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <div class="section-title"><span>Rendimiento por Rango de Cuota</span></div>
+          <div class="table-wrap" style="margin-bottom:0;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="left">Rango de Cuota</th>
+                  <th>G/P/N</th>
+                  <th>Acierto</th>
+                  <th>PnL Kelly</th>
+                  <th>Yield</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for bo in paper_summary.by_odds_band %}
+                <tr>
+                  <td class="left"><strong>{{ bo.label }}</strong></td>
+                  <td>{{ bo.won }}/{{ bo.lost }}/{{ bo.void }}</td>
+                  <td>{% if bo.win_rate is not none %}{{ "%.1f"|format(bo.win_rate * 100) }}%{% else %}—{% endif %}</td>
+                  <td class="{% if bo.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bo.pnl_kelly) }} u</td>
+                  <td>{% if bo.yield_kelly is not none %}{{ "%+.1f"|format(bo.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      <!-- RENDIMIENTO POR MERCADO Y POR LIGA -->
+      {% if paper_summary.by_market or paper_summary.by_league %}
+      <div class="analytics-two-col">
+        {% if paper_summary.by_market %}
+        <div>
+          <div class="section-title"><span>Rendimiento de Picks por Mercado</span></div>
+          <div class="table-wrap" style="margin-bottom:0;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="left">Mercado</th>
+                  <th>G/P/N</th>
+                  <th>Acierto</th>
+                  <th>PnL Kelly</th>
+                  <th>Yield</th>
+                  <th>PnL Flat</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for bm in paper_summary.by_market %}
+                <tr>
+                  <td class="left"><strong>{{ bm.label }}</strong></td>
+                  <td>{{ bm.won }}/{{ bm.lost }}/{{ bm.void }}</td>
+                  <td>{% if bm.win_rate is not none %}{{ "%.1f"|format(bm.win_rate * 100) }}%{% else %}—{% endif %}</td>
+                  <td class="{% if bm.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bm.pnl_kelly) }} u</td>
+                  <td>{% if bm.yield_kelly is not none %}{{ "%+.1f"|format(bm.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
+                  <td class="{% if bm.pnl_flat >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bm.pnl_flat) }} u</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+        {% if paper_summary.by_league %}
+        <div>
+          <div class="section-title"><span>Rendimiento de Picks por Liga</span></div>
+          <div class="table-wrap" style="margin-bottom:0;">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="left">Liga</th>
+                  <th>G/P/N</th>
+                  <th>Acierto</th>
+                  <th>PnL Kelly</th>
+                  <th>Yield</th>
+                  <th>PnL Flat</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for bl in paper_summary.by_league %}
+                <tr>
+                  <td class="left"><strong>{{ bl.label }}</strong></td>
+                  <td>{{ bl.won }}/{{ bl.lost }}/{{ bl.void }}</td>
+                  <td>{% if bl.win_rate is not none %}{{ "%.1f"|format(bl.win_rate * 100) }}%{% else %}—{% endif %}</td>
+                  <td class="{% if bl.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bl.pnl_kelly) }} u</td>
+                  <td>{% if bl.yield_kelly is not none %}{{ "%+.1f"|format(bl.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
+                  <td class="{% if bl.pnl_flat >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bl.pnl_flat) }} u</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+
       {% if market_validation_rows %}
       <div class="section-title" style="margin-top:20px;">
         <span>
-          Validación por los 5 Mercados
+          Calibración Estadística del Modelo por los 5 Mercados
           {% if market_validation_mode == 'production_live' %}
             <span class="badge ok">Post-Partido en Vivo</span>
           {% else %}
-            <span class="badge accent">Referencia Walk-Forward (se actualizará con partidos cerrados en vivo)</span>
+            <span class="badge accent">Referencia Walk-Forward</span>
           {% endif %}
+        </span>
+      </div>
+      <div class="info-strip" style="margin-bottom:10px;">
+        <span>
+          <strong>Cómo leer esta tabla:</strong> mide qué tan exactas fueron las probabilidades puras del modelo antes del pitazo inicial (independiente de las cuotas). <strong>Acierto</strong>: % de aciertos del favorito; <strong>Brier</strong>: error cuadrático (&lt; 0.25 supera al azar); <strong>Log-Loss</strong>: penaliza errores con alta seguridad (&lt; 0.693 supera al azar).
         </span>
       </div>
       <div class="table-wrap" style="margin-bottom:20px;">
@@ -959,8 +1228,8 @@
               <th class="left">Mercado</th>
               <th>Partidos</th>
               <th>Acierto ↑</th>
-              <th>Brier Score ↓ <button type="button" class="help-tip" data-tip="Error cuadrático medio de las probabilidades (0 es perfecto, 0.25 es azar en mercados de 2 opciones). Menor es mejor.">?</button></th>
-              <th>Log-Loss ↓ <button type="button" class="help-tip" data-tip="Penaliza predicciones seguras que fallan. Por debajo de 0.693 supera al azar en mercados binarios. Menor es mejor.">?</button></th>
+              <th>Brier Score ↓</th>
+              <th>Log-Loss ↓</th>
               <th>Métrica Clave</th>
             </tr>
           </thead>
@@ -979,86 +1248,11 @@
         </table>
       </div>
       {% endif %}
+    </section>
 
-      {% if paper_summary.by_market %}
-      <div class="section-title" style="margin-top:20px;">
-        <span>Rendimiento Post-Partido de Paper Picks por Mercado</span>
-      </div>
-      <div class="table-wrap" style="margin-bottom:20px;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th class="left">Mercado</th>
-              <th>Picks</th>
-              <th>G / P / N</th>
-              <th>Acierto</th>
-              <th>PnL Kelly</th>
-              <th>Yield Kelly</th>
-              <th>PnL Flat</th>
-              <th>Yield Flat</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for bm in paper_summary.by_market %}
-            <tr>
-              <td class="left"><strong>{{ bm.label }}</strong></td>
-              <td>{{ bm.total }}</td>
-              <td>{{ bm.won }} / {{ bm.lost }} / {{ bm.void }}</td>
-              <td>{% if bm.win_rate is not none %}{{ "%.1f"|format(bm.win_rate * 100) }}%{% else %}—{% endif %}</td>
-              <td class="{% if bm.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bm.pnl_kelly) }} u</td>
-              <td>{% if bm.yield_kelly is not none %}{{ "%+.1f"|format(bm.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
-              <td class="{% if bm.pnl_flat >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bm.pnl_flat) }} u</td>
-              <td>{% if bm.yield_flat is not none %}{{ "%+.1f"|format(bm.yield_flat * 100) }}%{% else %}—{% endif %}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endif %}
-
-      {% if paper_summary.recent_settled %}
-      <div class="section-title" style="margin-top:20px;">
-        <span>Últimos Picks Liquidados Post-Partido</span>
-      </div>
-      <div class="table-wrap" style="margin-bottom:22px;">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th class="left">Fecha</th>
-              <th class="left">Partido (Marcador)</th>
-              <th class="left">Pick</th>
-              <th>Cuota</th>
-              <th>Kelly</th>
-              <th>Resultado</th>
-              <th>PnL Kelly</th>
-              <th>PnL Flat</th>
-              <th>CLV</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for sp in paper_summary.recent_settled %}
-            <tr>
-              <td class="left">{{ sp.event_date }}</td>
-              <td class="left"><strong>{{ sp.match_label }}</strong> ({{ sp.score }})</td>
-              <td class="left">{{ sp.market_label }} · {{ sp.selection_label }}</td>
-              <td>{{ "%.2f"|format(sp.market_odds) }}</td>
-              <td>{{ "%.2f"|format(sp.stake_kelly) }} u</td>
-              <td>
-                {% if sp.status == 'won' %}<span class="badge ok">GANADO</span>
-                {% elif sp.status == 'lost' %}<span class="badge danger">PERDIDO</span>
-                {% else %}<span class="badge warn">NULO</span>{% endif %}
-              </td>
-              <td class="{% if sp.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(sp.pnl_kelly) }} u</td>
-              <td class="{% if sp.pnl_flat >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(sp.pnl_flat) }} u</td>
-              <td>{% if sp.clv_pct is not none %}{{ "%+.1f"|format(sp.clv_pct * 100) }}%{% else %}—{% endif %}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endif %}
-
-      <div class="section-title" style="margin-top:20px;">
+    <!-- ==================== TAB 4: COMPARACIÓN DE MODELOS ==================== -->
+    <section id="tab-models" class="tab-panel">
+      <div class="section-title">
         <span>Comparativa Histórica de Modelos (Walk-Forward 2023–2026)</span>
       </div>
 
@@ -1267,21 +1461,16 @@
       // Match filters
       let dateFilter = '{{ "today" if kpis.today_picks_count > 0 else "all" }}';
       let leagueFilter = 'all';
-      let valOnly = false;
-      let picksOnly = false;
       let searchTerm = '';
 
       const cards = Array.from(document.querySelectorAll('.match-card'));
-      const summaryRows = Array.from(document.querySelectorAll('.summary-row'));
       const counter = document.getElementById('match-counter');
 
       function matchesFilters(el) {
         const matchDate = dateFilter === 'all' || el.dataset.isToday === '1';
         const matchLeague = leagueFilter === 'all' || el.dataset.league === leagueFilter;
-        const matchVal = !valOnly || el.dataset.hasVal === '1';
-        const matchPicks = !picksOnly || el.dataset.hasPicks === '1';
         const matchSearch = !searchTerm || el.dataset.search.includes(searchTerm);
-        return matchDate && matchLeague && matchVal && matchPicks && matchSearch;
+        return matchDate && matchLeague && matchSearch;
       }
 
       function applyFilters() {
@@ -1291,7 +1480,6 @@
           card.classList.toggle('hidden', !show);
           if (show) visible++;
         });
-        summaryRows.forEach((row) => row.classList.toggle('hidden', !matchesFilters(row)));
         if (counter) counter.textContent = `Mostrando ${visible} de ${cards.length} partidos`;
         const emptyBox = document.getElementById('matches-empty-state');
         if (emptyBox) emptyBox.classList.toggle('hidden', visible > 0);
@@ -1306,29 +1494,10 @@
         });
       });
 
-      document.querySelectorAll('#league-filters .pill-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#league-filters .pill-btn').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          leagueFilter = btn.dataset.league;
-          applyFilters();
-        });
-      });
-
-      const picksOnlyBtn = document.getElementById('picks-only-btn');
-      if (picksOnlyBtn) {
-        picksOnlyBtn.addEventListener('click', () => {
-          picksOnly = !picksOnly;
-          picksOnlyBtn.classList.toggle('active', picksOnly);
-          applyFilters();
-        });
-      }
-
-      const valBtn = document.getElementById('value-only-btn');
-      if (valBtn) {
-        valBtn.addEventListener('click', () => {
-          valOnly = !valOnly;
-          valBtn.classList.toggle('active', valOnly);
+      const leagueSelect = document.getElementById('league-select');
+      if (leagueSelect) {
+        leagueSelect.addEventListener('change', (e) => {
+          leagueFilter = e.target.value;
           applyFilters();
         });
       }
@@ -1341,45 +1510,53 @@
         });
       }
 
-      // Radar date filter
-      function applyRadarFilter(mode) {
+      // Radar (Tab 2) filters: date + tier + league
+      let radarDateFilter = '{{ "today" if today_active_picks else "all" }}';
+      let radarTierFilter = 'all';
+      let radarLeagueFilter = 'all';
+
+      function applyRadarFilters() {
         document.querySelectorAll('.radar-row').forEach((r) => {
-          r.classList.toggle('hidden', mode === 'today' && r.dataset.isToday !== '1');
+          const okDate = radarDateFilter === 'all' || r.dataset.isToday === '1';
+          const okTier = radarTierFilter === 'all' || r.dataset.tier === radarTierFilter;
+          const okLeague = radarLeagueFilter === 'all' || r.dataset.league === radarLeagueFilter;
+          r.classList.toggle('hidden', !(okDate && okTier && okLeague));
         });
       }
       document.querySelectorAll('#radar-date-filters .pill-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           document.querySelectorAll('#radar-date-filters .pill-btn').forEach((b) => b.classList.remove('active'));
           btn.classList.add('active');
-          applyRadarFilter(btn.dataset.rdate);
+          radarDateFilter = btn.dataset.rdate;
+          applyRadarFilters();
         });
       });
-      applyRadarFilter('{{ "today" if today_active_picks else "all" }}');
+      document.querySelectorAll('#radar-tier-filters .pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#radar-tier-filters .pill-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          radarTierFilter = btn.dataset.rtier;
+          applyRadarFilters();
+        });
+      });
+      const radarLeagueSelect = document.getElementById('radar-league-select');
+      if (radarLeagueSelect) {
+        radarLeagueSelect.addEventListener('change', (e) => {
+          radarLeagueFilter = e.target.value;
+          applyRadarFilters();
+        });
+      }
+      applyRadarFilters();
 
-      // View toggle
-      const cardsBtn = document.getElementById('view-cards-btn');
-      const tableBtn = document.getElementById('view-table-btn');
-      const cardsGrid = document.getElementById('matches-grid');
-      const tableWrap = document.getElementById('summary-table-wrap');
       const toggleCtxBtn = document.getElementById('toggle-ctx-btn');
-
-      cardsBtn.addEventListener('click', () => {
-        cardsBtn.classList.add('active'); tableBtn.classList.remove('active');
-        cardsGrid.style.display = 'grid'; tableWrap.style.display = 'none';
-        toggleCtxBtn.style.display = 'inline-block';
-      });
-      tableBtn.addEventListener('click', () => {
-        tableBtn.classList.add('active'); cardsBtn.classList.remove('active');
-        cardsGrid.style.display = 'none'; tableWrap.style.display = 'block';
-        toggleCtxBtn.style.display = 'none';
-      });
-
       let allExpanded = false;
-      toggleCtxBtn.addEventListener('click', () => {
-        allExpanded = !allExpanded;
-        document.querySelectorAll('details.ctx-drawer').forEach((d) => { d.open = allExpanded; });
-        toggleCtxBtn.textContent = allExpanded ? 'Contraer novedades' : 'Expandir novedades';
-      });
+      if (toggleCtxBtn) {
+        toggleCtxBtn.addEventListener('click', () => {
+          allExpanded = !allExpanded;
+          document.querySelectorAll('details.ctx-drawer').forEach((d) => { d.open = allExpanded; });
+          toggleCtxBtn.textContent = allExpanded ? 'Contraer novedades' : 'Expandir novedades';
+        });
+      }
 
       // Interactive Live Value Calculator
       function fmtSignedPct(v) {

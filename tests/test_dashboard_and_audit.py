@@ -721,6 +721,106 @@ def test_dashboard_tab3_uses_metric_accuracy_and_filters_post_kickoff_odds():
         assert mv["4. Goles Totales (O/U 2.5)"]["accuracy"] == pytest.approx(0.60)
 
 
+def test_dashboard_redesign_pick_tiers_balance_dropdown_and_models_tab(tmp_path: Path):
+    import pytest
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from src.core.dashboard.generator import render_dashboard_html
+    from src.core.db.models import Base, Event, League, ModelRun, PaperPick, Participant, Prediction, Sport
+    from src.core.evals.picks import summarize_paper_trading
+
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, expire_on_commit=False)
+    now_utc = datetime.now(timezone.utc)
+    ko_past = now_utc - timedelta(hours=3)
+    ko_fut = now_utc + timedelta(hours=4)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ENG-Premier League", name="Premier League", country="England")
+        h = Participant(sport=sp, canonical_name="Arsenal")
+        a = Participant(sport=sp, canonical_name="Chelsea")
+        s.add_all([sp, lg, h, a])
+        s.flush()
+        ev_done = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_past.date(), event_datetime_utc=ko_past,
+            home_id=h.id, away_id=a.id, home_score=2, away_score=0, status="finished",
+        )
+        ev_next = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_fut.date(), event_datetime_utc=ko_fut,
+            home_id=a.id, away_id=h.id, status="scheduled",
+        )
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        s.add_all([ev_done, ev_next, run])
+        s.flush()
+        s.add(Prediction(event_id=ev_next.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.5, "draw": 0.25, "away": 0.25}, created_at_utc=now_utc))
+        # Partido cerrado: 1 Principal (stake 4.0 -> ganado +4.0u) y 1 Secundario (stake 1.5 -> perdido -1.5u)
+        s.add_all(
+            [
+                PaperPick(
+                    event_id=ev_done.id, model_run_id=run.id, market="1x2", selection="home",
+                    selection_label="Gana Arsenal", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+                    model_prob=0.60, market_odds=2.00, market_fair_prob=0.50, edge=0.10, ev=0.20,
+                    stake_kelly=4.0, stake_flat=1.0, bankroll_at_pick=100.0,
+                    status="won", pnl_kelly=4.0, pnl_flat=1.0, created_at_utc=ko_past - timedelta(hours=2),
+                ),
+                PaperPick(
+                    event_id=ev_done.id, model_run_id=run.id, market="btts", selection="yes",
+                    selection_label="Ambos anotan: Sí", odds_key="odds_btts_yes", odds_source="oddspapi_pinnacle",
+                    model_prob=0.55, market_odds=1.95, market_fair_prob=0.50, edge=0.05, ev=0.0725,
+                    stake_kelly=1.5, stake_flat=1.0, bankroll_at_pick=100.0,
+                    status="lost", pnl_kelly=-1.5, pnl_flat=-1.0, created_at_utc=ko_past - timedelta(hours=2),
+                ),
+                # Partido próximo: 1 Principal (3.8 u) y 1 Secundario (1.2 u)
+                PaperPick(
+                    event_id=ev_next.id, model_run_id=run.id, market="1x2", selection="home",
+                    selection_label="Gana Chelsea", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+                    model_prob=0.58, market_odds=2.10, market_fair_prob=0.49, edge=0.09, ev=0.218,
+                    stake_kelly=3.8, stake_flat=1.0, bankroll_at_pick=102.5,
+                    status="pending", created_at_utc=now_utc,
+                ),
+                PaperPick(
+                    event_id=ev_next.id, model_run_id=run.id, market="total_goals", selection="under_25",
+                    selection_label="Total - 2.5 goles", odds_key="odds_total_under_25", odds_source="oddspapi_pinnacle",
+                    model_prob=0.54, market_odds=1.98, market_fair_prob=0.50, edge=0.04, ev=0.0692,
+                    stake_kelly=1.2, stake_flat=1.0, bankroll_at_pick=102.5,
+                    status="pending", created_at_utc=now_utc,
+                ),
+            ]
+        )
+        s.commit()
+
+        summary = summarize_paper_trading(s, sport_code="football")
+        assert summary["by_tier"]["global"]["pnl_kelly"] == pytest.approx(2.5)
+        assert summary["by_tier"]["principal"]["pnl_kelly"] == pytest.approx(4.0)
+        assert summary["by_tier"]["secundario"]["pnl_kelly"] == pytest.approx(-1.5)
+        assert len(summary["by_league"]) == 1
+        assert len(summary["by_odds_band"]) >= 1
+        assert len(summary["by_confidence"]) >= 1
+
+        out_html = tmp_path / "dash.html"
+        render_dashboard_html(s, output_path=out_html, days_ahead=2, today=ko_fut.date())
+        html = out_html.read_text(encoding="utf-8")
+        # Elementos eliminados según especificación
+        assert 'class="kpi-grid"' not in html
+        assert "Solo con Picks" not in html
+        assert "Solo con VALOR" not in html
+        assert "Tabla Comparativa" not in html
+        assert "Últimos Picks Liquidados Post-Partido" not in html
+        # Nuevos elementos requeridos
+        assert 'id="league-select"' in html
+        assert 'id="tab-models"' in html
+        assert "Comparación de Modelos" in html
+        assert "★ PICK PRINCIPAL" in html
+        assert "Secundario #2" in html
+        assert "Picks Principales (#1 por partido)" in html
+        assert "Picks Secundarios (#2+ por partido)" in html
+
+
+
 
 
 
