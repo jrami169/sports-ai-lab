@@ -533,5 +533,194 @@ def test_github_actions_daily_workflow_yaml_is_valid():
     assert wf["concurrency"]["group"] == "daily-sports-ai-pipeline"
 
 
+def test_paper_picks_deduplicate_across_runs_and_sqlite_migration_enforces_unique(tmp_path: Path):
+    from sqlalchemy import create_engine, inspect, select
+    from sqlalchemy.orm import sessionmaker
+    from src.core.db.models import Base, Event, EventStat, League, ModelRun, PaperPick, Participant, Prediction, Sport
+    from src.core.db.session import _run_sqlite_migrations
+    from src.core.evals.picks import generate_and_seal_paper_picks
+
+    db_path = tmp_path / "mig_test.db"
+    engine = create_engine(f"sqlite:///{db_path.as_posix()}", future=True)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, expire_on_commit=False)
+
+    now_utc = datetime.now(timezone.utc)
+    ko = now_utc + timedelta(hours=6)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ESP-La Liga", name="LaLiga", country="Spain")
+        h = Participant(sport=sp, canonical_name="Barcelona")
+        a = Participant(sport=sp, canonical_name="Valencia")
+        s.add_all([sp, lg, h, a])
+        s.flush()
+        ev = Event(
+            sport_id=sp.id,
+            league_id=lg.id,
+            season="2026-27",
+            event_date=ko.date(),
+            event_datetime_utc=ko,
+            home_id=h.id,
+            away_id=a.id,
+            status="scheduled",
+        )
+        r1 = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        r2 = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v2")
+        s.add_all([ev, r1, r2])
+        s.flush()
+        for r in (r1, r2):
+            s.add(
+                Prediction(
+                    event_id=ev.id,
+                    model_run_id=r.id,
+                    market="btts",
+                    prediction_json={"yes": 0.62, "no": 0.38},
+                    created_at_utc=now_utc - timedelta(hours=1),
+                )
+            )
+        s.add_all(
+            [
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_yes", metric_value=1.95, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_no", metric_value=1.95, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+            ]
+        )
+        s.commit()
+
+        # Primera corrida sella el pick bajo r2 (latest_prod); segunda llamada no debe duplicar
+        out1 = generate_and_seal_paper_picks(s, sport_code="football", days_ahead=2, today=ko.date())
+        assert out1["picks_created"] == 1
+        out2 = generate_and_seal_paper_picks(s, sport_code="football", days_ahead=2, today=ko.date())
+        assert out2["picks_created"] == 0
+
+        # Simular duplicado legado en SQLite bajo r1 y ejecutar migración idempotente
+        dup = PaperPick(
+            event_id=ev.id,
+            model_run_id=r1.id,
+            market="btts",
+            selection="yes",
+            selection_label="Ambos anotan: Sí",
+            odds_key="odds_btts_yes",
+            odds_source="oddspapi_pinnacle",
+            model_prob=0.62,
+            market_odds=1.95,
+            market_fair_prob=0.50,
+            edge=0.12,
+            ev=0.209,
+            stake_kelly=5.0,
+            stake_flat=1.0,
+            bankroll_at_pick=100.0,
+            status="pending",
+            created_at_utc=now_utc,
+        )
+        s.add(dup)
+        s.commit()
+
+    _run_sqlite_migrations(engine)
+
+    with Session() as s:
+        active = s.scalars(select(PaperPick).where(PaperPick.status != "void_leakage")).all()
+        assert len(active) == 1
+        idxs = inspect(engine).get_indexes("paper_picks")
+        assert any(ix["name"] == "uq_paper_pick_active_ems" for ix in idxs)
+
+
+def test_kelly_floor_fair_prob_guard_and_value_overround_guards():
+    from src.core.evals.picks import compute_kelly_stake, evaluate_pick_eligibility
+    from src.core.evals.value import remove_vig_proportional
+
+    # Kelly debajo de min_stake_units (0.25) debe retornar 0.0 sin inflar stake
+    assert compute_kelly_stake(0.505, 2.00, 100.0, kelly_fraction=0.25, min_stake_units=0.25) == 0.25
+    assert compute_kelly_stake(0.501, 2.00, 100.0, kelly_fraction=0.25, min_stake_units=0.25) == 0.0
+
+    # Sin market_fair_prob se rechaza pick
+    ok, reason, _, _ = evaluate_pick_eligibility(0.60, 2.00, None)
+    assert ok is False and reason == "missing_market_fair_prob"
+
+    # Overround corrupto / invertido o <= 1.01 se rechaza en remove_vig_proportional
+    probs_low_sum, vig_low = remove_vig_proportional([2.50, 2.50])  # sum=0.80 < 0.985
+    assert all(p is None for p in probs_low_sum) and vig_low is None
+    probs_high_vig, vig_high = remove_vig_proportional([1.15, 1.15])  # sum=1.739 > 1.35
+    assert all(p is None for p in probs_high_vig) and vig_high is None
+
+
+def test_dashboard_tab3_uses_metric_accuracy_and_filters_post_kickoff_odds():
+    import pytest
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from src.core.dashboard.generator import collect_dashboard_data
+    from src.core.db.models import Base, EvalMetric, Event, EventStat, League, ModelRun, Participant, Prediction, Sport
+    from src.core.evals.metrics import evaluate_all_football_markets
+
+    # Verificar que count_metrics emite ambas claves o{tag}_accuracy y o{tag}_acc
+    eval_out = evaluate_all_football_markets(
+        y_home=[2, 0],
+        y_away=[1, 0],
+        preds={
+            "p_1x2": [[0.6, 0.2, 0.2], [0.3, 0.4, 0.3]],
+            "p_btts": [0.55, 0.30],
+            "exp_total_goals": [2.7, 1.8],
+            "p_over_25": [0.58, 0.35],
+            "exp_home_goals": [1.7, 0.9],
+            "p_home_over_15": [0.55, 0.25],
+            "exp_away_goals": [1.0, 0.9],
+            "p_away_over_15": [0.30, 0.25],
+        },
+    )
+    assert "o25_accuracy" in eval_out["total_goals"] and "o25_acc" in eval_out["total_goals"]
+
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, expire_on_commit=False)
+    now_utc = datetime.now(timezone.utc)
+    ko = now_utc + timedelta(hours=3)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ENG-Premier League", name="Premier League", country="England")
+        h = Participant(sport=sp, canonical_name="Arsenal")
+        a = Participant(sport=sp, canonical_name="Everton")
+        s.add_all([sp, lg, h, a])
+        s.flush()
+        ev = Event(
+            sport_id=sp.id,
+            league_id=lg.id,
+            season="2026-27",
+            event_date=ko.date(),
+            event_datetime_utc=ko,
+            home_id=h.id,
+            away_id=a.id,
+            status="scheduled",
+        )
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        s.add_all([ev, run])
+        s.flush()
+        s.add(Prediction(event_id=ev.id, model_run_id=run.id, market="btts", prediction_json={"yes": 0.60, "no": 0.40}, created_at_utc=now_utc))
+        # Cuota legítima pre-kickoff vs cuota contaminada post-kickoff (recorded > ko)
+        s.add_all(
+            [
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_yes", metric_value=1.80, source="espn_draftkings", recorded_at_utc=now_utc),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_no", metric_value=2.00, source="espn_draftkings", recorded_at_utc=now_utc),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_yes", metric_value=3.50, source="the_odds_api", recorded_at_utc=ko + timedelta(minutes=20)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_no", metric_value=1.30, source="the_odds_api", recorded_at_utc=ko + timedelta(minutes=20)),
+                EvalMetric(model_run_id=run.id, league_id=None, market="1x2", metric_name="accuracy", metric_value=0.55, n_samples=10),
+                EvalMetric(model_run_id=run.id, league_id=None, market="dnb", metric_name="accuracy", metric_value=0.70, n_samples=7),
+                EvalMetric(model_run_id=run.id, league_id=None, market="total_goals", metric_name="o25_accuracy", metric_value=0.60, n_samples=10),
+            ]
+        )
+        s.commit()
+
+        data = collect_dashboard_data(s, sport_code="football", days_ahead=2, today=ko.date())
+        # Post-kickoff 3.50 debe haber sido ignorada en favor de 1.80 pre-kickoff
+        btts_rows = data["matches"][0]["value_tables"]["btts"]["rows"]
+        assert btts_rows[0]["market_odds"] == pytest.approx(1.80)
+
+        # Tab 3 debe mostrar 60% en O/U 2.5 y n_samples=7 en DNB
+        mv = {r["market"]: r for r in data["market_validation_rows"]}
+        assert mv["2. Sin Empate (DNB)"]["n_samples"] == 7
+        assert mv["4. Goles Totales (O/U 2.5)"]["accuracy"] == pytest.approx(0.60)
+
+
+
 
 

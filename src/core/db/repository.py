@@ -15,6 +15,7 @@ from src.core.db.models import (
     Participant,
     ParticipantAlias,
     Sport,
+    utc_now,
 )
 
 
@@ -142,6 +143,7 @@ def bulk_upsert_event_stats(session: Session, rows: list[dict[str, Any]]) -> int
                 "metric_value": stmt.excluded.metric_value,
                 "participant_id": stmt.excluded.participant_id,
                 "category": stmt.excluded.category,
+                "recorded_at_utc": utc_now(),
             },
         )
         session.execute(stmt)

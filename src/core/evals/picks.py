@@ -87,8 +87,8 @@ def compute_kelly_stake(
         return 0.0
     pct = min(max_stake_pct, kelly_fraction * f_star)
     stake = round(bankroll * pct, 2)
-    if 0.0 < stake < min_stake_units and bankroll >= min_stake_units:
-        stake = round(min_stake_units, 2)
+    if stake < min_stake_units:
+        return 0.0
     return min(stake, round(bankroll, 2))
 
 
@@ -111,7 +111,9 @@ def evaluate_pick_eligibility(
         return False, "no_market_odds", None, None
 
     ev = round(model_prob * market_odds - 1.0, 5)
-    edge = round(model_prob - market_fair_prob, 5) if market_fair_prob is not None else None
+    if market_fair_prob is None:
+        return False, "missing_market_fair_prob", ev, None
+    edge = round(model_prob - market_fair_prob, 5)
 
     if model_prob < min_model_prob:
         return False, "low_probability", ev, edge
@@ -121,18 +123,22 @@ def evaluate_pick_eligibility(
         return False, "odds_too_high", ev, edge
     if ev < min_ev:
         return False, "ev_below_threshold", ev, edge
-    if edge is not None and edge < min_edge:
+    if edge < min_edge:
         return False, "edge_below_threshold", ev, edge
 
     return True, None, ev, edge
 
 
-def _load_best_odds_for_events(
+def _load_odds_by_source_for_events(
     session: Session,
-    event_ids: list[int],
-) -> dict[int, dict[str, tuple[float, str]]]:
-    """Carga la mejor cuota por métrica según prioridad de fuente."""
-    out: dict[int, dict[str, tuple[float, str]]] = {}
+    event_kickoffs: dict[int, datetime | None],
+) -> dict[int, dict[str, dict[str, float]]]:
+    """Carga cuotas pre-partido agrupadas por `(event_id -> source -> metric_name -> price)`.
+
+    Excluye cualquier cuota cuya marca `recorded_at_utc` sea posterior al `kickoff` del evento.
+    """
+    out: dict[int, dict[str, dict[str, float]]] = {}
+    event_ids = list(event_kickoffs.keys())
     if not event_ids:
         return out
     rows = session.execute(
@@ -141,53 +147,86 @@ def _load_best_odds_for_events(
             EventStat.metric_name,
             EventStat.metric_value,
             EventStat.source,
+            EventStat.recorded_at_utc,
         ).where(
             EventStat.event_id.in_(event_ids),
             EventStat.category == "odds",
         )
     ).all()
-    for eid, m_name, val, src in rows:
+    for eid, m_name, val, src, rec_at in rows:
         eid_i = int(eid)
-        ev_map = out.setdefault(eid_i, {})
-        prev = ev_map.get(str(m_name))
-        new_p = ODDS_SOURCE_PRIORITY.get(str(src), 0)
-        old_p = ODDS_SOURCE_PRIORITY.get(prev[1], -1) if prev else -1
-        if new_p >= old_p:
-            ev_map[str(m_name)] = (float(val), str(src))
+        ko = event_kickoffs.get(eid_i)
+        if ko is not None and rec_at is not None:
+            ko_u = ko.replace(tzinfo=timezone.utc) if ko.tzinfo is None else ko
+            rec_u = rec_at.replace(tzinfo=timezone.utc) if rec_at.tzinfo is None else rec_at
+            if rec_u > ko_u:
+                continue
+        if float(val) <= 1.0:
+            continue
+        out.setdefault(eid_i, {}).setdefault(str(src), {})[str(m_name)] = float(val)
     return out
 
 
 def _extract_football_candidates(
     m_preds: dict[str, dict[str, Any]],
-    ev_odds: dict[str, tuple[float, str]],
+    ev_odds_by_src: dict[str, dict[str, float]],
     home_name: str,
     away_name: str,
 ) -> list[dict[str, Any]]:
-    """Extrae todas las selecciones evaluables de los 5 mercados de fútbol con su prob sin vig."""
+    """Extrae selecciones de los 5 mercados usando un único bookmaker completo por grupo (No-Vig exacto)."""
     candidates: list[dict[str, Any]] = []
+    ordered_sources = sorted(
+        ev_odds_by_src.keys(),
+        key=lambda s: ODDS_SOURCE_PRIORITY.get(s, 0),
+        reverse=True,
+    )
 
     def _process_group(
         market: str,
         items: list[tuple[str, str, float, str]],
     ) -> None:
-        # items: (selection_key, selection_label, model_prob, odds_key)
-        raw_odds = [ev_odds.get(ok, (None, None))[0] for _, _, _, ok in items]
-        sources = [ev_odds.get(ok, (None, None))[1] for _, _, _, ok in items]
-        fair_probs: list[float | None] = [None] * len(items)
-        if all(o is not None and o > 1.0 for o in raw_odds):
-            fps, _ = remove_vig_proportional([float(o) for o in raw_odds])
-            fair_probs = fps
-        for (sel_key, sel_label, m_prob, ok), m_odd, src, fp in zip(items, raw_odds, sources, fair_probs):
+        # Seleccionar la fuente de mayor prioridad que tenga TODOS los lados del mercado y vig válido
+        chosen_src = "unknown"
+        chosen_odds: list[float | None] = [None] * len(items)
+        chosen_fair: list[float | None] = [None] * len(items)
+        pinnacle_quote: dict[str, tuple[float, float]] = {}
+
+        pin_map = ev_odds_by_src.get("oddspapi_pinnacle", {})
+        if all(ok in pin_map for _, _, _, ok in items):
+            pin_raw = [pin_map[ok] for _, _, _, ok in items]
+            pin_fp, _ = remove_vig_proportional(pin_raw)
+            if all(fp is not None for fp in pin_fp):
+                for (_, _, _, ok), po, pfp in zip(items, pin_raw, pin_fp):
+                    pinnacle_quote[ok] = (float(po), float(pfp))  # type: ignore[arg-type]
+
+        for src in ordered_sources:
+            src_map = ev_odds_by_src[src]
+            if all(ok in src_map for _, _, _, ok in items):
+                raw_o = [src_map[ok] for _, _, _, ok in items]
+                fps, _ = remove_vig_proportional(raw_o)
+                if all(fp is not None for fp in fps):
+                    chosen_src = src
+                    chosen_odds = [float(o) for o in raw_o]
+                    chosen_fair = [float(fp) for fp in fps]  # type: ignore[arg-type]
+                    break
+
+        for (sel_key, sel_label, m_prob, ok), m_odd, fp in zip(items, chosen_odds, chosen_fair):
+            src_quotes: dict[str, tuple[float, float]] = {}
+            if chosen_src != "unknown" and m_odd is not None and fp is not None:
+                src_quotes[chosen_src] = (float(m_odd), float(fp))
+            if ok in pinnacle_quote:
+                src_quotes["oddspapi_pinnacle"] = pinnacle_quote[ok]
             candidates.append(
                 {
                     "market": market,
                     "selection": sel_key,
                     "selection_label": sel_label,
                     "odds_key": ok,
-                    "odds_source": src or "unknown",
+                    "odds_source": chosen_src,
                     "model_prob": float(m_prob),
                     "market_odds": float(m_odd) if m_odd is not None else None,
                     "market_fair_prob": float(fp) if fp is not None else None,
+                    "source_quotes": src_quotes,
                 }
             )
 
@@ -270,14 +309,12 @@ def generate_and_seal_paper_picks(
 ) -> dict[str, Any]:
     """Genera y sella picks pre-partido en `paper_picks` usando las 4 compuertas + Kelly 0.25x (máx 5%).
 
-    Si `include_started=True` (uso manual para retro-generar la jornada inicial de hoy con
-    predicciones y cuotas ya guardadas en SQLite), permite generar picks para partidos
-    iniciados o terminados hoy, sellando su timestamp con `kickoff - 5 min` cuando la
-    predicción ya existía antes del inicio.
+    Deduplica por `(event_id, market, selection)` en toda la tabla para no repetir picks entre
+    distintos `model_run_id` diarios; en corridas sucesivas pre-partido solo actualiza `closing_odds`.
     """
     cfg = get_staking_config()
-    ref_today = today or date.today()
     now_utc = datetime.now(timezone.utc)
+    ref_today = today or now_utc.date()
 
     sport = session.scalar(select(Sport).where(Sport.code == sport_code))
     if sport is None:
@@ -327,12 +364,14 @@ def generate_and_seal_paper_picks(
     for pr in pred_rows:
         preds_by_ev.setdefault(pr.event_id, {})[pr.market] = dict(pr.prediction_json)
 
-    odds_by_ev = _load_best_odds_for_events(session, ev_ids)
+    event_kickoffs = {int(e["id"]): e["event_datetime_utc"] for e in events}
+    odds_by_ev = _load_odds_by_source_for_events(session, event_kickoffs)
 
+    # Deduplicación transversal a model_run_id (C1): nunca duplicar un pick en días consecutivos
     existing_rows = session.scalars(
         select(PaperPick).where(
-            PaperPick.model_run_id == latest_prod.id,
             PaperPick.event_id.in_(ev_ids),
+            PaperPick.status != "void_leakage",
         )
     ).all()
     existing_map: dict[tuple[int, str, str], PaperPick] = {
@@ -356,24 +395,41 @@ def generate_and_seal_paper_picks(
                 if not include_started:
                     # Nunca sellar picks nuevos ni alterar closing_odds después del pitazo inicial
                     continue
+        elif today is None and ev["event_date"] <= now_utc.date():
+            started = True
+            if not include_started:
+                continue
 
         m_preds = preds_by_ev.get(eid)
-        ev_odds = odds_by_ev.get(eid)
-        if not m_preds or not ev_odds:
+        ev_odds_by_src = odds_by_ev.get(eid)
+        if not m_preds or not ev_odds_by_src:
             continue
 
         candidates = _extract_football_candidates(
-            m_preds, ev_odds, str(ev["home_name"]), str(ev["away_name"])
+            m_preds, ev_odds_by_src, str(ev["home_name"]), str(ev["away_name"])
         )
 
-        # Actualizar closing_odds en picks ya sellados (solo mientras el partido siga pre-partido)
+        # Actualizar closing_odds solo pre-partido y sin mezclar casas (preferir Pinnacle o la casa original)
         if not started:
             for cand in candidates:
                 key = (eid, cand["market"], cand["selection"])
-                if key in existing_map and cand["market_odds"] is not None:
-                    ex = existing_map[key]
-                    if ex.status == "pending" and ex.closing_odds != cand["market_odds"]:
-                        ex.closing_odds = cand["market_odds"]
+                if key not in existing_map:
+                    continue
+                ex = existing_map[key]
+                if ex.status != "pending":
+                    continue
+                s_quotes = cand.get("source_quotes") or {}
+                c_pair = s_quotes.get("oddspapi_pinnacle")
+                c_src = "oddspapi_pinnacle"
+                if c_pair is None and ex.odds_source in s_quotes:
+                    c_pair = s_quotes[ex.odds_source]
+                    c_src = ex.odds_source
+                if c_pair is not None:
+                    c_odd, c_fp = c_pair
+                    if ex.closing_odds != round(c_odd, 4) or ex.closing_fair_prob != round(c_fp, 5):
+                        ex.closing_odds = round(c_odd, 4)
+                        ex.closing_fair_prob = round(c_fp, 5)
+                        ex.closing_odds_source = c_src
                         closing_updated += 1
 
         eligible: list[dict[str, Any]] = []
@@ -394,16 +450,22 @@ def generate_and_seal_paper_picks(
                 eligible.append(cand)
 
         eligible.sort(key=lambda x: x["ev"], reverse=True)
+        existing_for_ev = sum(1 for (e_id, _, _) in existing_map if e_id == eid)
         max_per_ev = cfg["max_picks_per_event"]
         if max_per_ev is not None:
-            eligible = eligible[: int(max_per_ev)]
+            remaining_slots = max(0, int(max_per_ev) - existing_for_ev)
+        else:
+            remaining_slots = len(eligible)
 
-        ev_had_pick = False
+        ev_had_pick = existing_for_ev > 0
+        new_for_ev = 0
         for cand in eligible:
             key = (eid, cand["market"], cand["selection"])
             if key in existing_map:
                 ev_had_pick = True
                 continue
+            if new_for_ev >= remaining_slots:
+                break
             stake_k = compute_kelly_stake(
                 cand["model_prob"],
                 float(cand["market_odds"]),
@@ -414,11 +476,11 @@ def generate_and_seal_paper_picks(
             )
             if stake_k <= 0:
                 continue
-            seal_ts = (
-                kickoff - timedelta(minutes=5)
-                if (started and kickoff is not None)
-                else now_utc
-            )
+            c_pair = (cand.get("source_quotes") or {}).get("oddspapi_pinnacle")
+            c_odd = c_pair[0] if c_pair else float(cand["market_odds"])
+            c_fp = c_pair[1] if c_pair else cand["market_fair_prob"]
+            c_src = "oddspapi_pinnacle" if c_pair else cand["odds_source"]
+
             pick = PaperPick(
                 event_id=eid,
                 model_run_id=latest_prod.id,
@@ -437,13 +499,16 @@ def generate_and_seal_paper_picks(
                 stake_kelly=stake_k,
                 stake_flat=cfg["flat_stake_units"],
                 bankroll_at_pick=current_bankroll,
-                closing_odds=round(float(cand["market_odds"]), 4),
+                closing_odds=round(float(c_odd), 4),
+                closing_fair_prob=round(float(c_fp), 5) if c_fp is not None else None,
+                closing_odds_source=c_src,
                 status="pending",
-                created_at_utc=seal_ts,
+                created_at_utc=now_utc,
             )
             session.add(pick)
             existing_map[key] = pick
             picks_created += 1
+            new_for_ev += 1
             ev_had_pick = True
 
         if ev_had_pick:
@@ -515,6 +580,13 @@ def settle_paper_picks(session: Session, *, sport_code: str = "football") -> dic
         )
     ).all()
 
+    # Cargar timestamps de predicciones para detectar cualquier fuga temporal también en Prediction
+    ev_ids_pending = list({pk.event_id for pk, _ in rows})
+    pred_ts_map: dict[tuple[int, int, str], datetime] = {}
+    if ev_ids_pending:
+        for pr in session.scalars(select(Prediction).where(Prediction.event_id.in_(ev_ids_pending))).all():
+            pred_ts_map[(pr.event_id, pr.model_run_id, pr.market)] = pr.created_at_utc
+
     now_utc = datetime.now(timezone.utc)
     counts = {"settled": 0, "won": 0, "lost": 0, "void": 0, "rejected_leakage": 0}
 
@@ -522,14 +594,18 @@ def settle_paper_picks(session: Session, *, sport_code: str = "football") -> dic
         created = pick.created_at_utc
         if created.tzinfo is None:
             created = created.replace(tzinfo=timezone.utc)
+        pred_ts = pred_ts_map.get((pick.event_id, pick.model_run_id, pick.market))
+        if pred_ts is not None and pred_ts.tzinfo is None:
+            pred_ts = pred_ts.replace(tzinfo=timezone.utc)
+
         is_leaked = False
         if ev.event_datetime_utc is not None:
             ko = ev.event_datetime_utc
             if ko.tzinfo is None:
                 ko = ko.replace(tzinfo=timezone.utc)
-            if created > ko:
+            if created > ko or (pred_ts is not None and pred_ts > ko):
                 is_leaked = True
-        elif created.date() > ev.event_date:
+        elif created.date() > ev.event_date or (pred_ts is not None and pred_ts.date() > ev.event_date):
             is_leaked = True
 
         if is_leaked:
@@ -554,7 +630,10 @@ def settle_paper_picks(session: Session, *, sport_code: str = "football") -> dic
             pick.pnl_kelly = 0.0
             pick.pnl_flat = 0.0
 
-        if pick.closing_odds and pick.closing_odds > 1.0:
+        # CLV real sin vig si existe `closing_fair_prob` (o fallback cuota cruda)
+        if pick.closing_fair_prob and 0.0 < pick.closing_fair_prob < 1.0:
+            pick.clv_pct = round((pick.market_odds * pick.closing_fair_prob) - 1.0, 4)
+        elif pick.closing_odds and pick.closing_odds > 1.0:
             pick.clv_pct = round((pick.market_odds / pick.closing_odds) - 1.0, 4)
         pick.settled_at_utc = now_utc
         counts["settled"] += 1
@@ -609,14 +688,23 @@ def summarize_paper_trading(
         .join(home_p, home_p.id == Event.home_id)
         .join(away_p, away_p.id == Event.away_id)
         .where(Event.sport_id == sport.id, PaperPick.status != "void_leakage")
-        .order_by(Event.event_date.asc(), PaperPick.id.asc())
+        .order_by(
+            Event.event_date.asc(),
+            Event.event_datetime_utc.asc(),
+            PaperPick.settled_at_utc.asc(),
+            PaperPick.id.asc(),
+        )
     ).all()
 
     pending_picks = 0
+    open_exp_k = 0.0
+    open_exp_f = 0.0
     settled_rows: list[tuple[Any, ...]] = []
     for row in rows:
         if row[0].status == "pending":
             pending_picks += 1
+            open_exp_k += float(row[0].stake_kelly)
+            open_exp_f += float(row[0].stake_flat)
         else:
             settled_rows.append(row)
 
@@ -630,8 +718,8 @@ def summarize_paper_trading(
     pnl_k = round(sum(float(r[0].pnl_kelly or 0.0) for r in settled_rows), 2)
     pnl_f = round(sum(float(r[0].pnl_flat or 0.0) for r in settled_rows), 2)
 
-    bk_k = round(init_bk + pnl_k, 2)
-    bk_f = round(init_bk + pnl_f, 2)
+    bk_k = round(max(init_bk + pnl_k, 0.0), 2)
+    bk_f = round(max(init_bk + pnl_f, 0.0), 2)
 
     # Curva de bankroll
     curve_k = [init_bk]
@@ -643,8 +731,8 @@ def summarize_paper_trading(
     run_f = init_bk
     for idx, r in enumerate(settled_rows, 1):
         p = r[0]
-        run_k = round(run_k + float(p.pnl_kelly or 0.0), 2)
-        run_f = round(run_f + float(p.pnl_flat or 0.0), 2)
+        run_k = round(max(run_k + float(p.pnl_kelly or 0.0), 0.0), 2)
+        run_f = round(max(run_f + float(p.pnl_flat or 0.0), 0.0), 2)
         curve_k.append(run_k)
         curve_f.append(run_f)
         equity_points.append(
@@ -722,6 +810,8 @@ def summarize_paper_trading(
         "initial_bankroll": init_bk,
         "total_picks": len(rows),
         "pending_picks": pending_picks,
+        "open_exposure_kelly": round(open_exp_k, 2),
+        "open_exposure_flat": round(open_exp_f, 2),
         "settled_picks": len(settled_rows),
         "won": won,
         "lost": lost,

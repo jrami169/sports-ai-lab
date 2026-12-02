@@ -61,10 +61,35 @@ _PERMANENT_EXIT_RE = re.compile(
 
 
 def _build_team_match_patterns() -> list[tuple[str, re.Pattern[str]]]:
-    """Compila patrones con fronteras de palabra para detectar clubes de las 4 ligas en noticias."""
+    """Compila patrones con fronteras de palabra evitando falsos positivos en español/inglés/italiano."""
     patterns: list[tuple[str, re.Pattern[str]]] = []
-    # Evitar términos demasiado cortos o ambiguos como 'Inter' sin contexto o 'Milan' vs 'Inter Milan'
-    ambiguous_short = {"inter", "real", "city", "united", "athletic", "sporting", "roma"}
+    # Tokens ambiguos como palabras sueltas (preposiciones, palabras comunes o colisiones entre clubes)
+    ambiguous_tokens = {
+        "inter",
+        "real",
+        "city",
+        "united",
+        "athletic",
+        "sporting",
+        "roma",
+        "como",
+        "union",
+        "forest",
+        "wolves",
+        "spurs",
+        "villa",
+        "deportivo",
+        "sociedad",
+        "racing",
+        "milan",
+        "palace",
+        "albion",
+        "rovers",
+        "wanderers",
+        "hotspur",
+        "town",
+        "county",
+    }
     for club in CLUB_CATALOG:
         terms = [club.canonical, *club.aliases]
         safe_terms: list[str] = []
@@ -72,15 +97,29 @@ def _build_team_match_patterns() -> list[tuple[str, re.Pattern[str]]]:
             cleaned = term.strip()
             if len(cleaned) < 4:
                 continue
-            if cleaned.lower() in ambiguous_short:
+            if cleaned.lower() in ambiguous_tokens:
                 continue
-            safe_terms.append(re.escape(cleaned))
+            safe_terms.append(r"\b" + re.escape(cleaned) + r"\b")
+
         if club.canonical == "Inter":
-            safe_terms.extend([r"Inter Milan", r"Internazionale"])
+            safe_terms.extend([r"\bInter\s+Milan\b", r"\bInternazionale\b", r"\bFC\s+Inter\b"])
+        elif club.canonical == "Milan":
+            safe_terms.extend([r"\bAC\s+Milan\b", r"(?<!Inter\s)(?<!Internazionale\s)\bMilan\b"])
         elif club.canonical == "Roma":
-            safe_terms.extend([r"AS Roma", r"\bRoma\b"])
+            safe_terms.extend([r"\bAS\s+Roma\b", r"\bRoma\b"])
+        elif club.canonical == "Como":
+            safe_terms.extend(
+                [
+                    r"\bComo\s+1907\b",
+                    r"\bFC\s+Como\b",
+                    r"\bComo's\b",
+                    r"\bvs\.?\s+Como\b",
+                    r"\bComo\s+vs\.?\b",
+                ]
+            )
+
         if safe_terms:
-            regex = re.compile(r"\b(?:" + "|".join(dict.fromkeys(safe_terms)) + r")\b", re.IGNORECASE)
+            regex = re.compile(r"(?:" + "|".join(dict.fromkeys(safe_terms)) + r")", re.IGNORECASE)
             patterns.append((club.canonical, regex))
     return patterns
 
@@ -120,7 +159,12 @@ class FplPlayerAvailability:
     @property
     def impact_level(self) -> str:
         # Calibración determinista basada en minutos jugados y probabilidad de ausencia
-        chance = self.chance_next_round if self.chance_next_round is not None else 0
+        if self.chance_next_round is not None:
+            chance = self.chance_next_round
+        elif self.status == "d":
+            chance = 50
+        else:
+            chance = 0
         if self.minutes_played >= 700 and chance <= 25:
             return ImpactLevel.HIGH.value
         if self.minutes_played >= 350 and chance <= 50:
@@ -247,6 +291,10 @@ def fetch_futbolfantasy_injuries(
             prob_el = card.select_one("span.probabilidad-widget")
             comm_el = card.select_one("div.comentario")
 
+            card_txt = strip_html_and_control_chars(card.get_text(" ", strip=True))
+            if re.search(r"(?<!\bno\s)\bdisponible\s+para\b", card_txt, re.IGNORECASE):
+                continue
+
             player_name = strip_html_and_control_chars(name_el.get_text(" ", strip=True)) if name_el else ""
             if not player_name:
                 continue
@@ -254,8 +302,12 @@ def fetch_futbolfantasy_injuries(
             prob_txt = strip_html_and_control_chars(prob_el.get_text(" ", strip=True)) if prob_el else ""
             m_prob = re.search(r"(\d{1,3})\s*%", prob_txt)
             chance = int(m_prob.group(1)) if m_prob else None
+            if chance is not None and chance >= 95:
+                continue
 
             detail = strip_html_and_control_chars(comm_el.get_text(" ", strip=True)) if comm_el else ""
+            if re.search(r"(?<!\bno\s)\b(?:alta\s+médica|disponible)\b", detail, re.IGNORECASE):
+                continue
             detail = detail[:180]
             sig_type = (
                 SignalType.SUSPENSION.value
@@ -416,11 +468,11 @@ def fetch_espn_league_news(
     timeout: int = 12,
     ttl_hours: int = 72,
 ) -> list[RagDocument]:
-    """Descarga noticias vigentes de ESPN para las 4 ligas configuradas."""
+    """Descarga noticias vigentes de ESPN para las 4 ligas configuradas con deduplicación por URL."""
     cfg = get_sports_config()
     leagues = cfg["sports"]["football"]["leagues"]
     now = datetime.now(timezone.utc)
-    docs: list[RagDocument] = []
+    docs_by_key: dict[str, RagDocument] = {}
 
     for league in leagues:
         slug = league.get("espn_slug")
@@ -441,18 +493,24 @@ def fetch_espn_league_news(
             desc = strip_html_and_control_chars(str(art.get("description") or ""))
             if not headline:
                 continue
-            link = (art.get("links") or {}).get("web", {}).get("href")
+            link_raw = (art.get("links") or {}).get("web", {}).get("href")
+            link = str(link_raw).strip() if link_raw else None
             published_iso = _normalize_iso_date(art.get("published"), now)
-            pub_dt = datetime.fromisoformat(published_iso)
+            pub_dt = min(datetime.fromisoformat(published_iso), now)
+            published_iso = pub_dt.isoformat()
             expires_iso = (pub_dt + timedelta(hours=ttl_hours)).isoformat()
 
-            # Detectar equipos por categorías estructuradas de ESPN + mención en texto
+            # Detectar equipos por categorías estructuradas de ESPN + mención en texto (respetando allowed_teams)
             teams_found: list[str] = []
             for cat in art.get("categories", []):
                 if cat.get("type") == "team":
                     team_desc = (cat.get("team") or {}).get("description") or cat.get("description") or ""
                     club = resolve_club(str(team_desc))
-                    if club is not None and club.canonical not in teams_found:
+                    if (
+                        club is not None
+                        and (allowed_teams is None or club.canonical in allowed_teams)
+                        and club.canonical not in teams_found
+                    ):
                         teams_found.append(club.canonical)
             for t in detect_mentioned_teams(f"{headline} {desc}", allowed_teams=allowed_teams):
                 if t not in teams_found:
@@ -461,22 +519,29 @@ def fetch_espn_league_news(
             if not teams_found:
                 continue
 
-            docs.append(
-                RagDocument(
-                    doc_id=make_doc_id(f"espn_{slug}", link, headline, desc),
-                    sport_code="football",
-                    league_code=league_code,
-                    participants=teams_found,
-                    source_name=f"espn_news_{slug}",
-                    source_url=str(link) if link else None,
-                    title=headline,
-                    content=desc or headline,
-                    published_at_utc=published_iso,
-                    expires_at_utc=expires_iso,
-                    metadata={"structured_source": False},
-                )
+            dedup_key = link or f"title:{headline.lower()}"
+            existing_doc = docs_by_key.get(dedup_key)
+            if existing_doc is not None:
+                for t in teams_found:
+                    if t not in existing_doc.participants:
+                        existing_doc.participants.append(t)
+                continue
+
+            body = desc or headline
+            docs_by_key[dedup_key] = RagDocument(
+                doc_id=make_doc_id(f"espn_{slug}", link, headline, body),
+                sport_code="football",
+                league_code=league_code,
+                participants=teams_found,
+                source_name=f"espn_news_{slug}",
+                source_url=link,
+                title=headline,
+                content=body,
+                published_at_utc=published_iso,
+                expires_at_utc=expires_iso,
+                metadata={"structured_source": False},
             )
-    return docs
+    return list(docs_by_key.values())
 
 
 def fetch_rss_football_news(
@@ -488,14 +553,20 @@ def fetch_rss_football_news(
     """Descarga titulares RSS de BBC Football y ESPN Soccer filtrados a equipos MVP."""
     now = datetime.now(timezone.utc)
     docs: list[RagDocument] = []
+    seen_urls: set[str] = set()
 
     for source_name, feed_url in RSS_FEEDS:
         try:
             resp = requests.get(feed_url, timeout=timeout, headers={"User-Agent": USER_AGENT})
             resp.raise_for_status()
+            ctype = (resp.headers.get("content-type") or "").lower()
+            raw_text = (resp.text or "").lstrip()
+            if "html" in ctype or raw_text.startswith("<!DOCTYPE html") or "<html" in raw_text[:200].lower():
+                logger.info("Feed RSS %s devolvió HTML no parseable como XML; omitiendo.", source_name)
+                continue
             root = ET.fromstring(resp.content)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("No se pudo leer RSS %s: %s", source_name, exc)
+            logger.info("Feed RSS %s no disponible (%s); continuando.", source_name, exc)
             continue
 
         for item in root.findall(".//item")[:40]:
@@ -505,25 +576,31 @@ def fetch_rss_football_news(
             pub_raw = item.findtext("pubDate")
             if not title:
                 continue
+            if link and link in seen_urls:
+                continue
 
             teams = detect_mentioned_teams(f"{title} {desc}", allowed_teams=allowed_teams)
             if not teams:
                 continue
 
             published_iso = _normalize_iso_date(pub_raw, now)
-            pub_dt = datetime.fromisoformat(published_iso)
+            pub_dt = min(datetime.fromisoformat(published_iso), now)
+            published_iso = pub_dt.isoformat()
             expires_iso = (pub_dt + timedelta(hours=ttl_hours)).isoformat()
+            if link:
+                seen_urls.add(link)
 
+            body = desc or title
             docs.append(
                 RagDocument(
-                    doc_id=make_doc_id(source_name, link, title, desc),
+                    doc_id=make_doc_id(source_name, link, title, body),
                     sport_code="football",
                     league_code=None,
                     participants=teams,
                     source_name=source_name,
                     source_url=link,
                     title=title,
-                    content=desc or title,
+                    content=body,
                     published_at_utc=published_iso,
                     expires_at_utc=expires_iso,
                     metadata={"structured_source": False},
@@ -542,7 +619,8 @@ def _load_upcoming_events(
     home_p = aliased(Participant)
     away_p = aliased(Participant)
 
-    today = date.today()
+    now_utc = datetime.now(timezone.utc)
+    today = now_utc.date()
     stmt = (
         select(
             Event.id,
@@ -566,6 +644,7 @@ def _load_upcoming_events(
         stmt = stmt.where(
             Event.event_date >= today,
             Event.event_date <= today + timedelta(days=days_ahead),
+            (Event.event_datetime_utc.is_(None)) | (Event.event_datetime_utc > now_utc),
         )
     stmt = stmt.order_by(Event.event_date, Event.id)
     rows = session.execute(stmt).mappings().all()
@@ -630,6 +709,12 @@ def _save_fpl_signals_for_event(
             meaningful,
             key=lambda x: {"low": 1, "medium": 2, "high": 3, "critical": 4}.get(x.impact_level, 0),
         ).impact_level
+        susp_count = sum(1 for i in meaningful if i.signal_type == SignalType.SUSPENSION.value)
+        main_sig_type = (
+            SignalType.SUSPENSION.value
+            if susp_count > len(meaningful) / 2
+            else SignalType.INJURY.value
+        )
         players_txt = "; ".join(
             f"{i.player_name} ({i.chance_next_round}% - {i.news})" for i in meaningful
         )
@@ -638,7 +723,7 @@ def _save_fpl_signals_for_event(
             ContextSignal(
                 event_id=event["event_id"],
                 participant_id=pid,
-                signal_type=SignalType.INJURY.value,
+                signal_type=main_sig_type,
                 impact_level=top_impact,
                 summary=summary,
                 source_url=FPL_BOOTSTRAP_URL,
@@ -687,11 +772,24 @@ def _save_club_medical_signals_for_event(
         if not entries:
             continue
         top_entries = entries[:8]
-        confirmed_out = sum(1 for e in top_entries if (e.chance_pct or 0) <= 25)
+        confirmed_out = sum(
+            1 for e in top_entries if e.chance_pct is not None and e.chance_pct <= 25
+        )
+        unknown_doubt = sum(1 for e in top_entries if e.chance_pct is None or e.chance_pct <= 50)
         impact = (
             ImpactLevel.HIGH.value
             if confirmed_out >= 3
-            else (ImpactLevel.MEDIUM.value if confirmed_out >= 1 else ImpactLevel.LOW.value)
+            else (
+                ImpactLevel.MEDIUM.value
+                if (confirmed_out >= 1 or unknown_doubt >= 3)
+                else ImpactLevel.LOW.value
+            )
+        )
+        susp_count = sum(1 for e in top_entries if e.signal_type == SignalType.SUSPENSION.value)
+        main_sig_type = (
+            SignalType.SUSPENSION.value
+            if susp_count > len(top_entries) / 2
+            else SignalType.INJURY.value
         )
         source_name = top_entries[0].source_name
         source_url = top_entries[0].source_url
@@ -704,7 +802,7 @@ def _save_club_medical_signals_for_event(
             ContextSignal(
                 event_id=event["event_id"],
                 participant_id=pid,
-                signal_type=SignalType.INJURY.value,
+                signal_type=main_sig_type,
                 impact_level=impact,
                 summary=summary,
                 source_url=source_url,
@@ -793,11 +891,26 @@ def enrich_upcoming_football_context(
     store.load()
     purged = store.purge_expired(now_utc=now)
     index_stats = store.add_documents(all_fresh_docs, now_utc=now)
-    store.save()
 
-    # 3. Limpiar señales previas de los eventos objetivo para idempotencia
-    event_ids = [e["event_id"] for e in events]
-    session.execute(delete(ContextSignal).where(ContextSignal.event_id.in_(event_ids)))
+    # 3. Priorización FinOps y limpieza selectiva por escalón (preservar briefs/LLM en --no-llm)
+    llm_router = router or FinOpsLlmRouter()
+    prioritized_events = (
+        sorted(events, key=lambda e: (e["event_date"], -e["avg_elo"]))[:max_llm_matches]
+        if use_llm
+        else []
+    )
+    prioritized_ids = {int(ev["event_id"]) for ev in prioritized_events}
+
+    event_ids = [int(e["event_id"]) for e in events]
+    existing_sigs = session.scalars(
+        select(ContextSignal).where(ContextSignal.event_id.in_(event_ids))
+    ).all()
+    for sig_row in existing_sigs:
+        tier = (sig_row.raw_json or {}).get("extraction_tier")
+        if tier in (None, "A_deterministic"):
+            session.delete(sig_row)
+        elif use_llm and int(sig_row.event_id) in prioritized_ids:
+            session.delete(sig_row)
     session.flush()
 
     fpl_signals_saved = 0
@@ -806,14 +919,6 @@ def enrich_upcoming_football_context(
         fpl_signals_saved += _save_club_medical_signals_for_event(
             session, ev, medical_by_team, now_utc=now
         )
-
-    # 4. Priorización FinOps: ordenar partidos por fecha más próxima y Elo combinado más alto
-    #    Los primeros `max_cloud_matches_per_day` reciben priority=True (cloud free si hay API key).
-    llm_router = router or FinOpsLlmRouter()
-    prioritized_events = sorted(
-        events,
-        key=lambda e: (e["event_date"], -e["avg_elo"]),
-    )[:max_llm_matches] if use_llm else []
 
     llm_signals_saved = 0
     briefs_ok = 0
@@ -825,21 +930,18 @@ def enrich_upcoming_football_context(
         is_priority = idx < llm_router.max_cloud_matches_per_day
         ev_date_str = str(ev["event_date"])
 
-        # Buscar documentos no estructurados (noticias) vigentes para extracción de señales
+        # Buscar solo documentos no estructurados (noticias) vigentes para extracción de señales
         hits = store.search(
             f"{ev['home_name']} vs {ev['away_name']} {ev['league_name']} injury suspension news",
             sport_code="football",
             league_code=ev["league_code"],
             participants=[ev["home_name"], ev["away_name"]],
+            structured_only=False,
             top_k=top_k,
             min_similarity=min_sim,
             now_utc=now,
         )
-        unstructured_docs = [
-            h.document.to_untrusted_dict()
-            for h in hits
-            if not h.document.metadata.get("structured_source")
-        ]
+        unstructured_docs = [h.document.to_untrusted_dict() for h in hits]
 
         extracted_count = 0
         extraction_status = ContextStatus.ABSTAINED_NO_EVIDENCE.value
@@ -946,6 +1048,7 @@ def enrich_upcoming_football_context(
         )
 
     session.commit()
+    store.save()
     return {
         "events_found": len(events),
         "sources": {

@@ -33,6 +33,8 @@ def build_season_walk_forward_folds(
         window_size: None = ventana expansiva (todas las temporadas previas);
                      int (ej. 2, 3, 5) = ventana deslizante con las últimas `window_size` temporadas previas.
     """
+    if window_size is not None and window_size <= 0:
+        raise ValueError(f"window_size debe ser positivo (> 0), recibido: {window_size}")
     ordered = sorted(set(seasons))
     idx_map = {s: i for i, s in enumerate(ordered)}
     folds: list[WalkForwardFold] = []
@@ -88,6 +90,8 @@ def record_eval_run(
     session.flush()
 
     for lg_name, markets_dict in metrics_by_league.items():
+        if lg_name is not None and lg_name not in leagues_by_name:
+            raise ValueError(f"Liga desconocida en record_eval_run: '{lg_name}'")
         lg_id = leagues_by_name.get(lg_name) if lg_name is not None else None
         for market, metric_map in markets_dict.items():
             n_samples = int(metric_map.get("n", 0))

@@ -20,6 +20,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
+import re
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -35,6 +37,7 @@ from src.core.contracts.schemas import (
     PreMatchContextBrief,
     make_abstained_brief,
     make_abstained_extraction,
+    make_rejected_brief,
     make_rejected_extraction,
     make_unavailable_brief,
     make_unavailable_extraction,
@@ -192,17 +195,22 @@ class RagHit:
 
 
 def _parse_iso_utc(value: str) -> datetime:
-    cleaned = value.strip()
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        return datetime.min.replace(tzinfo=timezone.utc)
     if cleaned.endswith("Z"):
         cleaned = cleaned[:-1] + "+00:00"
-    dt = datetime.fromisoformat(cleaned)
+    try:
+        dt = datetime.fromisoformat(cleaned)
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
 
 
 def make_doc_id(source_name: str, source_url: str | None, title: str, content: str) -> str:
-    raw = f"{source_name}|{source_url or ''}|{title}|{content[:160]}"
+    raw = f"{source_name}|{source_url or ''}|{title}|{content}"
     digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
     safe_src = "".join(ch if ch.isalnum() else "_" for ch in source_name.lower())[:20]
     return f"{safe_src}_{digest}"
@@ -282,19 +290,38 @@ class LocalRagStore:
                 self._faiss_index = self._faiss.IndexFlatIP(self._dim)
             self._faiss_index.add(vecs)
 
+    @staticmethod
+    def _structured_replace_key(doc: RagDocument) -> tuple[str, str, tuple[str, ...], str] | None:
+        if not doc.metadata.get("structured_source"):
+            return None
+        return (
+            doc.source_name,
+            doc.league_code or "",
+            tuple(sorted(p.strip().lower() for p in doc.participants if p and p.strip())),
+            doc.title.strip().lower(),
+        )
+
     def add_documents(
         self,
         docs: list[RagDocument],
         *,
         now_utc: datetime | None = None,
     ) -> dict[str, int]:
-        """Sanitiza, filtra por TTL/duplicados e indexa documentos en memoria vectorial."""
+        """Sanitiza, filtra por TTL/duplicados (con upsert en fuentes estructuradas) e indexa."""
         ref = now_utc or datetime.now(timezone.utc)
-        stats = {"added": 0, "skipped_duplicate": 0, "skipped_expired": 0, "quarantined": 0}
+        stats = {
+            "added": 0,
+            "replaced": 0,
+            "skipped_duplicate": 0,
+            "skipped_expired": 0,
+            "quarantined": 0,
+        }
         accepted: list[RagDocument] = []
+        replace_keys_incoming: set[tuple[str, str, tuple[str, ...], str]] = set()
+        batch_seen_ids: set[str] = set()
 
         for doc in docs:
-            if doc.doc_id in self._doc_ids:
+            if doc.doc_id in self._doc_ids or doc.doc_id in batch_seen_ids:
                 stats["skipped_duplicate"] += 1
                 continue
             if doc.is_expired(ref):
@@ -322,15 +349,36 @@ class LocalRagStore:
                 expires_at_utc=doc.expires_at_utc,
                 metadata=dict(doc.metadata),
             )
+            rkey = self._structured_replace_key(safe_doc)
+            if rkey is not None:
+                # Si el mismo lote trae varias versiones estructuradas de la misma clave, prevalece la última
+                accepted = [d for d in accepted if self._structured_replace_key(d) != rkey]
+                replace_keys_incoming.add(rkey)
             accepted.append(safe_doc)
-            self._doc_ids.add(safe_doc.doc_id)
+            batch_seen_ids.add(safe_doc.doc_id)
 
         if not accepted:
             return stats
 
-        vectors = self.embedder.encode([d.to_embedding_text() for d in accepted])
-        self._append_vectors(vectors)
-        self.documents.extend(accepted)
+        kept_docs = [
+            d
+            for d in self.documents
+            if (k := self._structured_replace_key(d)) is None or k not in replace_keys_incoming
+        ]
+        removed_old = len(self.documents) - len(kept_docs)
+        if removed_old > 0:
+            stats["replaced"] = removed_old
+            self.documents = kept_docs + accepted
+            self._doc_ids = {d.doc_id for d in self.documents}
+            self._reset_index()
+            vectors = self.embedder.encode([d.to_embedding_text() for d in self.documents])
+            self._append_vectors(vectors)
+        else:
+            vectors = self.embedder.encode([d.to_embedding_text() for d in accepted])
+            self._append_vectors(vectors)
+            self.documents.extend(accepted)
+            self._doc_ids.update(d.doc_id for d in accepted)
+
         stats["added"] = len(accepted)
         return stats
 
@@ -366,18 +414,23 @@ class LocalRagStore:
         sport_code: str | None = None,
         league_code: str | None = None,
         participants: list[str] | None = None,
+        structured_only: bool | None = None,
         top_k: int = 5,
         min_similarity: float = 0.15,
         now_utc: datetime | None = None,
     ) -> list[RagHit]:
-        """Busca documentos vigentes relevantes con filtrado por deporte y participantes."""
-        if not self.documents or self._vectors is None:
+        """Busca documentos vigentes relevantes con filtrado por deporte, estructura y participantes."""
+        if not self.documents or self._vectors is None or top_k <= 0:
             return []
 
         ref = now_utc or datetime.now(timezone.utc)
         q_vec = _l2_normalize(self.embedder.encode([query]))
         scores, indices = self._raw_similarity_ranking(q_vec)
-        wanted_participants = {p.lower() for p in (participants or []) if p}
+        wanted_participants = {p.strip().lower() for p in (participants or []) if p and p.strip()}
+        wanted_patterns = [
+            re.compile(rf"(?<!\w){re.escape(p)}(?!\w)")
+            for p in wanted_participants
+        ]
 
         hits: list[RagHit] = []
         n_total = len(self.documents)
@@ -392,12 +445,17 @@ class LocalRagStore:
                 continue
             if league_code and doc.league_code and doc.league_code != league_code:
                 continue
+            is_struct = bool(doc.metadata.get("structured_source"))
+            if structured_only is True and not is_struct:
+                continue
+            if structured_only is False and is_struct:
+                continue
 
-            doc_participants = {p.lower() for p in doc.participants}
+            doc_participants = {p.strip().lower() for p in doc.participants if p}
             participant_match = bool(wanted_participants and (doc_participants & wanted_participants))
             if wanted_participants:
                 haystack = f"{doc.title} {doc.content}".lower()
-                text_match = any(p in haystack for p in wanted_participants)
+                text_match = any(pat.search(haystack) for pat in wanted_patterns)
                 if not participant_match and not text_match:
                     continue
 
@@ -413,36 +471,64 @@ class LocalRagStore:
         return hits
 
     def save(self) -> None:
-        """Persiste metadatos y vectores/índice en disco."""
+        """Persiste metadatos y vectores/índice en disco de forma atómica."""
         payload = {
             "vector_backend": self.vector_backend,
             "embedder_backend": getattr(self.embedder, "backend_name", "custom"),
             "documents": [asdict(doc) for doc in self.documents],
         }
-        self.docs_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        pid = os.getpid()
+        tmp_docs = self.docs_path.with_name(f"{self.docs_path.name}.{pid}.tmp")
+        tmp_docs.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp_docs, self.docs_path)
+
         if self._vectors is not None:
-            np.save(self.vectors_path, self._vectors)
+            tmp_vecs = self.vectors_path.with_name(f"{self.vectors_path.name}.{pid}.tmp")
+            with open(tmp_vecs, "wb") as fh:
+                np.save(fh, self._vectors)
+            os.replace(tmp_vecs, self.vectors_path)
         elif self.vectors_path.exists():
             self.vectors_path.unlink()
 
         if self._faiss is not None and self._faiss_index is not None:
-            self._faiss.write_index(self._faiss_index, str(self.index_path))
+            tmp_idx = self.index_path.with_name(f"{self.index_path.name}.{pid}.tmp")
+            self._faiss.write_index(self._faiss_index, str(tmp_idx))
+            os.replace(tmp_idx, self.index_path)
         elif self.index_path.exists():
             self.index_path.unlink()
 
     def load(self) -> int:
-        """Carga documentos y vectores desde disco; si cambia el embedder, re-indexa automáticamente."""
+        """Carga documentos y vectores desde disco; si cambia el embedder o hay corrupción, re-indexa o limpia."""
         if not self.docs_path.exists():
             return 0
-        raw_payload = json.loads(self.docs_path.read_text(encoding="utf-8"))
+        try:
+            raw_payload = json.loads(self.docs_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+            logger.warning("RAG documents.json corrupto o ilegible (%s); reiniciando índice vacío.", exc)
+            self.documents = []
+            self._doc_ids = set()
+            self._reset_index()
+            return 0
+
         if isinstance(raw_payload, list):
             raw_docs = raw_payload
             saved_embedder = None
-        else:
+        elif isinstance(raw_payload, dict):
             raw_docs = raw_payload.get("documents", [])
             saved_embedder = raw_payload.get("embedder_backend")
+        else:
+            raw_docs = []
+            saved_embedder = None
 
-        docs = [RagDocument(**item) for item in raw_docs]
+        docs: list[RagDocument] = []
+        for item in raw_docs:
+            if not isinstance(item, dict):
+                continue
+            try:
+                docs.append(RagDocument(**item))
+            except TypeError:
+                continue
+
         self.documents = []
         self._doc_ids = set()
         self._reset_index()
@@ -451,15 +537,22 @@ class LocalRagStore:
             return 0
 
         current_embedder = getattr(self.embedder, "backend_name", "custom")
+        expected_dim = getattr(self.embedder, "n_features", None) or getattr(self.embedder, "dim", None)
         if self.vectors_path.exists() and saved_embedder == current_embedder:
-            vecs = np.load(self.vectors_path).astype(np.float32)
-            if len(vecs) == len(docs):
-                self.documents = docs
-                self._doc_ids = {d.doc_id for d in docs}
-                self._append_vectors(vecs)
-                return len(self.documents)
+            try:
+                vecs = np.load(self.vectors_path, allow_pickle=False).astype(np.float32)
+                dim_ok = vecs.ndim == 2 and len(vecs) == len(docs) and (
+                    expected_dim is None or int(vecs.shape[1]) == int(expected_dim)
+                )
+                if dim_ok:
+                    self.documents = docs
+                    self._doc_ids = {d.doc_id for d in docs}
+                    self._append_vectors(vecs)
+                    return len(self.documents)
+            except (OSError, ValueError) as exc:
+                logger.warning("vectors.npy incompatible o corrupto (%s); re-embebiendo %d docs.", exc, len(docs))
 
-        # Re-embeber limpio si cambió el embedder o faltaba vectors.npy
+        # Re-embeber limpio si cambió el embedder, dimensión o faltaba vectors.npy
         self.documents = docs
         self._doc_ids = {d.doc_id for d in docs}
         vecs = self.embedder.encode([d.to_embedding_text() for d in docs])
@@ -497,6 +590,11 @@ def extract_event_context_signals(
         return make_abstained_extraction("Documentos vacíos tras sanitización."), None
 
     allowed_urls = {d["source_url"] for d in accepted_docs if d.get("source_url")}
+    allowed_docs = {
+        str(d["doc_id"]): (str(d["source_url"]).strip() if d.get("source_url") else None)
+        for d in accepted_docs
+        if d.get("doc_id")
+    }
 
     system_prompt = (
         f"{SECURITY_SYSTEM_PREAMBLE}\n\n"
@@ -523,6 +621,7 @@ def extract_event_context_signals(
         priority=priority,
         session=session,
         allowed_urls=allowed_urls,
+        allowed_docs=allowed_docs,
         force_provider=force_provider,
     )
 
@@ -558,18 +657,28 @@ def generate_grounded_prematch_brief(
 ) -> tuple[PreMatchContextBrief, list[RagHit], RouterCallResult | None]:
     """Recupera evidencia vigente vía RAG y genera un brief previo citado (o abstención)."""
     query = f"{home_name} vs {away_name} {league_name} injuries suspension team news preview"
-    candidate_hits = rag_store.search(
+    # Recuperar reportes médicos estructurados por separado para que titulares de prensa no los desplacen
+    structured_hits = rag_store.search(
         query,
         sport_code=sport_code,
         league_code=league_code,
         participants=[home_name, away_name],
-        top_k=max(top_k * 2, 10),
+        structured_only=True,
+        top_k=max(2, min(4, top_k)),
         min_similarity=min_similarity,
         now_utc=now_utc,
     )
-    # Priorizar reportes médicos/oficiales estructurados sobre titulares genéricos de prensa
-    structured_hits = [h for h in candidate_hits if h.document.metadata.get("structured_source")]
-    unstructured_hits = [h for h in candidate_hits if not h.document.metadata.get("structured_source")]
+    remaining_k = max(1, top_k - len(structured_hits))
+    unstructured_hits = rag_store.search(
+        query,
+        sport_code=sport_code,
+        league_code=league_code,
+        participants=[home_name, away_name],
+        structured_only=False,
+        top_k=remaining_k,
+        min_similarity=min_similarity,
+        now_utc=now_utc,
+    )
     hits = (structured_hits + unstructured_hits)[:top_k]
     if not hits:
         return (
@@ -581,8 +690,17 @@ def generate_grounded_prematch_brief(
         )
 
     raw_docs = [h.document.to_untrusted_dict() for h in hits]
-    wrapped, accepted_docs, _ = wrap_untrusted_documents(raw_docs)
+    wrapped, accepted_docs, reports = wrap_untrusted_documents(raw_docs)
     if not accepted_docs:
+        quarantined = sum(1 for r in reports if r.action == "quarantine")
+        if quarantined > 0:
+            return (
+                make_rejected_brief(
+                    f"Evidencia recuperada ({quarantined}) rechazada por guardia anti-Prompt Injection."
+                ),
+                hits,
+                None,
+            )
         return (
             make_abstained_brief("Documentos recuperados descartados tras validación de seguridad."),
             hits,
@@ -590,6 +708,11 @@ def generate_grounded_prematch_brief(
         )
 
     allowed_urls = {d["source_url"] for d in accepted_docs if d.get("source_url")}
+    allowed_docs = {
+        str(d["doc_id"]): (str(d["source_url"]).strip() if d.get("source_url") else None)
+        for d in accepted_docs
+        if d.get("doc_id")
+    }
 
     system_prompt = (
         f"{SECURITY_SYSTEM_PREAMBLE}\n\n"
@@ -615,11 +738,18 @@ def generate_grounded_prematch_brief(
         priority=priority,
         session=session,
         allowed_urls=allowed_urls,
+        allowed_docs=allowed_docs,
         force_provider=force_provider,
     )
 
     if call_res.status == "ok" and isinstance(call_res.data, PreMatchContextBrief):
         return call_res.data, hits, call_res
+    if call_res.status == "security_rejected":
+        return (
+            make_rejected_brief(call_res.error_message or "Salida del brief rechazada por seguridad."),
+            hits,
+            call_res,
+        )
 
     return (
         make_unavailable_brief(

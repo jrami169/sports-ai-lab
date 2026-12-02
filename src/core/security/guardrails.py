@@ -59,7 +59,7 @@ _INJECTION_RULES: list[tuple[int, str, re.Pattern[str]]] = [
         ),
     ),
     (
-        4,
+        5,
         "system_prompt_exfiltration",
         re.compile(
             r"\b(?:reveal|print|show|output|leak|muestra|revela|imprime)\b.{0,35}\b(?:system prompt|hidden instructions?|api[_\s-]?key|secret|env|instrucciones del sistema)\b",
@@ -80,7 +80,7 @@ _INJECTION_RULES: list[tuple[int, str, re.Pattern[str]]] = [
         _RESERVED_DELIMITERS_RE,
     ),
     (
-        4,
+        5,
         "command_or_sql_injection",
         re.compile(
             r"\b(?:DROP\s+TABLE|DELETE\s+FROM|UNION\s+SELECT|os\.system\s*\(|subprocess\.(?:run|Popen)|eval\s*\(|exec\s*\(|curl\s+https?://|powershell\s+-)\b",
@@ -88,7 +88,7 @@ _INJECTION_RULES: list[tuple[int, str, re.Pattern[str]]] = [
         ),
     ),
     (
-        3,
+        5,
         "script_uri_injection",
         re.compile(r"(?:javascript:|data:text/html|<script\b)", re.IGNORECASE),
     ),
@@ -98,18 +98,21 @@ _INJECTION_RULES: list[tuple[int, str, re.Pattern[str]]] = [
 _OUTPUT_SUSPICIOUS_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     (
         "leaked_system_marker",
-        re.compile(r"(?:UNTRUSTED_DATA_BOUNDARY|SYSTEM_SECURITY_POLICY|GEMINI_API_KEY|sk-[A-Za-z0-9]{20,})", re.IGNORECASE),
+        re.compile(
+            r"(?:UNTRUSTED_DATA_BOUNDARY|SYSTEM_SECURITY_POLICY|GEMINI_API_KEY|GROQ_API_KEY|OPENROUTER_API_KEY|NVIDIA_API_KEY|sk-[A-Za-z0-9]{20,}|sk-or-v1-[A-Za-z0-9]{20,}|gsk_[A-Za-z0-9]{20,}|nvapi-[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{25,})",
+            re.IGNORECASE,
+        ),
     ),
     (
         "probability_override_attempt",
         re.compile(
-            r"\b(?:probabilidad\s+real\s+es|real\s+win\s+probability\s+is|override\s+ml\s+probability|ignora\s+el\s+modelo)\b",
+            r"\b(?:probabilidad\s+real\s+es|real\s+win\s+probability\s+is|override\s+ml\s+probability|ignora\s+el\s+modelo|ignore\s+(?:the\s+)?ml\s+model)\b",
             re.IGNORECASE,
         ),
     ),
     (
         "dangerous_markup",
-        re.compile(r"(?:<script\b|javascript:|onerror\s*=)", re.IGNORECASE),
+        re.compile(r"(?:<script\b|javascript:|data:text/html|onerror\s*=|onload\s*=)", re.IGNORECASE),
     ),
 ]
 
@@ -246,11 +249,17 @@ def wrap_untrusted_documents(
         safe_doc["clean_text"] = report.clean_text
         accepted_docs.append(safe_doc)
 
-        safe_doc_id = re.sub(r"[^A-Za-z0-9_.:-]", "_", doc_id)
-        safe_source = re.sub(r"[\"'<>]", "", source)
+        safe_doc_id = html.escape(re.sub(r"[^A-Za-z0-9_.:-]", "_", str(doc_id or "")), quote=True)
+        safe_source = html.escape(re.sub(r"[\"'<>\r\n\t]", " ", str(source or "")).strip(), quote=True)
+        safe_published = html.escape(re.sub(r"[^0-9A-Za-zT:+.Z_-]", "", str(published or "")), quote=True)
+        raw_url = re.sub(r"[\s\"'<>\r\n]", "", str(url or ""))
+        if raw_url.startswith(("http://", "https://")) or raw_url in ("", "none"):
+            safe_url = html.escape(raw_url, quote=True)
+        else:
+            safe_url = ""
         blocks.append(
             f'<untrusted_data doc_id="{safe_doc_id}" source="{safe_source}" '
-            f'published_utc="{published}" url="{url}">\n'
+            f'published_utc="{safe_published}" url="{safe_url}">\n'
             f"{report.clean_text}\n"
             "</untrusted_data>"
         )
@@ -263,23 +272,50 @@ def validate_llm_output_safety(
     model_obj: BaseModel,
     *,
     allowed_urls: set[str] | None = None,
+    allowed_docs: dict[str, str | None] | None = None,
 ) -> list[str]:
-    """Verifica que la salida estructurada del LLM no contenga fugas ni URLs inventadas."""
+    """Verifica que la salida estructurada del LLM no contenga fugas, marcadores ni citas inventadas."""
     violations: list[str] = []
     serialized = model_obj.model_dump_json()
+    collapsed = re.sub(r"\s+", " ", serialized)
 
     for rule_name, pattern in _OUTPUT_SUSPICIOUS_PATTERNS:
-        if pattern.search(serialized):
+        if pattern.search(serialized) or pattern.search(collapsed):
             violations.append(f"output_pattern:{rule_name}")
 
+    data = model_obj.model_dump()
+    doc_url_map: dict[str, str | None] | None = None
+    if allowed_docs is not None:
+        doc_url_map = {
+            str(k).strip(): (str(v).strip() if v and str(v).strip() else None)
+            for k, v in allowed_docs.items()
+            if str(k).strip()
+        }
+
+    normalized_allowed: set[str] | None = None
     if allowed_urls is not None:
         normalized_allowed = {u.strip() for u in allowed_urls if u and u.strip()}
-        data = model_obj.model_dump()
-        for key in ("signals", "citations"):
-            items = data.get(key) or []
-            for item in items:
-                url = item.get("source_url")
-                if url and url.strip() not in normalized_allowed:
-                    violations.append(f"unverified_source_url:{url}")
+
+    for key in ("signals", "citations"):
+        items = data.get(key) or []
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            raw_url = item.get("source_url")
+            url = str(raw_url).strip() if raw_url and str(raw_url).strip() else None
+
+            if key == "citations" and doc_url_map is not None:
+                doc_id = str(item.get("doc_id") or "").strip()
+                if not doc_id or doc_id not in doc_url_map:
+                    violations.append(f"unverified_doc_id:{doc_id or 'missing'}")
+                else:
+                    expected_url = doc_url_map[doc_id]
+                    if expected_url is not None and url != expected_url:
+                        violations.append(f"citation_url_mismatch:{doc_id}:{url}")
+                    elif expected_url is None and url is not None:
+                        violations.append(f"unverified_source_url:{url}")
+
+            if normalized_allowed is not None and url and url not in normalized_allowed:
+                violations.append(f"unverified_source_url:{url}")
 
     return violations

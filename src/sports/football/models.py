@@ -12,6 +12,7 @@ Todos los modelos producen el mismo diccionario estándar de salidas para los 5 
 
 from __future__ import annotations
 
+import logging
 import warnings
 from typing import Any
 
@@ -24,9 +25,16 @@ from catboost import CatBoostClassifier, CatBoostRegressor
 from scipy.optimize import minimize
 from scipy.stats import poisson as sp_poisson
 
-from src.core.evals import clip_probs, derive_dnb_from_1x2, multiclass_log_loss, rps_score
+from src.core.evals import (
+    clip_probs,
+    derive_dnb_from_1x2,
+    multiclass_log_loss,
+    poisson_deviance,
+    rps_score,
+)
 from src.sports.football.features import MARKET_FEATURE_SETS
 
+logger = logging.getLogger(__name__)
 warnings.filterwarnings("ignore")
 
 STAT_MODEL_CLASSES: dict[str, type] = {
@@ -51,15 +59,15 @@ def _grid_to_single_pred(grid: Any) -> dict[str, Any]:
     total_p = max(p_h + p_d + p_a, 1e-9)
     p_h, p_d, p_a = p_h / total_p, p_d / total_p, p_a / total_p
 
-    # Marginales exactas de goles local (filas) y visitante (columnas) desde la matriz grid
+    # Marginales exactas y expectativas reales desde la matriz PMF normalizada (corrige sesgo de penaltyblog en BivariatePoisson/Weibull)
     mat = np.asarray(grid.grid, dtype=float)
     mat_sum = max(float(mat.sum()), 1e-9)
     mat = mat / mat_sum
     hg_dist = mat.sum(axis=1)
     ag_dist = mat.sum(axis=0)
 
-    exp_h = float(grid.home_goal_expectation)
-    exp_a = float(grid.away_goal_expectation)
+    exp_h = float(np.dot(np.arange(len(hg_dist)), hg_dist))
+    exp_a = float(np.dot(np.arange(len(ag_dist)), ag_dist))
 
     return {
         "p_1x2": np.array([p_h, p_d, p_a], dtype=float),
@@ -85,29 +93,31 @@ def _fallback_poisson_pred(mu_h: float, mu_a: float) -> dict[str, Any]:
     ks = np.arange(0, 12)
     ph = sp_poisson.pmf(ks, max(mu_h, 0.2))
     pa = sp_poisson.pmf(ks, max(mu_a, 0.2))
+    ph = ph / max(float(ph.sum()), 1e-9)
+    pa = pa / max(float(pa.sum()), 1e-9)
     mat = np.outer(ph, pa)
     mat = mat / mat.sum()
     p_h = float(np.tril(mat, -1).sum())
     p_d = float(np.trace(mat))
     p_a = float(np.triu(mat, 1).sum())
     p_btts = float(mat[1:, 1:].sum())
-    tot_probs = np.array([mat[i, k - i] for k in range(23) for i in range(max(0, k - 11), min(12, k + 1))])
-    # Mejor: suma directa sobre matriz
+    exp_h = float(np.dot(ks, ph))
+    exp_a = float(np.dot(ks, pa))
     grid_i, grid_j = np.indices(mat.shape)
     tot = grid_i + grid_j
     return {
         "p_1x2": np.array([p_h, p_d, p_a], dtype=float),
         "p_dnb_h": float(p_h / max(p_h + p_a, 1e-9)),
         "p_btts": p_btts,
-        "exp_total_goals": float(mu_h + mu_a),
+        "exp_total_goals": exp_h + exp_a,
         "p_over_15": float(mat[tot > 1.5].sum()),
         "p_over_25": float(mat[tot > 2.5].sum()),
         "p_over_35": float(mat[tot > 3.5].sum()),
-        "exp_home_goals": float(mu_h),
+        "exp_home_goals": exp_h,
         "p_home_over_05": float(ph[1:].sum()),
         "p_home_over_15": float(ph[2:].sum()),
         "p_home_over_25": float(ph[3:].sum()),
-        "exp_away_goals": float(mu_a),
+        "exp_away_goals": exp_a,
         "p_away_over_05": float(pa[1:].sum()),
         "p_away_over_15": float(pa[2:].sum()),
         "p_away_over_25": float(pa[3:].sum()),
@@ -145,11 +155,16 @@ def predict_statistical_walk_forward(
         raise ValueError(f"Modelo estadístico desconocido: {model_key}")
     cls = STAT_MODEL_CLASSES[model_key]
 
+    train_valid_mask = (
+        train_mask
+        & meta_df["home_score"].notna()
+        & meta_df["away_score"].notna()
+    )
     test_df = meta_df.loc[test_mask].copy()
     preds_by_idx: dict[int, dict[str, Any]] = {}
 
     for league_name, lg_test in test_df.groupby("league"):
-        lg_all = meta_df[meta_df["league"] == league_name].sort_values("event_date")
+        lg_all = meta_df.loc[train_valid_mask & (meta_df["league"] == league_name)].sort_values("event_date")
         lg_test_sorted = lg_test.sort_values("event_date")
 
         dates_test = lg_test_sorted["event_date"].values
@@ -191,7 +206,8 @@ def predict_statistical_walk_forward(
                     )
                     m.fit()
                     fitted_model = m
-                except Exception:
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Stat model %s falló para %s (%s): %s", model_key, league_name, cur_start, exc)
                     fitted_model = None
 
                 # Media de ataque/defensa de los 3 equipos más débiles como prior para recién ascendidos
@@ -262,6 +278,7 @@ def _make_ml_estimator(algo: str, task: str, n_samples: int, seed: int = 42) -> 
             learning_rate=0.03,
             l2_leaf_reg=10.0 if is_small else 6.0,
             random_seed=seed,
+            allow_writing_files=False,
             verbose=0,
         )
         if task == "multiclass":
@@ -300,71 +317,81 @@ def _fit_predict_ml_subset(
     algo: str = "lightgbm",
     half_life_days: float | None = None,
     include_direct_dnb: bool = False,
+    markets_filter: set[str] | None = None,
 ) -> dict[str, np.ndarray]:
-    """Entrena un modelo especializado por cada mercado sobre el subconjunto dado."""
+    """Entrena modelos especializados para los mercados solicitados sobre el subconjunto dado."""
     w = _compute_time_weights(train_meta["event_date"], half_life_days)
     n_tr = len(train_meta)
+    n_te = len(test_X)
     out: dict[str, np.ndarray] = {}
+    want_all = markets_filter is None
 
     def _fit_kw(model_obj: Any, weights: np.ndarray | None) -> dict[str, Any]:
         return {"sample_weight": weights} if weights is not None else {}
 
-    # 1. Mercado 1X2
-    cols_1x2 = [c for c in MARKET_FEATURE_SETS["1x2"] if c in train_X.columns]
-    m_1x2 = _make_ml_estimator(algo, "multiclass", n_tr)
-    m_1x2.fit(train_X[cols_1x2], train_meta["result_1x2"].values, **_fit_kw(m_1x2, w))
-    p_1x2 = clip_probs(m_1x2.predict_proba(test_X[cols_1x2]))
-    out["p_1x2"] = p_1x2
+    # 1. Mercado 1X2 (+ DNB)
+    if want_all or "1x2" in markets_filter or "dnb" in markets_filter:
+        cols_1x2 = [c for c in MARKET_FEATURE_SETS["1x2"] if c in train_X.columns]
+        m_1x2 = _make_ml_estimator(algo, "multiclass", n_tr)
+        m_1x2.fit(train_X[cols_1x2], train_meta["result_1x2"].values, **_fit_kw(m_1x2, w))
+        p_1x2 = clip_probs(m_1x2.predict_proba(test_X[cols_1x2]))
+        out["p_1x2"] = p_1x2
 
-    # 2. Mercado DNB (derivado de 1X2 por defecto, o binario directo si se solicita comparar)
-    if include_direct_dnb:
-        mask_nd = train_meta["result_1x2"].values != 1
-        y_dnb = (train_meta["result_1x2"].values[mask_nd] == 0).astype(int)
-        w_nd = w[mask_nd] if w is not None else None
-        m_dnb = _make_ml_estimator(algo, "binary", int(mask_nd.sum()))
-        m_dnb.fit(train_X.iloc[mask_nd][cols_1x2], y_dnb, **_fit_kw(m_dnb, w_nd))
-        out["p_dnb_h"] = clip_probs(m_dnb.predict_proba(test_X[cols_1x2])[:, 1])
-    else:
-        out["p_dnb_h"] = derive_dnb_from_1x2(p_1x2)
+        if include_direct_dnb:
+            mask_nd = train_meta["result_1x2"].values != 1
+            y_dnb = (train_meta["result_1x2"].values[mask_nd] == 0).astype(int)
+            w_nd = w[mask_nd] if w is not None else None
+            m_dnb = _make_ml_estimator(algo, "binary", int(mask_nd.sum()))
+            m_dnb.fit(train_X.iloc[mask_nd][cols_1x2], y_dnb, **_fit_kw(m_dnb, w_nd))
+            out["p_dnb_h"] = clip_probs(m_dnb.predict_proba(test_X[cols_1x2])[:, 1])
+        else:
+            out["p_dnb_h"] = derive_dnb_from_1x2(p_1x2)
 
     # 3. Mercado BTTS
-    cols_btts = [c for c in MARKET_FEATURE_SETS["btts"] if c in train_X.columns]
-    m_btts = _make_ml_estimator(algo, "binary", n_tr)
-    m_btts.fit(train_X[cols_btts], train_meta["btts"].values, **_fit_kw(m_btts, w))
-    out["p_btts"] = clip_probs(m_btts.predict_proba(test_X[cols_btts])[:, 1])
+    if want_all or "btts" in markets_filter:
+        cols_btts = [c for c in MARKET_FEATURE_SETS["btts"] if c in train_X.columns]
+        m_btts = _make_ml_estimator(algo, "binary", n_tr)
+        m_btts.fit(train_X[cols_btts], train_meta["btts"].values, **_fit_kw(m_btts, w))
+        out["p_btts"] = clip_probs(m_btts.predict_proba(test_X[cols_btts])[:, 1])
 
-    # 4. Mercado Goles Totales (conteo Poisson + clasificadores O/U 1.5, 2.5, 3.5)
+    # 4. Mercado Goles Totales (conteo Poisson y/o clasificadores O/U 1.5, 2.5, 3.5)
     cols_tg = [c for c in MARKET_FEATURE_SETS["total_goals"] if c in train_X.columns]
-    m_tg = _make_ml_estimator(algo, "poisson", n_tr)
-    m_tg.fit(train_X[cols_tg], train_meta["total_goals"].values, **_fit_kw(m_tg, w))
-    exp_tg = np.clip(m_tg.predict(test_X[cols_tg]), 0.3, 6.5)
-    out["exp_total_goals"] = exp_tg
+    if want_all or "total_goals" in markets_filter:
+        m_tg = _make_ml_estimator(algo, "poisson", n_tr)
+        m_tg.fit(train_X[cols_tg], train_meta["total_goals"].values, **_fit_kw(m_tg, w))
+        exp_tg = np.clip(m_tg.predict(test_X[cols_tg]), 0.3, 6.5)
+        out["exp_total_goals"] = exp_tg
 
-    for y_col, out_key in (("over_15", "p_over_15"), ("over_25", "p_over_25"), ("over_35", "p_over_35")):
-        m_ou = _make_ml_estimator(algo, "binary", n_tr)
-        m_ou.fit(train_X[cols_tg], train_meta[y_col].values, **_fit_kw(m_ou, w))
-        out[out_key] = clip_probs(m_ou.predict_proba(test_X[cols_tg])[:, 1])
+    if want_all or "over_under" in markets_filter:
+        for y_col, out_key in (("over_15", "p_over_15"), ("over_25", "p_over_25"), ("over_35", "p_over_35")):
+            m_ou = _make_ml_estimator(algo, "binary", n_tr)
+            m_ou.fit(train_X[cols_tg], train_meta[y_col].values, **_fit_kw(m_ou, w))
+            out[out_key] = clip_probs(m_ou.predict_proba(test_X[cols_tg])[:, 1])
 
     # 5. Mercado Goles Local (Poisson + líneas 0.5/1.5/2.5)
-    cols_hg = [c for c in MARKET_FEATURE_SETS["home_goals"] if c in train_X.columns]
-    m_hg = _make_ml_estimator(algo, "poisson", n_tr)
-    m_hg.fit(train_X[cols_hg], train_meta["home_score"].values, **_fit_kw(m_hg, w))
-    exp_hg = np.clip(m_hg.predict(test_X[cols_hg]), 0.15, 4.5)
-    out["exp_home_goals"] = exp_hg
-    out["p_home_over_05"] = _poisson_over_probs(exp_hg, 0.5)
-    out["p_home_over_15"] = _poisson_over_probs(exp_hg, 1.5)
-    out["p_home_over_25"] = _poisson_over_probs(exp_hg, 2.5)
+    if want_all or "home_goals" in markets_filter:
+        cols_hg = [c for c in MARKET_FEATURE_SETS["home_goals"] if c in train_X.columns]
+        m_hg = _make_ml_estimator(algo, "poisson", n_tr)
+        m_hg.fit(train_X[cols_hg], train_meta["home_score"].values, **_fit_kw(m_hg, w))
+        exp_hg = np.clip(m_hg.predict(test_X[cols_hg]), 0.15, 4.5)
+        out["exp_home_goals"] = exp_hg
+        out["p_home_over_05"] = _poisson_over_probs(exp_hg, 0.5)
+        out["p_home_over_15"] = _poisson_over_probs(exp_hg, 1.5)
+        out["p_home_over_25"] = _poisson_over_probs(exp_hg, 2.5)
 
     # 6. Mercado Goles Visitante (Poisson + líneas 0.5/1.5/2.5)
-    cols_ag = [c for c in MARKET_FEATURE_SETS["away_goals"] if c in train_X.columns]
-    m_ag = _make_ml_estimator(algo, "poisson", n_tr)
-    m_ag.fit(train_X[cols_ag], train_meta["away_score"].values, **_fit_kw(m_ag, w))
-    exp_ag = np.clip(m_ag.predict(test_X[cols_ag]), 0.15, 4.0)
-    out["exp_away_goals"] = exp_ag
-    out["p_away_over_05"] = _poisson_over_probs(exp_ag, 0.5)
-    out["p_away_over_15"] = _poisson_over_probs(exp_ag, 1.5)
-    out["p_away_over_25"] = _poisson_over_probs(exp_ag, 2.5)
+    if want_all or "away_goals" in markets_filter:
+        cols_ag = [c for c in MARKET_FEATURE_SETS["away_goals"] if c in train_X.columns]
+        m_ag = _make_ml_estimator(algo, "poisson", n_tr)
+        m_ag.fit(train_X[cols_ag], train_meta["away_score"].values, **_fit_kw(m_ag, w))
+        exp_ag = np.clip(m_ag.predict(test_X[cols_ag]), 0.15, 4.0)
+        out["exp_away_goals"] = exp_ag
+        out["p_away_over_05"] = _poisson_over_probs(exp_ag, 0.5)
+        out["p_away_over_15"] = _poisson_over_probs(exp_ag, 1.5)
+        out["p_away_over_25"] = _poisson_over_probs(exp_ag, 2.5)
 
+    if not out and n_te > 0:
+        raise ValueError(f"markets_filter no coincidió con ningún mercado válido: {markets_filter}")
     return out
 
 
@@ -377,20 +404,51 @@ def predict_ml_suite(
     scope: str = "global",
     half_life_days: float | None = None,
     include_direct_dnb: bool = False,
+    markets_filter: set[str] | None = None,
+    precomputed_global: dict[str, np.ndarray] | None = None,
 ) -> dict[str, np.ndarray]:
     """Ejecuta predicción ML en modo `global`, `per_league` o `blend` (50/50 global + liga)."""
     if scope not in ("global", "per_league", "blend"):
         raise ValueError(f"Scope inválido: {scope}")
 
-    # Añadir league_id numérico para modo global (permite splits por liga)
     X_work = feat_df.copy()
+    pred_global: dict[str, np.ndarray] = {}
     if scope in ("global", "blend"):
-        tr_meta = meta_df.loc[train_mask]
-        te_meta = meta_df.loc[test_mask]
-        pred_global = _fit_predict_ml_subset(
-            tr_meta, X_work.loc[train_mask], X_work.loc[test_mask],
-            algo=algo, half_life_days=half_life_days, include_direct_dnb=include_direct_dnb,
-        )
+        if precomputed_global is not None and (
+            markets_filter is None or all(
+                k in precomputed_global
+                for k in (
+                    ["p_1x2"] if "1x2" in markets_filter else []
+                )
+            )
+        ):
+            # Reutilizar claves necesarias si ya fueron entrenadas previamente
+            wanted_keys: list[str] = []
+            if markets_filter is None:
+                wanted_keys = list(precomputed_global.keys())
+            else:
+                if "1x2" in markets_filter or "dnb" in markets_filter:
+                    wanted_keys.extend(["p_1x2", "p_dnb_h"])
+                if "btts" in markets_filter:
+                    wanted_keys.append("p_btts")
+                if "total_goals" in markets_filter:
+                    wanted_keys.append("exp_total_goals")
+                if "over_under" in markets_filter:
+                    wanted_keys.extend(["p_over_15", "p_over_25", "p_over_35"])
+                if "home_goals" in markets_filter:
+                    wanted_keys.extend(["exp_home_goals", "p_home_over_05", "p_home_over_15", "p_home_over_25"])
+                if "away_goals" in markets_filter:
+                    wanted_keys.extend(["exp_away_goals", "p_away_over_05", "p_away_over_15", "p_away_over_25"])
+            if wanted_keys and all(wk in precomputed_global for wk in wanted_keys):
+                pred_global = {wk: precomputed_global[wk] for wk in wanted_keys}
+
+        if not pred_global:
+            tr_meta = meta_df.loc[train_mask]
+            pred_global = _fit_predict_ml_subset(
+                tr_meta, X_work.loc[train_mask], X_work.loc[test_mask],
+                algo=algo, half_life_days=half_life_days,
+                include_direct_dnb=include_direct_dnb, markets_filter=markets_filter,
+            )
         if scope == "global":
             return pred_global
 
@@ -403,11 +461,12 @@ def predict_ml_suite(
     for league_name in sorted(te_meta["league"].unique()):
         m_tr_lg = train_mask & (meta_df["league"] == league_name)
         m_te_lg = test_mask & (meta_df["league"] == league_name)
-        if int(m_te_lg.sum()) == 0:
+        if int(m_te_lg.sum()) == 0 or int(m_tr_lg.sum()) == 0:
             continue
         sub_pred = _fit_predict_ml_subset(
             meta_df.loc[m_tr_lg], X_work.loc[m_tr_lg], X_work.loc[m_te_lg],
-            algo=algo, half_life_days=half_life_days, include_direct_dnb=include_direct_dnb,
+            algo=algo, half_life_days=half_life_days,
+            include_direct_dnb=include_direct_dnb, markets_filter=markets_filter,
         )
         positions = [pos_map[i] for i in meta_df.loc[m_te_lg].index]
         for k, arr in sub_pred.items():
@@ -419,7 +478,6 @@ def predict_ml_suite(
     if scope == "per_league":
         return pred_league
 
-    # Blend 50/50 entre Global y Por Liga
     return blend_predictions([pred_global, pred_league], weights=[0.5, 0.5])
 
 
@@ -484,13 +542,13 @@ def optimize_market_weights(
             return float(-np.mean(y_o25 * np.log(p) + (1 - y_o25) * np.log(1 - p)))
         if market_key == "total_goals":
             mu = sum(w[i] * val_preds_list[i]["exp_total_goals"] for i in range(m))
-            return float(np.mean(np.abs(ytot - mu)))
+            return poisson_deviance(ytot, mu)
         if market_key == "home_goals":
             mu = sum(w[i] * val_preds_list[i]["exp_home_goals"] for i in range(m))
-            return float(np.mean(np.abs(yh - mu)))
+            return poisson_deviance(yh, mu)
         if market_key == "away_goals":
             mu = sum(w[i] * val_preds_list[i]["exp_away_goals"] for i in range(m))
-            return float(np.mean(np.abs(ya - mu)))
+            return poisson_deviance(ya, mu)
         raise ValueError(f"Market key no soportado: {market_key}")
 
     x0 = np.ones(m) / m

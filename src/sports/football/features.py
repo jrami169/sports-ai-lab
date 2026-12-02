@@ -107,10 +107,11 @@ def load_football_matches(
 
     df["event_date"] = pd.to_datetime(df["event_date"])
     is_fin = df["home_score"].notna() & df["away_score"].notna()
-    df["ht_home_score"] = np.where(is_fin, df["ht_home_score"].fillna(0.0), np.nan)
-    df["ht_away_score"] = np.where(is_fin, df["ht_away_score"].fillna(0.0), np.nan)
-    df["h2_home_score"] = np.where(is_fin, df["home_score"] - df["ht_home_score"], np.nan)
-    df["h2_away_score"] = np.where(is_fin, df["away_score"] - df["ht_away_score"], np.nan)
+    has_ht = is_fin & df["ht_home_score"].notna() & df["ht_away_score"].notna()
+    df["ht_home_score"] = np.where(has_ht, df["ht_home_score"], np.nan)
+    df["ht_away_score"] = np.where(has_ht, df["ht_away_score"], np.nan)
+    df["h2_home_score"] = np.where(has_ht, df["home_score"] - df["ht_home_score"], np.nan)
+    df["h2_away_score"] = np.where(has_ht, df["away_score"] - df["ht_away_score"], np.nan)
     df["total_goals"] = np.where(is_fin, df["home_score"] + df["away_score"], np.nan)
     df["goal_diff"] = np.where(is_fin, df["home_score"] - df["away_score"], np.nan)
     df["over_15"] = np.where(is_fin, (df["total_goals"] > 1.5).astype(float), np.nan)
@@ -169,15 +170,23 @@ def enrich_with_causal_proxy_xg(df: pd.DataFrame) -> pd.DataFrame:
         )
 
     targets = ["xg", "npxg", "deep", "ppda", "xpts"]
+    real_mask_col = out["has_real_xg"] == 1 if "has_real_xg" in out.columns else out["npxg_home"].notna()
+    has_boxscore = out["shots_home"].notna() & out["shots_away"].notna()
     for seas in seasons:
         mask_seas = out["season"] == seas
-        # Solo estimar proxy_xG en partidos YA JUGADOS (home_score no nulo)
-        mask_missing = mask_seas & out["npxg_home"].isna() & out["home_score"].notna() & out["away_score"].notna()
+        # Solo estimar proxy_xG en partidos YA JUGADOS con tiros reales (no inventar desde constantes 11/4/5)
+        mask_missing = (
+            mask_seas
+            & out["npxg_home"].isna()
+            & out["home_score"].notna()
+            & out["away_score"].notna()
+            & has_boxscore
+        )
         if not mask_missing.any():
             continue
 
-        # Entrenar estrictamente con partidos etiquetados de temporadas ANTERIORES (cero fuga intra-temporada)
-        train_pool = out[(out["season"] < seas) & out["npxg_home"].notna() & out["home_score"].notna()]
+        # Entrenar estrictamente con partidos con Understat REAL (no auto-entrenar con proxy sintético previo)
+        train_pool = out[(out["season"] < seas) & real_mask_col & out["home_score"].notna()]
         if len(train_pool) < 500:
             # Solo en la temporada inicial 2014-15 (warm-up) se omite proxy si no hay historial previo
             continue
@@ -209,32 +218,33 @@ def enrich_with_causal_proxy_xg(df: pd.DataFrame) -> pd.DataFrame:
 # HELPERS DE SERIES TEMPORALES
 # ==============================================================================
 
-def _ewma(vals: list[float], span: int) -> float:
+def _ewma(vals: Any, span: int) -> float:
     if not vals:
         return np.nan
+    seq = list(vals)
     alpha = 2.0 / (span + 1.0)
-    res = vals[0]
-    for v in vals[1:]:
+    res = seq[0]
+    for v in seq[1:]:
         res = alpha * v + (1.0 - alpha) * res
     return float(res)
 
 
-def _mean_last(vals: list[float], n: int) -> float:
+def _mean_last(vals: Any, n: int) -> float:
     if not vals:
         return np.nan
-    return float(np.mean(vals[-n:]))
+    return float(np.mean(list(vals)[-n:]))
 
 
-def _std_last(vals: list[float], n: int) -> float:
+def _std_last(vals: Any, n: int) -> float:
     if len(vals) < 3:
         return np.nan
-    return float(np.std(vals[-n:], ddof=1))
+    return float(np.std(list(vals)[-n:], ddof=1))
 
 
-def _slope_last(vals: list[float], n: int = 6) -> float:
+def _slope_last(vals: Any, n: int = 6) -> float:
     if len(vals) < 3:
         return 0.0
-    sub = np.asarray(vals[-n:], dtype=float)
+    sub = np.asarray(list(vals)[-n:], dtype=float)
     x = np.arange(len(sub), dtype=float)
     xc = x - x.mean()
     denom = float(np.dot(xc, xc))
@@ -420,14 +430,15 @@ def build_feature_matrix(
 
     Retorna `(meta_and_targets_df, features_df)`.
     """
-    df = raw_df.sort_values(["event_date", "event_id"]).reset_index(drop=True)
+    sort_cols = ["event_date", "event_datetime_utc", "event_id"] if "event_datetime_utc" in raw_df.columns else ["event_date", "event_id"]
+    df = raw_df.sort_values(sort_cols, na_position="last").reset_index(drop=True)
     if use_proxy_xg:
         df = enrich_with_causal_proxy_xg(df)
 
     pi_systems: dict[int, pb.ratings.PiRatingSystem] = {}
-    hist: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
-    hist_home: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
-    hist_away: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    hist: dict[int, dict[str, deque]] = defaultdict(lambda: defaultdict(lambda: deque(maxlen=40)))
+    hist_home: dict[int, dict[str, deque]] = defaultdict(lambda: defaultdict(lambda: deque(maxlen=30)))
+    hist_away: dict[int, dict[str, deque]] = defaultdict(lambda: defaultdict(lambda: deque(maxlen=30)))
     dates_played: dict[int, list[pd.Timestamp]] = defaultdict(list)
     season_games: dict[tuple[int, str], int] = defaultdict(int)
     prev_season_teams: dict[tuple[int, str], set[int]] = defaultdict(set)
@@ -443,13 +454,29 @@ def build_feature_matrix(
     lg_homewin: dict[int, deque] = defaultdict(lambda: deque(maxlen=120))
     h2h_hist: dict[tuple[int, int], deque] = defaultdict(lambda: deque(maxlen=5))
 
+    # Buffer diario para actualizar promedios de liga solo al cambiar de día (cero fuga intra-día)
+    pending_lg_date: Any = None
+    pending_lg_updates: list[tuple[int, float, float, float, float]] = []
+
+    def _flush_lg_updates() -> None:
+        for lg_u, tg_u, o25_u, bt_u, hw_u in pending_lg_updates:
+            lg_goals[lg_u].append(tg_u)
+            lg_over25[lg_u].append(o25_u)
+            lg_btts[lg_u].append(bt_u)
+            lg_homewin[lg_u].append(hw_u)
+        pending_lg_updates.clear()
+
     rows_out: list[dict[str, float]] = []
 
     for r in df.itertuples(index=False):
+        dt = r.event_date
+        if pending_lg_date is not None and dt != pending_lg_date:
+            _flush_lg_updates()
+        pending_lg_date = dt
+
         lg = int(r.league_id)
         h = int(r.home_id)
         a = int(r.away_id)
-        dt = r.event_date
         seas = str(r.season)
 
         if lg not in pi_systems:
@@ -481,16 +508,16 @@ def build_feature_matrix(
         hh_v, ha_v = hist_home[h], hist_away[a]
 
         # ---- F2: Goles EWMA ----
-        h_gf_e5, h_gf_e10 = _ewma(hh["gf"][-15:], 5), _ewma(hh["gf"][-25:], 10)
-        h_ga_e5, h_ga_e10 = _ewma(hh["ga"][-15:], 5), _ewma(hh["ga"][-25:], 10)
-        a_gf_e5, a_gf_e10 = _ewma(ha_d["gf"][-15:], 5), _ewma(ha_d["gf"][-25:], 10)
-        a_ga_e5, a_ga_e10 = _ewma(ha_d["ga"][-15:], 5), _ewma(ha_d["ga"][-25:], 10)
-        h_gf_home_e10, h_ga_home_e10 = _ewma(hh_v["gf"][-20:], 8), _ewma(hh_v["ga"][-20:], 8)
-        a_gf_away_e10, a_ga_away_e10 = _ewma(ha_v["gf"][-20:], 8), _ewma(ha_v["ga"][-20:], 8)
-        h_ht_gf_e10, h_ht_ga_e10 = _ewma(hh["ht_gf"][-20:], 10), _ewma(hh["ht_ga"][-20:], 10)
-        a_ht_gf_e10, a_ht_ga_e10 = _ewma(ha_d["ht_gf"][-20:], 10), _ewma(ha_d["ht_ga"][-20:], 10)
-        h_h2_gf_e10, a_h2_gf_e10 = _ewma(hh["h2_gf"][-20:], 10), _ewma(ha_d["h2_gf"][-20:], 10)
-        h_totg_e10, a_totg_e10 = _ewma(hh["totg"][-20:], 10), _ewma(ha_d["totg"][-20:], 10)
+        h_gf_e5, h_gf_e10 = _ewma(list(hh["gf"])[-15:], 5), _ewma(list(hh["gf"])[-25:], 10)
+        h_ga_e5, h_ga_e10 = _ewma(list(hh["ga"])[-15:], 5), _ewma(list(hh["ga"])[-25:], 10)
+        a_gf_e5, a_gf_e10 = _ewma(list(ha_d["gf"])[-15:], 5), _ewma(list(ha_d["gf"])[-25:], 10)
+        a_ga_e5, a_ga_e10 = _ewma(list(ha_d["ga"])[-15:], 5), _ewma(list(ha_d["ga"])[-25:], 10)
+        h_gf_home_e10, h_ga_home_e10 = _ewma(list(hh_v["gf"])[-20:], 8), _ewma(list(hh_v["ga"])[-20:], 8)
+        a_gf_away_e10, a_ga_away_e10 = _ewma(list(ha_v["gf"])[-20:], 8), _ewma(list(ha_v["ga"])[-20:], 8)
+        h_ht_gf_e10, h_ht_ga_e10 = _ewma(list(hh["ht_gf"])[-20:], 10), _ewma(list(hh["ht_ga"])[-20:], 10)
+        a_ht_gf_e10, a_ht_ga_e10 = _ewma(list(ha_d["ht_gf"])[-20:], 10), _ewma(list(ha_d["ht_ga"])[-20:], 10)
+        h_h2_gf_e10, a_h2_gf_e10 = _ewma(list(hh["h2_gf"])[-20:], 10), _ewma(list(ha_d["h2_gf"])[-20:], 10)
+        h_totg_e10, a_totg_e10 = _ewma(list(hh["totg"])[-20:], 10), _ewma(list(ha_d["totg"])[-20:], 10)
 
         # ---- F3: Volatilidad ----
         h_gf_std10, h_ga_std10 = _std_last(hh["gf"], 10), _std_last(hh["ga"], 10)
@@ -504,41 +531,41 @@ def build_feature_matrix(
         )
 
         # ---- F4: Tiros / Córners / Disciplina / Eficiencia ----
-        h_sh_f_e10, h_sh_a_e10 = _ewma(hh["sh_f"][-25:], 10), _ewma(hh["sh_a"][-25:], 10)
-        a_sh_f_e10, a_sh_a_e10 = _ewma(ha_d["sh_f"][-25:], 10), _ewma(ha_d["sh_a"][-25:], 10)
-        h_sot_f_e5, h_sot_f_e10, h_sot_a_e10 = _ewma(hh["sot_f"][-15:], 5), _ewma(hh["sot_f"][-25:], 10), _ewma(hh["sot_a"][-25:], 10)
-        a_sot_f_e5, a_sot_f_e10, a_sot_a_e10 = _ewma(ha_d["sot_f"][-15:], 5), _ewma(ha_d["sot_f"][-25:], 10), _ewma(ha_d["sot_a"][-25:], 10)
-        h_cor_f_e10, h_cor_a_e10 = _ewma(hh["cor_f"][-25:], 10), _ewma(hh["cor_a"][-25:], 10)
-        a_cor_f_e10, a_cor_a_e10 = _ewma(ha_d["cor_f"][-25:], 10), _ewma(ha_d["cor_a"][-25:], 10)
-        h_fouls_e10, a_fouls_e10 = _ewma(hh["fouls"][-20:], 10), _ewma(ha_d["fouls"][-20:], 10)
-        h_yel_e10, a_yel_e10 = _ewma(hh["yel"][-20:], 10), _ewma(ha_d["yel"][-20:], 10)
+        h_sh_f_e10, h_sh_a_e10 = _ewma(list(hh["sh_f"])[-25:], 10), _ewma(list(hh["sh_a"])[-25:], 10)
+        a_sh_f_e10, a_sh_a_e10 = _ewma(list(ha_d["sh_f"])[-25:], 10), _ewma(list(ha_d["sh_a"])[-25:], 10)
+        h_sot_f_e5, h_sot_f_e10, h_sot_a_e10 = _ewma(list(hh["sot_f"])[-15:], 5), _ewma(list(hh["sot_f"])[-25:], 10), _ewma(list(hh["sot_a"])[-25:], 10)
+        a_sot_f_e5, a_sot_f_e10, a_sot_a_e10 = _ewma(list(ha_d["sot_f"])[-15:], 5), _ewma(list(ha_d["sot_f"])[-25:], 10), _ewma(list(ha_d["sot_a"])[-25:], 10)
+        h_cor_f_e10, h_cor_a_e10 = _ewma(list(hh["cor_f"])[-25:], 10), _ewma(list(hh["cor_a"])[-25:], 10)
+        a_cor_f_e10, a_cor_a_e10 = _ewma(list(ha_d["cor_f"])[-25:], 10), _ewma(list(ha_d["cor_a"])[-25:], 10)
+        h_fouls_e10, a_fouls_e10 = _ewma(list(hh["fouls"])[-20:], 10), _ewma(list(ha_d["fouls"])[-20:], 10)
+        h_yel_e10, a_yel_e10 = _ewma(list(hh["yel"])[-20:], 10), _ewma(list(ha_d["yel"])[-20:], 10)
         h_red_r10, a_red_r10 = _mean_last(hh["red"], 10), _mean_last(ha_d["red"], 10)
 
-        h_shot_acc = (h_sot_f_e10 / h_sh_f_e10) if (h_sh_f_e10 and h_sh_f_e10 > 0) else np.nan
-        a_shot_acc = (a_sot_f_e10 / a_sh_f_e10) if (a_sh_f_e10 and a_sh_f_e10 > 0) else np.nan
-        h_conv_r = (h_gf_e10 / h_sot_f_e10) if (h_sot_f_e10 and h_sot_f_e10 > 0) else np.nan
-        a_conv_r = (a_gf_e10 / a_sot_f_e10) if (a_sot_f_e10 and a_sot_f_e10 > 0) else np.nan
-        h_gk_save = (1.0 - h_ga_e10 / h_sot_a_e10) if (h_sot_a_e10 and h_sot_a_e10 > 0) else np.nan
-        a_gk_save = (1.0 - a_ga_e10 / a_sot_a_e10) if (a_sot_a_e10 and a_sot_a_e10 > 0) else np.nan
-        h_sot_dom = (h_sot_f_e10 / (h_sot_f_e10 + h_sot_a_e10)) if (h_sot_f_e10 and h_sot_a_e10 and (h_sot_f_e10 + h_sot_a_e10) > 0) else np.nan
-        a_sot_dom = (a_sot_f_e10 / (a_sot_f_e10 + a_sot_a_e10)) if (a_sot_f_e10 and a_sot_a_e10 and (a_sot_f_e10 + a_sot_a_e10) > 0) else np.nan
+        h_shot_acc = (h_sot_f_e10 / h_sh_f_e10) if (not np.isnan(h_sh_f_e10) and h_sh_f_e10 > 0) else np.nan
+        a_shot_acc = (a_sot_f_e10 / a_sh_f_e10) if (not np.isnan(a_sh_f_e10) and a_sh_f_e10 > 0) else np.nan
+        h_conv_r = (h_gf_e10 / h_sot_f_e10) if (not np.isnan(h_sot_f_e10) and h_sot_f_e10 > 0) else np.nan
+        a_conv_r = (a_gf_e10 / a_sot_f_e10) if (not np.isnan(a_sot_f_e10) and a_sot_f_e10 > 0) else np.nan
+        h_gk_save = (1.0 - h_ga_e10 / h_sot_a_e10) if (not np.isnan(h_sot_a_e10) and h_sot_a_e10 > 0) else np.nan
+        a_gk_save = (1.0 - a_ga_e10 / a_sot_a_e10) if (not np.isnan(a_sot_a_e10) and a_sot_a_e10 > 0) else np.nan
+        h_sot_dom = (h_sot_f_e10 / (h_sot_f_e10 + h_sot_a_e10)) if (not np.isnan(h_sot_f_e10) and not np.isnan(h_sot_a_e10) and (h_sot_f_e10 + h_sot_a_e10) > 0) else np.nan
+        a_sot_dom = (a_sot_f_e10 / (a_sot_f_e10 + a_sot_a_e10)) if (not np.isnan(a_sot_f_e10) and not np.isnan(a_sot_a_e10) and (a_sot_f_e10 + a_sot_a_e10) > 0) else np.nan
         sot_dom_diff = (h_sot_dom - a_sot_dom) if (not np.isnan(h_sot_dom) and not np.isnan(a_sot_dom)) else np.nan
         sh_diff_e10 = (h_sh_f_e10 - h_sh_a_e10) - (a_sh_f_e10 - a_sh_a_e10) if (not np.isnan(h_sh_f_e10) and not np.isnan(a_sh_f_e10)) else np.nan
         sot_diff_e10 = (h_sot_f_e10 - h_sot_a_e10) - (a_sot_f_e10 - a_sot_a_e10) if (not np.isnan(h_sot_f_e10) and not np.isnan(a_sot_f_e10)) else np.nan
 
         # ---- F5: Series de tiempo y Momentum ----
-        h_gf_trend = h_gf_e5 - _ewma(hh["gf"][-30:], 15) if len(hh["gf"]) >= 5 else 0.0
-        a_gf_trend = a_gf_e5 - _ewma(ha_d["gf"][-30:], 15) if len(ha_d["gf"]) >= 5 else 0.0
-        h_ga_trend = h_ga_e5 - _ewma(hh["ga"][-30:], 15) if len(hh["ga"]) >= 5 else 0.0
-        a_ga_trend = a_ga_e5 - _ewma(ha_d["ga"][-30:], 15) if len(ha_d["ga"]) >= 5 else 0.0
-        h_sot_trend = h_sot_f_e5 - _ewma(hh["sot_f"][-30:], 15) if len(hh["sot_f"]) >= 5 else 0.0
-        a_sot_trend = a_sot_f_e5 - _ewma(ha_d["sot_f"][-30:], 15) if len(ha_d["sot_f"]) >= 5 else 0.0
-        h_pts_e5, a_pts_e5 = _ewma(hh["pts"][-15:], 5), _ewma(ha_d["pts"][-15:], 5)
-        h_pts_trend = h_pts_e5 - _ewma(hh["pts"][-30:], 15) if len(hh["pts"]) >= 5 else 0.0
-        a_pts_trend = a_pts_e5 - _ewma(ha_d["pts"][-30:], 15) if len(ha_d["pts"]) >= 5 else 0.0
+        h_gf_trend = h_gf_e5 - _ewma(list(hh["gf"])[-30:], 15) if len(hh["gf"]) >= 5 else 0.0
+        a_gf_trend = a_gf_e5 - _ewma(list(ha_d["gf"])[-30:], 15) if len(ha_d["gf"]) >= 5 else 0.0
+        h_ga_trend = h_ga_e5 - _ewma(list(hh["ga"])[-30:], 15) if len(hh["ga"]) >= 5 else 0.0
+        a_ga_trend = a_ga_e5 - _ewma(list(ha_d["ga"])[-30:], 15) if len(ha_d["ga"]) >= 5 else 0.0
+        h_sot_trend = h_sot_f_e5 - _ewma(list(hh["sot_f"])[-30:], 15) if len(hh["sot_f"]) >= 5 else 0.0
+        a_sot_trend = a_sot_f_e5 - _ewma(list(ha_d["sot_f"])[-30:], 15) if len(ha_d["sot_f"]) >= 5 else 0.0
+        h_pts_e5, a_pts_e5 = _ewma(list(hh["pts"])[-15:], 5), _ewma(list(ha_d["pts"])[-15:], 5)
+        h_pts_trend = h_pts_e5 - _ewma(list(hh["pts"])[-30:], 15) if len(hh["pts"]) >= 5 else 0.0
+        a_pts_trend = a_pts_e5 - _ewma(list(ha_d["pts"])[-30:], 15) if len(ha_d["pts"]) >= 5 else 0.0
         h_gd_slope6, a_gd_slope6 = _slope_last(hh["gd"], 6), _slope_last(ha_d["gd"], 6)
         h_sot_slope6, a_sot_slope6 = _slope_last(hh["sot_diff"], 6), _slope_last(ha_d["sot_diff"], 6)
-        h_opp_adj_mom, a_opp_adj_mom = _ewma(hh["elo_resid"][-15:], 5), _ewma(ha_d["elo_resid"][-15:], 5)
+        h_opp_adj_mom, a_opp_adj_mom = _ewma(list(hh["elo_resid"])[-15:], 5), _ewma(list(ha_d["elo_resid"])[-15:], 5)
         h_win_streak, a_win_streak = float(_streak(hh["won"])), float(_streak(ha_d["won"]))
         h_score_streak, a_score_streak = float(_streak(hh["scored"])), float(_streak(ha_d["scored"]))
 
@@ -569,7 +596,8 @@ def build_feature_matrix(
         rest_diff = rest_h - rest_a
         g14_h = float(sum(1 for d0 in dates_played[h][-6:] if (dt - d0).days <= 14))
         g14_a = float(sum(1 for d0 in dates_played[a][-6:] if (dt - d0).days <= 14))
-        seas_prog = (season_games[(h, seas)] + season_games[(a, seas)]) / (2.0 * 38.0)
+        seas_games_tot = 34.0 if "Bundesliga" in str(r.league) else 38.0
+        seas_prog = (season_games[(h, seas)] + season_games[(a, seas)]) / (2.0 * seas_games_tot)
         prev_s = prev_season_map.get(seas)
         is_prom_h = 1.0 if (prev_s is not None and h not in prev_season_teams[(lg, prev_s)]) else 0.0
         is_prom_a = 1.0 if (prev_s is not None and a not in prev_season_teams[(lg, prev_s)]) else 0.0
@@ -590,24 +618,24 @@ def build_feature_matrix(
             h2h_gd, h2h_tg, h2h_bt = 0.0, lg_avg_g, lg_btts_r
 
         # ---- F9: Understat xG / npxG / PPDA / deep / xPTS ----
-        h_npxg_f_e5, h_npxg_f_e10 = _ewma(hh["npxg_f"][-15:], 5), _ewma(hh["npxg_f"][-25:], 10)
-        h_npxg_a_e5, h_npxg_a_e10 = _ewma(hh["npxg_a"][-15:], 5), _ewma(hh["npxg_a"][-25:], 10)
-        a_npxg_f_e5, a_npxg_f_e10 = _ewma(ha_d["npxg_f"][-15:], 5), _ewma(ha_d["npxg_f"][-25:], 10)
-        a_npxg_a_e5, a_npxg_a_e10 = _ewma(ha_d["npxg_a"][-15:], 5), _ewma(ha_d["npxg_a"][-25:], 10)
+        h_npxg_f_e5, h_npxg_f_e10 = _ewma(list(hh["npxg_f"])[-15:], 5), _ewma(list(hh["npxg_f"])[-25:], 10)
+        h_npxg_a_e5, h_npxg_a_e10 = _ewma(list(hh["npxg_a"])[-15:], 5), _ewma(list(hh["npxg_a"])[-25:], 10)
+        a_npxg_f_e5, a_npxg_f_e10 = _ewma(list(ha_d["npxg_f"])[-15:], 5), _ewma(list(ha_d["npxg_f"])[-25:], 10)
+        a_npxg_a_e5, a_npxg_a_e10 = _ewma(list(ha_d["npxg_a"])[-15:], 5), _ewma(list(ha_d["npxg_a"])[-25:], 10)
         h_npxg_std10, a_npxg_std10 = _std_last(hh["npxg_f"], 10), _std_last(ha_d["npxg_f"], 10)
-        h_npxg_trend = h_npxg_f_e5 - _ewma(hh["npxg_f"][-30:], 15) if len(hh["npxg_f"]) >= 5 else np.nan
-        a_npxg_trend = a_npxg_f_e5 - _ewma(ha_d["npxg_f"][-30:], 15) if len(ha_d["npxg_f"]) >= 5 else np.nan
-        h_xg_f_e10, a_xg_f_e10 = _ewma(hh["xg_f"][-25:], 10), _ewma(ha_d["xg_f"][-25:], 10)
-        h_xg_a_e10, a_xg_a_e10 = _ewma(hh["xg_a"][-25:], 10), _ewma(ha_d["xg_a"][-25:], 10)
+        h_npxg_trend = h_npxg_f_e5 - _ewma(list(hh["npxg_f"])[-30:], 15) if len(hh["npxg_f"]) >= 5 else np.nan
+        a_npxg_trend = a_npxg_f_e5 - _ewma(list(ha_d["npxg_f"])[-30:], 15) if len(ha_d["npxg_f"]) >= 5 else np.nan
+        h_xg_f_e10, a_xg_f_e10 = _ewma(list(hh["xg_f"])[-25:], 10), _ewma(list(ha_d["xg_f"])[-25:], 10)
+        h_xg_a_e10, a_xg_a_e10 = _ewma(list(hh["xg_a"])[-25:], 10), _ewma(list(ha_d["xg_a"])[-25:], 10)
         h_fin_luck = (h_gf_e10 - h_xg_f_e10) if (not np.isnan(h_gf_e10) and not np.isnan(h_xg_f_e10)) else np.nan
         a_fin_luck = (a_gf_e10 - a_xg_f_e10) if (not np.isnan(a_gf_e10) and not np.isnan(a_xg_f_e10)) else np.nan
         h_def_luck = (h_xg_a_e10 - h_ga_e10) if (not np.isnan(h_ga_e10) and not np.isnan(h_xg_a_e10)) else np.nan
         a_def_luck = (a_xg_a_e10 - a_ga_e10) if (not np.isnan(a_ga_e10) and not np.isnan(a_xg_a_e10)) else np.nan
-        h_ppda_e10, a_ppda_e10 = _ewma(hh["ppda"][-25:], 10), _ewma(ha_d["ppda"][-25:], 10)
+        h_ppda_e10, a_ppda_e10 = _ewma(list(hh["ppda"])[-25:], 10), _ewma(list(ha_d["ppda"])[-25:], 10)
         ppda_clash = (h_ppda_e10 * a_ppda_e10) if (not np.isnan(h_ppda_e10) and not np.isnan(a_ppda_e10)) else np.nan
-        h_deep_e10, a_deep_e10 = _ewma(hh["deep"][-25:], 10), _ewma(ha_d["deep"][-25:], 10)
+        h_deep_e10, a_deep_e10 = _ewma(list(hh["deep"])[-25:], 10), _ewma(list(ha_d["deep"])[-25:], 10)
         deep_sum = (h_deep_e10 + a_deep_e10) if (not np.isnan(h_deep_e10) and not np.isnan(a_deep_e10)) else np.nan
-        h_xpts_e10, a_xpts_e10 = _ewma(hh["xpts"][-25:], 10), _ewma(ha_d["xpts"][-25:], 10)
+        h_xpts_e10, a_xpts_e10 = _ewma(list(hh["xpts"])[-25:], 10), _ewma(list(ha_d["xpts"])[-25:], 10)
         xpts_diff = (h_xpts_e10 - a_xpts_e10) if (not np.isnan(h_xpts_e10) and not np.isnan(a_xpts_e10)) else np.nan
         npxg_clash_h = (h_npxg_f_e10 * a_npxg_a_e10) if (not np.isnan(h_npxg_f_e10) and not np.isnan(a_npxg_a_e10)) else np.nan
         npxg_clash_a = (a_npxg_f_e10 * h_npxg_a_e10) if (not np.isnan(a_npxg_f_e10) and not np.isnan(h_npxg_a_e10)) else np.nan
@@ -693,6 +721,12 @@ def build_feature_matrix(
             }
         )
 
+        # ---- Actualización determinista de calendario (sin fuga; necesaria para horizonte de 7 días) ----
+        dates_played[h].append(dt)
+        dates_played[a].append(dt)
+        season_games[(h, seas)] += 1
+        season_games[(a, seas)] += 1
+
         # ---- Actualización estrictamente POST-PARTIDO (solo partidos ya finalizados) ----
         if pd.isna(r.home_score) or pd.isna(r.away_score):
             continue
@@ -708,13 +742,13 @@ def build_feature_matrix(
 
         for side_id, v_dict, gf, ga, htgf, htga, h2gf, pts, shf, sha, sotf, sota, cf, ca, fl, yl, rd, xgf, xga, npxgf, npxga, ppda, deep, xpts, elov, resid in (
             (
-                h, hist_home[h], hs, as_, float(r.ht_home_score), float(r.ht_away_score), float(r.h2_home_score),
+                h, hist_home[h], hs, as_, r.ht_home_score, r.ht_away_score, r.h2_home_score,
                 pts_h, r.shots_home, r.shots_away, r.sot_home, r.sot_away, r.corners_home, r.corners_away,
                 r.fouls_home, r.yellow_home, r.red_home, r.xg_home, r.xg_away, r.npxg_home, r.npxg_away,
                 r.ppda_home, r.deep_home, r.xpts_home, elo_h, act_h_01 - elo_prob_h,
             ),
             (
-                a, hist_away[a], as_, hs, float(r.ht_away_score), float(r.ht_home_score), float(r.h2_away_score),
+                a, hist_away[a], as_, hs, r.ht_away_score, r.ht_home_score, r.h2_away_score,
                 pts_a, r.shots_away, r.shots_home, r.sot_away, r.sot_home, r.corners_away, r.corners_home,
                 r.fouls_away, r.yellow_away, r.red_away, r.xg_away, r.xg_home, r.npxg_away, r.npxg_home,
                 r.ppda_away, r.deep_away, r.xpts_away, elo_a, (1.0 - act_h_01) - (1.0 - elo_prob_h),
@@ -726,9 +760,9 @@ def build_feature_matrix(
             d["ga"].append(ga)
             d["gd"].append(gf - ga)
             d["totg"].append(tg)
-            d["ht_gf"].append(htgf)
-            d["ht_ga"].append(htga)
-            d["h2_gf"].append(h2gf)
+            if not pd.isna(htgf): d["ht_gf"].append(float(htgf))
+            if not pd.isna(htga): d["ht_ga"].append(float(htga))
+            if not pd.isna(h2gf): d["h2_gf"].append(float(h2gf))
             d["pts"].append(pts)
             d["won"].append(1 if gf > ga else 0)
             d["scored"].append(1 if gf > 0 else 0)
@@ -758,14 +792,11 @@ def build_feature_matrix(
             v_dict["ga"].append(ga)
             v_dict["scored"].append(1 if gf > 0 else 0)
             v_dict["cs"].append(1 if ga == 0 else 0)
-            dates_played[side_id].append(dt)
-            season_games[(side_id, seas)] += 1
 
-        lg_goals[lg].append(tg)
-        lg_over25[lg].append(o25)
-        lg_btts[lg].append(bt)
-        lg_homewin[lg].append(1.0 if hs > as_ else 0.0)
+        pending_lg_updates.append((lg, tg, o25, bt, 1.0 if hs > as_ else 0.0))
         h2h_hist[pair_key].append((h, gd, tg, bt))
+
+    _flush_lg_updates()
 
     feat_df = pd.DataFrame(rows_out, index=df.index)
     meta_cols = [

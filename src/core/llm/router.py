@@ -17,6 +17,8 @@ Controles FinOps y sostenibilidad integrados en código:
 from __future__ import annotations
 
 import os
+import re
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -67,6 +69,28 @@ class ProviderRateLimitError(RuntimeError):
 
 class ZeroCostPolicyError(RuntimeError):
     """Error tipado cuando se intenta invocar un modelo no permitido bajo budget_mode=zero_cost."""
+
+
+def _is_allowed_zero_cost_model(provider_name: str, model_name: str) -> bool:
+    """Valida que un override de modelo respete políticas $0 por proveedor."""
+    cleaned = (model_name or "").strip().lower()
+    if not cleaned:
+        return False
+    if provider_name == "openrouter":
+        return cleaned.endswith(":free")
+    if provider_name == "google_ai_studio":
+        return cleaned.startswith("gemini-") and "pro-preview" not in cleaned
+    if provider_name == "groq":
+        disallowed_prefixes = ("anthropic/", "openai/gpt-4", "claude-")
+        return not cleaned.startswith(disallowed_prefixes)
+    return True
+
+
+def _extract_retry_after_seconds(message: str, default_seconds: float = 60.0) -> float:
+    m = re.search(r"retry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)", str(message or ""), re.IGNORECASE)
+    if m:
+        return max(1.0, min(300.0, float(m.group(1))))
+    return default_seconds
 
 
 class OpenAICompatibleFreeProvider:
@@ -168,10 +192,21 @@ class OpenAICompatibleFreeProvider:
 
         body = resp.json()
         latency_ms = int((time.perf_counter() - t0) * 1000)
-        choices = body.get("choices") or []
-        content = ""
-        if choices:
-            content = str((choices[0].get("message") or {}).get("content") or "")
+        if isinstance(body, dict) and body.get("error"):
+            err_payload = body["error"]
+            err_str = str(err_payload)
+            if "429" in err_str or "rate" in err_str.lower() or (
+                isinstance(err_payload, dict) and err_payload.get("code") == 429
+            ):
+                raise ProviderRateLimitError(
+                    f"Error rate-limit HTTP 200 en {self.provider_name}: {err_str[:240]}"
+                )
+            raise RuntimeError(f"Error en respuesta {self.provider_name}: {err_str[:300]}")
+
+        choices = body.get("choices") or [] if isinstance(body, dict) else []
+        if not choices:
+            raise RuntimeError(f"Respuesta vacía sin choices en {self.provider_name}")
+        content = str((choices[0].get("message") or {}).get("content") or "")
         usage = body.get("usage") or {}
         return RawLlmResponse(
             text=content,
@@ -261,12 +296,32 @@ class GeminiFreeProvider:
         self,
         api_key: str | None = None,
         model_name: str = "gemini-3.5-flash-lite",
+        timeout_seconds: int = 60,
+        enforce_zero_cost: bool = True,
     ) -> None:
         self.api_key = (api_key or "").strip() or None
-        self.model_name = model_name
+        self.model_name = model_name.strip()
+        self.timeout_seconds = timeout_seconds
+        self.enforce_zero_cost = enforce_zero_cost
+        self._client: Any = None
 
     def is_available(self) -> bool:
-        return bool(self.api_key and not self.api_key.startswith("your_"))
+        if not (self.api_key and not self.api_key.startswith("your_")):
+            return False
+        if self.enforce_zero_cost and not _is_allowed_zero_cost_model(self.provider_name, self.model_name):
+            return False
+        return True
+
+    def _get_client(self) -> Any:
+        if self._client is None:
+            from google import genai
+
+            http_options = {"timeout": float(self.timeout_seconds)}
+            try:
+                self._client = genai.Client(api_key=self.api_key, http_options=http_options)
+            except TypeError:
+                self._client = genai.Client(api_key=self.api_key)
+        return self._client
 
     def generate_structured(
         self,
@@ -276,13 +331,15 @@ class GeminiFreeProvider:
         schema_cls: type[BaseModel],
         temperature: float = 0.0,
     ) -> RawLlmResponse:
+        if self.enforce_zero_cost and not _is_allowed_zero_cost_model(self.provider_name, self.model_name):
+            raise ZeroCostPolicyError(
+                f"Bloqueado por política $0 en Google AI Studio: modelo no permitido {self.model_name!r}"
+            )
         if not self.is_available():
             raise RuntimeError("GEMINI_API_KEY no configurada en .env")
 
-        from google import genai
-
         t0 = time.perf_counter()
-        client = genai.Client(api_key=self.api_key)
+        client = self._get_client()
         try:
             interaction = client.interactions.create(
                 model=self.model_name,
@@ -297,16 +354,24 @@ class GeminiFreeProvider:
                 store=False,
             )
         except Exception as exc:  # noqa: BLE001
-            if "429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc).upper():
+            err_up = str(exc).upper()
+            if "429" in err_up or "RESOURCE_EXHAUSTED" in err_up or "RATE_LIMIT" in err_up:
                 raise ProviderRateLimitError(str(exc)) from exc
             raise
+
+        status_val = str(getattr(interaction, "status", "") or "").lower()
+        if status_val in {"failed", "cancelled", "error"}:
+            raise RuntimeError(f"Gemini interaction terminó con status={status_val}")
 
         latency_ms = int((time.perf_counter() - t0) * 1000)
         usage = getattr(interaction, "usage", None)
         prompt_tokens = getattr(usage, "total_input_tokens", None) if usage else None
         completion_tokens = getattr(usage, "total_output_tokens", None) if usage else None
+        out_text = str(getattr(interaction, "output_text", "") or "")
+        if not out_text.strip():
+            raise RuntimeError("Gemini devolvió output_text vacío")
         return RawLlmResponse(
-            text=str(getattr(interaction, "output_text", "") or ""),
+            text=out_text,
             provider=self.provider_name,
             model_name=self.model_name,
             prompt_tokens=prompt_tokens,
@@ -323,6 +388,7 @@ class FinOpsLlmRouter:
         *,
         providers: dict[str, Any] | None = None,
         provider_order: list[str] | None = None,
+        bulk_provider_order: list[str] | None = None,
         daily_limits: dict[str, int] | None = None,
         local_provider: Any | None = None,
         cloud_provider: Any | None = None,
@@ -345,6 +411,11 @@ class FinOpsLlmRouter:
             else float(cfg.get("cloud_min_interval_seconds", 2.0))
         )
         self._last_call_ts: dict[str, float] = {}
+        self._cooldown_until: dict[str, float] = {}
+        self._pace_lock = threading.Lock()
+        self.bulk_provider_order = bulk_provider_order or list(
+            cfg.get("bulk_provider_order", ["ollama"])
+        )
 
         # Compatibilidad con firma anterior (tests/inyectores directos local_provider + cloud_provider)
         if providers is not None:
@@ -369,6 +440,13 @@ class FinOpsLlmRouter:
             ollama_url = os.getenv("OLLAMA_BASE_URL") or cfg.get("ollama_base_url", "http://127.0.0.1:11434")
             local_model = os.getenv("OLLAMA_MODEL") or cfg.get("local_model", "gemma4:e4b")
 
+            if zero_cost:
+                for pname, mname in (("groq", groq_model), ("google_ai_studio", gemini_model)):
+                    if not _is_allowed_zero_cost_model(pname, str(mname)):
+                        raise ZeroCostPolicyError(
+                            f"Bloqueado por política $0: modelo no permitido para {pname}: {mname!r}"
+                        )
+
             self.providers = {
                 "groq": OpenAICompatibleFreeProvider(
                     provider_name="groq",
@@ -382,6 +460,8 @@ class FinOpsLlmRouter:
                 "google_ai_studio": GeminiFreeProvider(
                     api_key=os.getenv("GEMINI_API_KEY"),
                     model_name=gemini_model,
+                    timeout_seconds=timeout_sec,
+                    enforce_zero_cost=zero_cost,
                 ),
                 "openrouter": OpenAICompatibleFreeProvider(
                     provider_name="openrouter",
@@ -427,14 +507,16 @@ class FinOpsLlmRouter:
         self.cloud_provider = self.providers.get("google_ai_studio")
 
     def get_provider_usage_today(self, session: Session | None, provider_name: str) -> int:
-        """Cuenta llamadas exitosas de hoy (UTC) para un proveedor específico."""
+        """Cuenta intentos remotos/activos de hoy (UTC) para proteger la cuota diaria."""
         if session is None:
             return 0
         start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
         count = session.scalar(
             select(func.count(LlmUsageLog.id)).where(
                 LlmUsageLog.provider == provider_name,
-                LlmUsageLog.status == "ok",
+                LlmUsageLog.status.in_(
+                    ("ok", "schema_error", "security_rejected", "provider_error", "rate_limited")
+                ),
                 LlmUsageLog.created_at_utc >= start_of_day,
             )
         )
@@ -455,15 +537,21 @@ class FinOpsLlmRouter:
             prov = self.providers.get(force_provider)
             return [prov] if prov is not None else []
 
-        # Si el router solo tiene (google_ai_studio + ollama) y priority=False,
-        # mantener semántica clásica: bulk va a local, prioritario intenta cloud primero.
-        if set(self.providers.keys()) == {"google_ai_studio", "ollama"} and not priority:
-            return [self.providers["ollama"]]
+        # Para llamadas no prioritarias (bulk), usar explícitamente bulk_provider_order si existe
+        # al menos un proveedor configurado allí (p. ej. 'ollama'); en tests cloud-only conserva provider_order.
+        order_to_scan = self.provider_order
+        if not priority:
+            bulk_candidates = [name for name in self.bulk_provider_order if name in self.providers]
+            if bulk_candidates:
+                order_to_scan = bulk_candidates
 
+        now_mono = time.monotonic()
         chain: list[Any] = []
-        for name in self.provider_order:
+        for name in order_to_scan:
             prov = self.providers.get(name)
             if prov is None:
+                continue
+            if self._cooldown_until.get(name, 0.0) > now_mono:
                 continue
             limit = self.daily_limits.get(name)
             if limit is not None and limit <= 0:
@@ -477,13 +565,14 @@ class FinOpsLlmRouter:
     def _apply_cloud_pacing(self, provider_name: str) -> None:
         if provider_name == "ollama" or self.cloud_min_interval_seconds <= 0:
             return
-        last_ts = self._last_call_ts.get(provider_name)
-        if last_ts is not None:
-            elapsed = time.monotonic() - last_ts
-            remaining = self.cloud_min_interval_seconds - elapsed
-            if remaining > 0:
-                time.sleep(remaining)
-        self._last_call_ts[provider_name] = time.monotonic()
+        with self._pace_lock:
+            last_ts = self._last_call_ts.get(provider_name)
+            if last_ts is not None:
+                elapsed = time.monotonic() - last_ts
+                remaining = self.cloud_min_interval_seconds - elapsed
+                if remaining > 0:
+                    time.sleep(remaining)
+            self._last_call_ts[provider_name] = time.monotonic()
 
     @staticmethod
     def _record_usage(
@@ -524,6 +613,7 @@ class FinOpsLlmRouter:
         priority: bool = False,
         session: Session | None = None,
         allowed_urls: set[str] | None = None,
+        allowed_docs: dict[str, str | None] | None = None,
         force_provider: str | None = None,
     ) -> RouterCallResult:
         """Ejecuta una llamada estructurada con cascada multi-proveedor, seguridad y failover."""
@@ -587,6 +677,9 @@ class FinOpsLlmRouter:
                 )
             except ProviderRateLimitError as exc:
                 err = f"Rate limit (429): {exc}"
+                cooldown_sec = _extract_retry_after_seconds(str(exc), default_seconds=60.0)
+                with self._pace_lock:
+                    self._cooldown_until[provider.provider_name] = time.monotonic() + cooldown_sec
                 self._record_usage(
                     session,
                     event_id=event_id,
@@ -653,7 +746,11 @@ class FinOpsLlmRouter:
                 )
                 continue
 
-            violations = validate_llm_output_safety(parsed, allowed_urls=allowed_urls)
+            violations = validate_llm_output_safety(
+                parsed,
+                allowed_urls=allowed_urls,
+                allowed_docs=allowed_docs,
+            )
             if violations:
                 err = f"Violaciones de seguridad en salida LLM: {', '.join(violations)}"
                 self._record_usage(

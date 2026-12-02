@@ -173,3 +173,42 @@ def test_build_feature_matrix_handles_scheduled_events_without_corrupting_histor
     assert meta.iloc[-1]["status"] == "scheduled"
     assert not np.isnan(X.iloc[-1]["elo_diff"])
     assert not np.isnan(X.iloc[-1]["h_gf_e10"])
+
+
+def test_features_multiday_scheduled_rest_and_penaltyblog_expectation() -> None:
+    import penaltyblog as pb
+    from src.sports.football.models import _grid_to_single_pred
+
+    df = _synthetic_matches()
+    df["status"] = "finished"
+    fut1 = df.iloc[[-1]].copy()
+    fut1["event_id"] = 998
+    fut1["home_id"] = 1
+    fut1["away_id"] = 2
+    fut1["event_date"] = pd.Timestamp("2023-12-01")
+    fut1["home_score"] = np.nan
+    fut1["away_score"] = np.nan
+    fut1["ht_home_score"] = np.nan
+    fut1["ht_away_score"] = np.nan
+    fut1["status"] = "scheduled"
+
+    fut2 = fut1.copy()
+    fut2["event_id"] = 999
+    fut2["event_date"] = pd.Timestamp("2023-12-04")
+
+    comb = pd.concat([df, fut1, fut2], ignore_index=True)
+    meta, X = build_feature_matrix(comb, use_proxy_xg=False)
+    assert meta.iloc[-1]["event_id"] == 999
+    assert X.iloc[-1]["rest_h"] == 3.0
+    assert X.iloc[-1]["rest_a"] == 3.0
+
+    # Expectativa directa desde márgenes exactos de la grilla (sin sesgo de truncamiento)
+    m = pb.models.DixonColesGoalModel(
+        [2, 1, 0, 3, 1, 2, 0, 1],
+        [0, 1, 2, 1, 0, 2, 1, 1],
+        ["A", "B", "C", "A", "B", "C", "A", "B"],
+        ["B", "C", "A", "C", "A", "B", "C", "A"],
+    )
+    m.fit()
+    pred = _grid_to_single_pred(m.predict("A", "B"))
+    assert np.isclose(pred["exp_total_goals"], pred["exp_home_goals"] + pred["exp_away_goals"], atol=1e-4)

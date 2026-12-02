@@ -11,7 +11,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.core.dashboard.generator import DEFAULT_DASHBOARD_PATH, render_dashboard_html
-from src.core.db.session import session_scope
+from src.core.db.session import init_db, session_scope
 
 
 def main() -> None:
@@ -32,6 +32,7 @@ def main() -> None:
         help="Guardar además una copia fechada dashboard_YYYY-MM-DD.html.",
     )
     args = parser.parse_args()
+    init_db()
 
     with session_scope() as session:
         out_path, data = render_dashboard_html(

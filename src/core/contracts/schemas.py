@@ -61,8 +61,10 @@ def _validate_safe_url(value: str | None) -> str | None:
     cleaned = value.strip()
     if not cleaned:
         return None
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() or c in {'"', "'", "<", ">"} for c in cleaned):
+        raise ValueError(f"URL contiene caracteres inseguros: {cleaned!r}")
     parsed = urlparse(cleaned)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or "@" in parsed.netloc:
         raise ValueError(f"URL inválida o esquema no permitido: {cleaned!r}")
     return cleaned
 
@@ -70,10 +72,14 @@ def _validate_safe_url(value: str | None) -> str | None:
 def _truncate_text(value: Any, limit: int) -> Any:
     if not isinstance(value, str):
         return value
-    cleaned = value.strip()
+    cleaned = re.sub(r"\s+", " ", value).strip()
     if len(cleaned) <= limit:
         return cleaned
-    return cleaned[: limit - 1].rstrip() + "…"
+    cutoff = cleaned[: limit - 1].rstrip()
+    last_space = cutoff.rfind(" ")
+    if last_space >= int(limit * 0.6):
+        cutoff = cutoff[:last_space].rstrip()
+    return cutoff + "…"
 
 
 class ExtractedSignal(BaseModel):
@@ -106,11 +112,19 @@ class ExtractedSignal(BaseModel):
     def check_url(cls, value: str | None) -> str | None:
         return _validate_safe_url(value)
 
-    @field_validator("affected_players")
+    @field_validator("affected_players", mode="before")
     @classmethod
-    def clean_players(cls, players: list[str]) -> list[str]:
-        cleaned = [p.strip()[:80] for p in players if p and p.strip()]
-        return list(dict.fromkeys(cleaned))
+    def clean_players(cls, players: Any) -> list[str]:
+        if players is None:
+            return []
+        if not isinstance(players, (list, tuple)):
+            return players  # type: ignore[return-value]
+        cleaned = [
+            str(_truncate_text(str(p), 80))
+            for p in players
+            if p is not None and str(p).strip()
+        ]
+        return list(dict.fromkeys(cleaned))[:12]
 
 
 class ContextExtractionResult(BaseModel):
@@ -183,18 +197,61 @@ class PreMatchContextBrief(BaseModel):
     def cap_missing_note(cls, value: Any) -> Any:
         return _truncate_text(value, 240)
 
+    @model_validator(mode="before")
+    @classmethod
+    def sanitize_and_cap_brief(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if "headline" in out and out["headline"] is not None:
+            out["headline"] = _truncate_text(str(out["headline"]), 180)
+        if "missing_data_note" in out and out["missing_data_note"] is not None:
+            out["missing_data_note"] = _truncate_text(str(out["missing_data_note"]), 240)
+        kf = out.get("key_factors")
+        if isinstance(kf, list):
+            out["key_factors"] = [
+                str(_truncate_text(str(item), 220))
+                for item in kf[:6]
+                if item is not None and str(item).strip()
+            ]
+        cits = out.get("citations")
+        if isinstance(cits, list):
+            capped_cits: list[Any] = []
+            for cit in cits[:8]:
+                if isinstance(cit, dict):
+                    c = dict(cit)
+                    if "doc_id" in c and c["doc_id"] is not None:
+                        c["doc_id"] = _truncate_text(str(c["doc_id"]), 80)
+                    if "source_name" in c and c["source_name"] is not None:
+                        c["source_name"] = _truncate_text(str(c["source_name"]), 80)
+                    if "excerpt" in c and c["excerpt"] is not None:
+                        c["excerpt"] = _truncate_text(str(c["excerpt"]), 240)
+                    capped_cits.append(c)
+                else:
+                    capped_cits.append(cit)
+            out["citations"] = capped_cits
+        return out
+
     @model_validator(mode="after")
     def enforce_grounded_citations(self) -> PreMatchContextBrief:
-        if self.context_status == ContextStatus.OK and not self.citations:
-            raise ValueError("Un brief con context_status='OK' exige al menos una cita verificable.")
+        if self.context_status == ContextStatus.OK:
+            if not self.citations:
+                raise ValueError("Un brief con context_status='OK' exige al menos una cita verificable.")
+            if not self.key_factors:
+                raise ValueError("Un brief con context_status='OK' exige al menos un factor clave.")
         if self.context_status in {
             ContextStatus.ABSTAINED_NO_EVIDENCE,
             ContextStatus.UNAVAILABLE,
             ContextStatus.REJECTED_SECURITY,
-        } and self.key_factors:
-            raise ValueError(
-                f"key_factors debe estar vacío cuando context_status={self.context_status.value}"
-            )
+        }:
+            if self.key_factors:
+                raise ValueError(
+                    f"key_factors debe estar vacío cuando context_status={self.context_status.value}"
+                )
+            if self.citations:
+                raise ValueError(
+                    f"citations debe estar vacío cuando context_status={self.context_status.value}"
+                )
         return self
 
 
@@ -203,7 +260,7 @@ def make_unavailable_extraction(reason: str) -> ContextExtractionResult:
     return ContextExtractionResult(
         context_status=ContextStatus.UNAVAILABLE,
         signals=[],
-        abstain_reason=reason[:240],
+        abstain_reason=str(_truncate_text(reason, 240)),
     )
 
 
@@ -212,7 +269,7 @@ def make_abstained_extraction(reason: str) -> ContextExtractionResult:
     return ContextExtractionResult(
         context_status=ContextStatus.ABSTAINED_NO_EVIDENCE,
         signals=[],
-        abstain_reason=reason[:240],
+        abstain_reason=str(_truncate_text(reason, 240)),
     )
 
 
@@ -221,7 +278,7 @@ def make_rejected_extraction(reason: str) -> ContextExtractionResult:
     return ContextExtractionResult(
         context_status=ContextStatus.REJECTED_SECURITY,
         signals=[],
-        abstain_reason=reason[:240],
+        abstain_reason=str(_truncate_text(reason, 240)),
     )
 
 
@@ -231,7 +288,18 @@ def make_abstained_brief(reason: str) -> PreMatchContextBrief:
         context_status=ContextStatus.ABSTAINED_NO_EVIDENCE,
         headline="Sin contexto verificado vigente para este partido",
         key_factors=[],
-        missing_data_note=reason[:240],
+        missing_data_note=str(_truncate_text(reason, 240)),
+        citations=[],
+    )
+
+
+def make_rejected_brief(reason: str) -> PreMatchContextBrief:
+    """Respuesta segura cuando las fuentes o salida del brief fueron rechazadas por seguridad."""
+    return PreMatchContextBrief(
+        context_status=ContextStatus.REJECTED_SECURITY,
+        headline="Contexto bloqueado por guardia de seguridad",
+        key_factors=[],
+        missing_data_note=str(_truncate_text(reason, 240)),
         citations=[],
     )
 
@@ -242,7 +310,7 @@ def make_unavailable_brief(reason: str) -> PreMatchContextBrief:
         context_status=ContextStatus.UNAVAILABLE,
         headline="Resumen contextual no disponible (fallback determinista)",
         key_factors=[],
-        missing_data_note=reason[:240],
+        missing_data_note=str(_truncate_text(reason, 240)),
         citations=[],
     )
 
@@ -257,11 +325,20 @@ def _extract_json_payload(raw_text: str) -> str:
     fence_match = _JSON_FENCE_RE.match(text)
     if fence_match:
         text = fence_match.group(1).strip()
-    if not (text.startswith("{") and text.endswith("}")):
-        start = text.find("{")
-        end = text.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            text = text[start : end + 1]
+    else:
+        embedded_fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL | re.IGNORECASE)
+        if embedded_fence:
+            text = embedded_fence.group(1).strip()
+    start = text.find("{")
+    if start != -1:
+        decoder = json.JSONDecoder()
+        try:
+            _, end_idx = decoder.raw_decode(text, idx=start)
+            return text[start:end_idx]
+        except json.JSONDecodeError:
+            end = text.rfind("}")
+            if end > start:
+                return text[start : end + 1]
     return text
 
 
@@ -308,13 +385,19 @@ def _resolve_refs(node: Any, defs: dict[str, Any]) -> Any:
                     merged[k] = _resolve_refs(v, defs)
             return merged
 
-        # Simplificar anyOf: [T, {"type": "null"}] -> T con nullable (evita explosión de estados en Gemini)
+        # Simplificar anyOf: [T, {"type": "null"}] -> type: [T, "null"] (evita explosión de estados en Gemini)
         if "anyOf" in node and isinstance(node["anyOf"], list):
             non_null = [opt for opt in node["anyOf"] if opt != {"type": "null"}]
             if len(non_null) == 1:
                 resolved = _resolve_refs(non_null[0], defs)
                 if isinstance(resolved, dict):
-                    resolved["nullable"] = True
+                    base_type = resolved.get("type")
+                    if isinstance(base_type, str):
+                        resolved["type"] = [base_type, "null"]
+                    elif isinstance(base_type, list) and "null" not in base_type:
+                        resolved["type"] = [*base_type, "null"]
+                    else:
+                        resolved["nullable"] = True
                 return resolved
 
         return {

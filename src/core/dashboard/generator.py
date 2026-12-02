@@ -207,8 +207,8 @@ def collect_dashboard_data(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Recopila todos los datos verificados desde SQLite para renderizar el dashboard."""
-    ref_today = today or date.today()
     now_utc = datetime.now(timezone.utc)
+    ref_today = today or now_utc.date()
     odds_cfg = get_sports_config().get("odds", {})
     min_ev = float(odds_cfg.get("value_min_ev", 0.03))
     min_edge = float(odds_cfg.get("value_min_edge", 0.02))
@@ -253,27 +253,53 @@ def collect_dashboard_data(
     ).mappings().all()
 
     event_ids = [int(r["id"]) for r in upcoming_rows]
+    event_ko_map: dict[int, datetime | None] = {}
+    for r in upcoming_rows:
+        ko = r["event_datetime_utc"]
+        if ko is not None and ko.tzinfo is None:
+            ko = ko.replace(tzinfo=timezone.utc)
+        elif ko is not None:
+            ko = ko.astimezone(timezone.utc)
+        event_ko_map[int(r["id"])] = ko
 
     preds_by_event: dict[int, dict[str, dict[str, Any]]] = {}
-    if latest_prod is not None and event_ids:
+    if event_ids:
         pred_rows = session.scalars(
-            select(Prediction).where(
-                Prediction.model_run_id == latest_prod.id,
+            select(Prediction)
+            .join(ModelRun, ModelRun.id == Prediction.model_run_id)
+            .where(
+                ModelRun.sport_id == sport.id,
+                ModelRun.run_type == "production",
                 Prediction.event_id.in_(event_ids),
             )
+            .order_by(ModelRun.id.asc(), Prediction.id.asc())
         ).all()
         for pr in pred_rows:
             preds_by_event.setdefault(pr.event_id, {})[pr.market] = dict(pr.prediction_json)
 
-    # Cargar Elo pre-partido y cuotas de mercado (category='odds')
+    # Cargar Elo pre-partido y cuotas de mercado coherentes por grupo completo y pre-kickoff
     elo_by_event: dict[int, dict[str, float]] = {}
-    odds_by_event: dict[int, dict[str, tuple[float, str]]] = {}
+    raw_odds_by_src: dict[int, dict[str, dict[str, float]]] = {}
     source_priority = {
         "oddspapi_pinnacle": 4,
         "oddspapi_bet365": 3,
         "the_odds_api": 2,
         "espn_draftkings": 1,
     }
+    market_groups: tuple[tuple[str, ...], ...] = (
+        ("odds_1x2_home", "odds_1x2_draw", "odds_1x2_away"),
+        ("odds_dnb_home", "odds_dnb_away"),
+        ("odds_btts_yes", "odds_btts_no"),
+        ("odds_total_over_15", "odds_total_under_15"),
+        ("odds_total_over_25", "odds_total_under_25"),
+        ("odds_total_over_35", "odds_total_under_35"),
+        ("odds_home_over_05", "odds_home_under_05"),
+        ("odds_home_over_15", "odds_home_under_15"),
+        ("odds_home_over_25", "odds_home_under_25"),
+        ("odds_away_over_05", "odds_away_under_05"),
+        ("odds_away_over_15", "odds_away_under_15"),
+        ("odds_away_over_25", "odds_away_under_25"),
+    )
 
     if event_ids:
         stat_rows = session.execute(
@@ -284,22 +310,39 @@ def collect_dashboard_data(
                 EventStat.metric_name,
                 EventStat.metric_value,
                 EventStat.source,
-            ).where(
+                EventStat.recorded_at_utc,
+            )
+            .where(
                 EventStat.event_id.in_(event_ids),
                 EventStat.category.in_(["rating", "odds"]),
             )
+            .order_by(EventStat.id.asc())
         ).all()
-        for eid, side, cat, m_name, val, src in stat_rows:
+        for eid, side, cat, m_name, val, src, rec_at in stat_rows:
             eid_i = int(eid)
             if cat == "rating" and m_name == "elo_pre":
                 elo_by_event.setdefault(eid_i, {})[str(side)] = round(float(val), 1)
             elif cat == "odds":
-                ev_odds = odds_by_event.setdefault(eid_i, {})
-                prev = ev_odds.get(str(m_name))
-                new_prio = source_priority.get(str(src), 0)
-                old_prio = source_priority.get(prev[1], -1) if prev else -1
-                if new_prio >= old_prio:
-                    ev_odds[str(m_name)] = (float(val), str(src))
+                if val is None or float(val) <= 1.01:
+                    continue
+                ko = event_ko_map.get(eid_i)
+                if ko is not None and rec_at is not None:
+                    rec_utc = rec_at.replace(tzinfo=timezone.utc) if rec_at.tzinfo is None else rec_at.astimezone(timezone.utc)
+                    if rec_utc > ko:
+                        continue
+                raw_odds_by_src.setdefault(eid_i, {}).setdefault(str(src), {})[str(m_name)] = float(val)
+
+    odds_by_event: dict[int, dict[str, tuple[float, str]]] = {}
+    for eid_i, src_map in raw_odds_by_src.items():
+        ranked_sources = sorted(src_map.keys(), key=lambda s: -source_priority.get(s, 0))
+        chosen = odds_by_event.setdefault(eid_i, {})
+        for grp in market_groups:
+            for src in ranked_sources:
+                s_odds = src_map[src]
+                if all(k in s_odds for k in grp):
+                    for k in grp:
+                        chosen[k] = (s_odds[k], src)
+                    break
 
     signals_by_event: dict[int, list[ContextSignal]] = {}
     if event_ids:
@@ -312,11 +355,13 @@ def collect_dashboard_data(
             signals_by_event.setdefault(sig.event_id, []).append(sig)
 
     picks_by_event: dict[int, list[dict[str, Any]]] = {}
-    if latest_prod is not None and event_ids:
+    if event_ids:
         pick_rows = session.scalars(
             select(PaperPick)
+            .join(ModelRun, ModelRun.id == PaperPick.model_run_id)
             .where(
-                PaperPick.model_run_id == latest_prod.id,
+                ModelRun.sport_id == sport.id,
+                ModelRun.run_type == "production",
                 PaperPick.event_id.in_(event_ids),
                 PaperPick.status != "void_leakage",
             )
@@ -535,9 +580,9 @@ def collect_dashboard_data(
     staking_cfg = get_staking_config()
 
     def _build_svg_curve(points: list[dict[str, Any]]) -> dict[str, Any]:
-        w, h, pad_x, pad_y = 640, 170, 36, 18
+        w, h, pad_x, pad_y = 640, 170, 56, 20
         if len(points) < 2:
-            return {"has_data": False, "width": w, "height": h}
+            return {"has_data": False, "width": w, "height": h, "pad_x": pad_x, "pad_y": pad_y}
         vals = [p["kelly"] for p in points] + [p["flat"] for p in points]
         y_min = min(vals)
         y_max = max(vals)
@@ -547,7 +592,7 @@ def collect_dashboard_data(
         n = len(points) - 1
 
         def _xy(idx: int, v: float) -> str:
-            x = pad_x + (idx / n) * (w - 2 * pad_x)
+            x = pad_x + (idx / n) * (w - pad_x - 18)
             y = h - pad_y - ((v - y_lo) / (y_hi - y_lo)) * (h - 2 * pad_y)
             return f"{x:.1f},{y:.1f}"
 
@@ -556,6 +601,9 @@ def collect_dashboard_data(
             "has_data": True,
             "width": w,
             "height": h,
+            "pad_x": pad_x,
+            "pad_y": pad_y,
+            "label_x": pad_x - 6,
             "base_y": round(base_y, 1),
             "y_max_label": f"{y_hi:.1f} u",
             "y_min_label": f"{y_lo:.1f} u",
@@ -615,10 +663,12 @@ def collect_dashboard_data(
                     "model_version": m_ver,
                     "train_window": win_desc or "",
                     "n_samples": n_samp,
+                    "n_samples_by_market": {},
                     "metrics": {},
                 },
             )
             entry["metrics"][key] = float(metric_val)
+            entry["n_samples_by_market"][market] = int(n_samp)
             if market == "1x2":
                 entry["n_samples"] = n_samp
         elif r_type == "production" and lg_id is None:
@@ -630,10 +680,12 @@ def collect_dashboard_data(
                     "model_version": m_ver,
                     "train_window": win_desc or "",
                     "n_samples": n_samp,
+                    "n_samples_by_market": {},
                     "metrics": {},
                 },
             )
             entry["metrics"][key] = float(metric_val)
+            entry["n_samples_by_market"][market] = int(n_samp)
             if market == "1x2":
                 entry["n_samples"] = n_samp
 
@@ -661,10 +713,30 @@ def collect_dashboard_data(
         lg for lg in ["Global", *sorted(leagues_by_id.values())] if lg in audit_tables
     ]
 
-    # Tabla dedicada de validación por los 5 mercados (Producción post-partido si existe, o referencia walk-forward)
+    # Tabla dedicada de validación por los 5 mercados (Producción post-partido ponderada si existe, o referencia walk-forward)
     prod_list = list(prod_audit_rows.values())
     if prod_list:
-        val_src = prod_list[-1]
+        if len(prod_list) == 1:
+            val_src = prod_list[0]
+        else:
+            weighted_sum: dict[str, float] = {}
+            weight_den: dict[str, int] = {}
+            n_by_mkt_agg: dict[str, int] = {}
+            for pr_row in prod_list:
+                mkt_counts = pr_row.get("n_samples_by_market", {})
+                for mk, mk_n in mkt_counts.items():
+                    n_by_mkt_agg[mk] = n_by_mkt_agg.get(mk, 0) + int(mk_n)
+                for full_k, val in pr_row["metrics"].items():
+                    mk = full_k.split(".", 1)[0]
+                    w = int(mkt_counts.get(mk, pr_row["n_samples"]) or 0)
+                    if w > 0:
+                        weighted_sum[full_k] = weighted_sum.get(full_k, 0.0) + float(val) * w
+                        weight_den[full_k] = weight_den.get(full_k, 0) + w
+            val_src = {
+                "metrics": {k: weighted_sum[k] / weight_den[k] for k in weighted_sum if weight_den.get(k, 0) > 0},
+                "n_samples": sum(int(r["n_samples"] or 0) for r in prod_list),
+                "n_samples_by_market": n_by_mkt_agg,
+            }
         val_mode = "production_live"
     else:
         global_rows = audit_tables.get("Global", {}).get("rows", [])
@@ -678,10 +750,11 @@ def collect_dashboard_data(
     if val_src is not None:
         mt = val_src["metrics"]
         ns = val_src["n_samples"]
+        n_mkt = val_src.get("n_samples_by_market", {})
         market_validation_rows = [
             {
                 "market": "1. Resultado Final (1X2)",
-                "n_samples": ns,
+                "n_samples": n_mkt.get("1x2", ns),
                 "accuracy": mt.get("1x2.accuracy"),
                 "brier": mt.get("1x2.brier"),
                 "log_loss": mt.get("1x2.log_loss"),
@@ -689,7 +762,7 @@ def collect_dashboard_data(
             },
             {
                 "market": "2. Sin Empate (DNB)",
-                "n_samples": ns,
+                "n_samples": n_mkt.get("dnb", ns),
                 "accuracy": mt.get("dnb.accuracy"),
                 "brier": mt.get("dnb.brier"),
                 "log_loss": mt.get("dnb.log_loss"),
@@ -697,7 +770,7 @@ def collect_dashboard_data(
             },
             {
                 "market": "3. Ambos Anotan (BTTS)",
-                "n_samples": ns,
+                "n_samples": n_mkt.get("btts", ns),
                 "accuracy": mt.get("btts.accuracy"),
                 "brier": mt.get("btts.brier"),
                 "log_loss": mt.get("btts.log_loss"),
@@ -705,24 +778,30 @@ def collect_dashboard_data(
             },
             {
                 "market": "4. Goles Totales (O/U 2.5)",
-                "n_samples": ns,
-                "accuracy": mt.get("total_goals.o25_accuracy"),
+                "n_samples": n_mkt.get("total_goals", ns),
+                "accuracy": mt.get("total_goals.o25_accuracy")
+                if mt.get("total_goals.o25_accuracy") is not None
+                else mt.get("total_goals.o25_acc"),
                 "brier": mt.get("total_goals.o25_brier"),
                 "log_loss": mt.get("total_goals.o25_log_loss"),
                 "extra_metric": f"MAE {mt['total_goals.mae']:.3f} g" if "total_goals.mae" in mt else "—",
             },
             {
                 "market": "5a. Goles Local (O/U 1.5)",
-                "n_samples": ns,
-                "accuracy": mt.get("home_goals.o15_accuracy"),
+                "n_samples": n_mkt.get("home_goals", ns),
+                "accuracy": mt.get("home_goals.o15_accuracy")
+                if mt.get("home_goals.o15_accuracy") is not None
+                else mt.get("home_goals.o15_acc"),
                 "brier": mt.get("home_goals.o15_brier"),
                 "log_loss": mt.get("home_goals.o15_log_loss"),
                 "extra_metric": f"MAE {mt['home_goals.mae']:.3f} g" if "home_goals.mae" in mt else "—",
             },
             {
                 "market": "5b. Goles Visitante (O/U 1.5)",
-                "n_samples": ns,
-                "accuracy": mt.get("away_goals.o15_accuracy"),
+                "n_samples": n_mkt.get("away_goals", ns),
+                "accuracy": mt.get("away_goals.o15_accuracy")
+                if mt.get("away_goals.o15_accuracy") is not None
+                else mt.get("away_goals.o15_acc"),
                 "brier": mt.get("away_goals.o15_brier"),
                 "log_loss": mt.get("away_goals.o15_log_loss"),
                 "extra_metric": f"MAE {mt['away_goals.mae']:.3f} g" if "away_goals.mae" in mt else "—",
@@ -787,6 +866,7 @@ def collect_dashboard_data(
         "sport_code": sport.code,
         "sport_name": sport.name,
         "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+        "generated_at_bogota": (now_utc - timedelta(hours=5)).strftime("%Y-%m-%d %H:%M COT"),
         "today_str": today_str,
         "days_ahead": days_ahead,
         "value_thresholds": {"min_ev_pct": round(min_ev * 100, 1), "min_edge_pct": round(min_edge * 100, 1)},

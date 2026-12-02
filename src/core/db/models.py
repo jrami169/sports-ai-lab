@@ -309,6 +309,8 @@ class PaperPick(Base):
     stake_flat: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
     bankroll_at_pick: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
     closing_odds: Mapped[float | None] = mapped_column(Float)
+    closing_fair_prob: Mapped[float | None] = mapped_column(Float)
+    closing_odds_source: Mapped[str | None] = mapped_column(String(64))
     clv_pct: Mapped[float | None] = mapped_column(Float)
     status: Mapped[str] = mapped_column(
         String(24), default="pending", nullable=False

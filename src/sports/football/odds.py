@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import requests
@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session, aliased
 from src.core.config import get_sports_config, load_env
 from src.core.db.models import Event, EventStat, League, Participant, Sport
 from src.core.db.repository import bulk_upsert_event_stats
-from src.core.evals.value import american_to_decimal
+from src.core.evals.value import american_to_decimal, remove_vig_proportional
 from src.sports.football.team_mapping import canonical_team_name
 
 logger = logging.getLogger(__name__)
@@ -97,15 +97,18 @@ def _load_scheduled_football_events(
     *,
     days_ahead: int = 7,
     target_date: date | None = None,
+    include_started: bool = False,
 ) -> list[dict[str, Any]]:
     home_p = aliased(Participant)
     away_p = aliased(Participant)
-    today = date.today()
+    now_utc = datetime.now(timezone.utc)
+    today = now_utc.date()
 
     stmt = (
         select(
             Event.id,
             Event.event_date,
+            Event.event_datetime_utc,
             Event.home_id,
             Event.away_id,
             Event.external_ids_json,
@@ -132,12 +135,18 @@ def _load_scheduled_football_events(
 
     out: list[dict[str, Any]] = []
     for r in session.execute(stmt).mappings().all():
+        kickoff = r["event_datetime_utc"]
+        if not include_started and kickoff is not None:
+            ko = kickoff.replace(tzinfo=timezone.utc) if kickoff.tzinfo is None else kickoff
+            if ko <= now_utc:
+                continue
         meta = r["league_meta"] or {}
         ext = r["external_ids_json"] or {}
         out.append(
             {
                 "event_id": int(r["id"]),
                 "event_date": r["event_date"],
+                "event_datetime_utc": kickoff,
                 "home_id": int(r["home_id"]),
                 "away_id": int(r["away_id"]),
                 "espn_id": ext.get("espn_id"),
@@ -262,7 +271,7 @@ def ingest_the_odds_api(
     days_ahead: int = 0,
     target_date: date | None = None,
     max_events_per_run: int | None = None,
-    min_remaining_credits: int = 40,
+    min_remaining_credits: int | None = None,
     regions: str = "eu",
     markets: str = "btts,team_totals",
     timeout: int = 12,
@@ -287,6 +296,11 @@ def ingest_the_odds_api(
         }
 
     cfg = get_sports_config().get("odds", {})
+    min_credits = (
+        min_remaining_credits
+        if min_remaining_credits is not None
+        else int(cfg.get("the_odds_min_remaining_credits", 40))
+    )
     cap = (
         max_events_per_run
         if max_events_per_run is not None
@@ -358,11 +372,11 @@ def ingest_the_odds_api(
         for ev in league_events:
             if events_enriched >= cap:
                 break
-            if credits_remaining is not None and credits_remaining < min_remaining_credits:
+            if credits_remaining is not None and credits_remaining < min_credits:
                 logger.warning(
                     "The Odds API detenido por protección FinOps (remaining=%s < %s).",
                     credits_remaining,
-                    min_remaining_credits,
+                    min_credits,
                 )
                 break
 
@@ -443,12 +457,31 @@ def ingest_the_odds_api(
                                 elif c_team == ev["away_name"]:
                                     buckets.setdefault((f"odds_away_{name.lower()}_{lsuf}", "away", ev["away_id"]), []).append(float(price))
 
-            ev_written = 0
-            for (metric_name, side, pid), vals in buckets.items():
+            medians: dict[tuple[str, str, int | None], float] = {}
+            for key_t, vals in buckets.items():
                 med = _median_odd(vals)
                 if med is not None:
-                    stat_rows.append(_make_odd_row(ev["event_id"], metric_name, med, "the_odds_api", side, pid))
-                    ev_written += 1
+                    medians[key_t] = med
+
+            # Emitir solo grupos de mercado completos con overround válido (M1)
+            toa_groups: list[list[tuple[str, str, int | None]]] = [
+                [("odds_1x2_home", "home", ev["home_id"]), ("odds_1x2_draw", "match", None), ("odds_1x2_away", "away", ev["away_id"])],
+                [("odds_dnb_home", "home", ev["home_id"]), ("odds_dnb_away", "away", ev["away_id"])],
+                [("odds_btts_yes", "match", None), ("odds_btts_no", "match", None)],
+            ]
+            for suf in ("05", "15", "25", "35", "45"):
+                toa_groups.append([(f"odds_total_over_{suf}", "match", None), (f"odds_total_under_{suf}", "match", None)])
+                toa_groups.append([(f"odds_home_over_{suf}", "home", ev["home_id"]), (f"odds_home_under_{suf}", "home", ev["home_id"])])
+                toa_groups.append([(f"odds_away_over_{suf}", "away", ev["away_id"]), (f"odds_away_under_{suf}", "away", ev["away_id"])])
+
+            ev_written = 0
+            for grp in toa_groups:
+                if all(k in medians for k in grp):
+                    fps, _ = remove_vig_proportional([medians[k] for k in grp])
+                    if all(fp is not None for fp in fps):
+                        for (metric_name, side, pid) in grp:
+                            stat_rows.append(_make_odd_row(ev["event_id"], metric_name, medians[(metric_name, side, pid)], "the_odds_api", side, pid))
+                            ev_written += 1
             if ev_written > 0:
                 events_enriched += 1
 
@@ -464,7 +497,9 @@ def ingest_the_odds_api(
 
 
 def _extract_oddspapi_price(market_obj: dict[str, Any], outcome_id: str) -> float | None:
-    """Extrae el precio decimal (>1.0) de un outcome dentro de un mercado de OddsPapi v4."""
+    """Extrae el precio decimal activo (>1.0) de un outcome dentro de un mercado de OddsPapi v4."""
+    if market_obj.get("marketActive") is False:
+        return None
     outcomes = market_obj.get("outcomes")
     if not isinstance(outcomes, dict):
         return None
@@ -476,9 +511,8 @@ def _extract_oddspapi_price(market_obj: dict[str, Any], outcome_id: str) -> floa
         return None
     p0 = players.get("0")
     if not isinstance(p0, dict):
-        # Fallback al primer registro disponible si la clave no es "0"
         p0 = next((v for v in players.values() if isinstance(v, dict)), None)
-    if not isinstance(p0, dict):
+    if not isinstance(p0, dict) or p0.get("active") is False:
         return None
     price = p0.get("price")
     if isinstance(price, (int, float)) and float(price) > 1.0:
@@ -491,11 +525,11 @@ def _parse_oddspapi_fixture_markets(
     markets_dict: dict[str, Any],
     source: str,
 ) -> list[dict[str, Any]]:
-    """Convierte los mercados completos de un fixture OddsPapi en filas para `event_stats`.
+    """Convierte los mercados activos y completos de un fixture OddsPapi en filas para `event_stats`.
 
     Regla cuantitativa: solo emite un grupo de mercado (1X2 de 3 vías o mercado de 2 vías)
-    cuando TODOS sus lados están presentes y son > 1.0 en la misma casa, evitando mezclar
-    lados de distintas casas en el cálculo sin margen (No-Vig).
+    cuando TODOS sus lados están activos (`active != False`), presentes en la misma casa y
+    su overround implícito es válido (rechaza placeholders corruptos como `[1.01, 1.01]`).
     """
     rows: list[dict[str, Any]] = []
     if not isinstance(markets_dict, dict):
@@ -508,43 +542,37 @@ def _parse_oddspapi_fixture_markets(
             return ev["away_id"]
         return None
 
+    def _emit_group(mkt_obj: dict[str, Any], specs: list[tuple[str, str, str]]) -> bool:
+        prices: list[float] = []
+        parsed: list[dict[str, Any]] = []
+        for oid, metric_name, side in specs:
+            price = _extract_oddspapi_price(mkt_obj, oid)
+            if price is None:
+                return False
+            prices.append(price)
+            parsed.append(
+                _make_odd_row(ev["event_id"], metric_name, price, source, side, _pid_for_side(side))
+            )
+        fair_probs, _ = remove_vig_proportional(prices)
+        if any(fp is None for fp in fair_probs):
+            return False
+        rows.extend(parsed)
+        return True
+
     has_dnb = False
     for market_id, outcome_specs in ODDSPAPI_MARKET_GROUPS:
         mkt = markets_dict.get(market_id)
         if not isinstance(mkt, dict):
             continue
-        parsed_group: list[dict[str, Any]] = []
-        complete = True
-        for oid, metric_name, side in outcome_specs:
-            price = _extract_oddspapi_price(mkt, oid)
-            if price is None:
-                complete = False
-                break
-            parsed_group.append(
-                _make_odd_row(ev["event_id"], metric_name, price, source, side, _pid_for_side(side))
-            )
-        if complete and parsed_group:
-            rows.extend(parsed_group)
-            if market_id == "10214":
-                has_dnb = True
+        if _emit_group(mkt, outcome_specs) and market_id == "10214":
+            has_dnb = True
 
-    # Fallback DNB: Asian Handicap 0.0 (market 1072) si la casa no publicó 10214
+    # Fallback DNB: Asian Handicap 0.0 (market 1072) si la casa no publicó 10214 activo
     if not has_dnb:
         fb_mid, fb_specs = ODDSPAPI_DNB_FALLBACK
         fb_mkt = markets_dict.get(fb_mid)
         if isinstance(fb_mkt, dict):
-            parsed_fb: list[dict[str, Any]] = []
-            complete = True
-            for oid, metric_name, side in fb_specs:
-                price = _extract_oddspapi_price(fb_mkt, oid)
-                if price is None:
-                    complete = False
-                    break
-                parsed_fb.append(
-                    _make_odd_row(ev["event_id"], metric_name, price, source, side, _pid_for_side(side))
-                )
-            if complete and parsed_fb:
-                rows.extend(parsed_fb)
+            _emit_group(fb_mkt, fb_specs)
 
     return rows
 
@@ -592,28 +620,34 @@ def ingest_oddspapi(
             "per_bookmaker": {},
         }
 
-    # Protección FinOps: en días sin partidos HOY, si los próximos ya tienen caché OddsPapi, gastar 0 req
-    ref_today = target_date or date.today()
+    # Protección FinOps: en días sin partidos HOY, revisar caché POR CASA para no omitir Pinnacle si solo Bet365 existe
+    ref_today = target_date or datetime.now(timezone.utc).date()
     has_today = any(ev["event_date"] == ref_today for ev in events)
-    if not force and not has_today:
+    bks_to_fetch: list[str] = []
+    if force or has_today:
+        bks_to_fetch = [str(bk).strip().lower() for bk in bk_list]
+    else:
         ev_ids = [ev["event_id"] for ev in events]
-        check_sources = [f"oddspapi_{bk}" for bk in bk_list]
-        cached_ids = set(
-            session.scalars(
-                select(EventStat.event_id).where(
-                    EventStat.event_id.in_(ev_ids),
-                    EventStat.category == "odds",
-                    EventStat.source.in_(check_sources),
-                )
-            ).all()
-        )
-        if len(cached_ids) == len(ev_ids):
+        for bk in bk_list:
+            bk_clean = str(bk).strip().lower()
+            cached_ids = set(
+                session.scalars(
+                    select(EventStat.event_id).where(
+                        EventStat.event_id.in_(ev_ids),
+                        EventStat.category == "odds",
+                        EventStat.source == f"oddspapi_{bk_clean}",
+                    )
+                ).all()
+            )
+            if len(cached_ids) < len(ev_ids):
+                bks_to_fetch.append(bk_clean)
+        if not bks_to_fetch:
             return {
                 "source": "oddspapi",
                 "status": "already_cached_no_matches_today",
                 "requests_made": 0,
                 "events_checked": len(events),
-                "events_matched": len(cached_ids),
+                "events_matched": len(ev_ids),
                 "odds_written": 0,
                 "per_bookmaker": {},
             }
@@ -650,8 +684,7 @@ def ingest_oddspapi(
     per_bookmaker: dict[str, dict[str, int]] = {}
     requests_made = 0
 
-    for bk_idx, bk in enumerate(bk_list):
-        bk_clean = str(bk).strip().lower()
+    for bk_idx, bk_clean in enumerate(bks_to_fetch):
         source_name = f"oddspapi_{bk_clean}"
         bk_matched = 0
         bk_rows = 0
@@ -690,6 +723,9 @@ def ingest_oddspapi(
                 continue
 
             for fx in fixtures:
+                # Filtrar estrictamente partidos no pre-game (live/finished/cancelled)
+                if fx.get("statusId") not in (0, None):
+                    continue
                 lcode = ODDSPAPI_ID_TO_LEAGUE.get(int(fx.get("tournamentId") or 0))
                 if not lcode:
                     continue
@@ -712,7 +748,19 @@ def ingest_oddspapi(
                 if ev is None:
                     continue
 
+                # Validar ventana de fecha +-1 día si startTime viene informado
+                st_raw = fx.get("startTime")
+                if isinstance(st_raw, str) and len(st_raw) >= 10:
+                    try:
+                        fx_date = date.fromisoformat(st_raw[:10])
+                        if abs((fx_date - ev["event_date"]).days) > 1:
+                            continue
+                    except ValueError:
+                        pass
+
                 bk_odds = (fx.get("bookmakerOdds") or {}).get(bk_clean) or {}
+                if bk_odds.get("suspended") is True:
+                    continue
                 markets_dict = bk_odds.get("markets") or {}
                 ev_rows = _parse_oddspapi_fixture_markets(ev, markets_dict, source_name)
                 if ev_rows:

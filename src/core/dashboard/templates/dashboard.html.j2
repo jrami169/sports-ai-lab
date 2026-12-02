@@ -330,7 +330,9 @@
 <body>
   {% macro render_val_rows(rows) %}
     {% for r in rows %}
-    <tr class="val-row" data-model-prob="{{ '%.6f'|format(r.model_prob) }}">
+    <tr class="val-row"
+        data-model-prob="{{ '%.6f'|format(r.model_prob) }}"
+        data-derived-mfair="{{ '%.6f'|format(r.market_fair_prob) if r.source == 'espn_1x2_derived' and r.market_fair_prob is not none else '' }}">
       <td><strong>{{ r.selection_label }}</strong></td>
       <td>{{ "%.1f"|format(r.model_prob * 100) }}%</td>
       <td style="color:#7dd3fc;">{{ "%.2f"|format(r.fair_odds) if r.fair_odds else "—" }}</td>
@@ -381,7 +383,7 @@
         <p>Análisis probabilístico, comparación frente al mercado y detección de valor en 5 mercados</p>
       </div>
       <div class="header-actions">
-        <span class="updated-stamp">Actualizado: {{ generated_at_utc }}</span>
+        <span class="updated-stamp">Actualizado: {{ generated_at_bogota|default(generated_at_utc) }} ({{ generated_at_utc }})</span>
         <button class="guide-btn" id="open-guide-btn" type="button">? Guía de Métricas</button>
       </div>
     </header>
@@ -398,12 +400,12 @@
           <button type="button" class="help-tip" data-tip="Selecciones que pasan las 4 compuertas: EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}%, Edge ≥ +{{ (staking_cfg.min_edge * 100)|round(1) }}%, Prob. Modelo ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% y cuota entre {{ staking_cfg.min_odds }} y {{ staking_cfg.max_odds }}.">?</button>
         </div>
         <div class="kpi-value" style="color:#86efac;">{{ kpis.today_picks_count }}</div>
-        <div class="kpi-sub">Kelly: {{ "%.2f"|format(kpis.today_kelly_exposure) }} u · Flat: {{ "%.1f"|format(kpis.today_flat_exposure) }} u ({{ kpis.all_picks_count }} en {{ days_ahead }}d)</div>
+        <div class="kpi-sub">Señal Kelly: {{ "%.2f"|format(kpis.today_kelly_exposure) }} u · Flat: {{ "%.1f"|format(kpis.today_flat_exposure) }} u ({{ kpis.all_picks_count }} en {{ days_ahead }}d)</div>
       </div>
       <div class="kpi-card">
         <div class="kpi-label">
           <span>Bankroll Virtual (100 u)</span>
-          <button type="button" class="help-tip" data-tip="Seguimiento simulado en unidades abstractas (inicio 100 u): compara Kelly Fraccional 0.25x (máx 5% por pick) frente a Flat 1.0 u.">?</button>
+          <button type="button" class="help-tip" data-tip="Seguimiento simulado en unidades abstractas (inicio 100 u): las unidades Kelly 0.25x (máx 5% por pick) miden el nivel de confianza de cada pick; las exposiciones simultáneas entre partidos son acumulativas y pueden superar 100 u.">?</button>
         </div>
         <div class="kpi-value" style="color:#7dd3fc;">{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</div>
         <div class="kpi-sub">Flat: {{ "%.2f"|format(paper_summary.bankroll_flat) }} u · Liquidados: {{ paper_summary.settled_picks }} · Pendientes: {{ paper_summary.pending_picks }}</div>
@@ -482,6 +484,7 @@
             {% set phg = m.predictions.get('home_goals') %}
             {% set pag = m.predictions.get('away_goals') %}
             <tr class="summary-row"
+                data-event-id="{{ m.event_id }}"
                 data-is-today="{{ '1' if m.is_today else '0' }}"
                 data-league="{{ m.league_name }}"
                 data-has-val="{{ '1' if m.has_value else '0' }}"
@@ -507,12 +510,16 @@
       </div>
 
       <!-- VISTA TARJETAS DETALLADAS (5 MERCADOS SIN CORTES) -->
+      <div id="matches-empty-state" class="card hidden" style="padding:20px; text-align:center; color:var(--muted); margin-bottom:16px;">
+        Ningún partido coincide con los filtros seleccionados.
+      </div>
       <div class="matches-grid" id="matches-grid">
         {% for m in matches %}
         {% set p1x2 = m.predictions.get('1x2') %}
         {% set vt = m.value_tables %}
         {% set total_med_players = (m.medical_home | map(attribute='players') | map('length') | sum) + (m.medical_away | map(attribute='players') | map('length') | sum) %}
         <article class="match-card {% if m.has_value %}has-value-card{% endif %}"
+                 data-event-id="{{ m.event_id }}"
                  data-is-today="{{ '1' if m.is_today else '0' }}"
                  data-league="{{ m.league_name }}"
                  data-has-val="{{ '1' if m.has_value else '0' }}"
@@ -700,7 +707,7 @@
               {% for al in m.llm_alerts %}
               <div class="alert-box">
                 <strong>{{ al.participant_name }}</strong>: {{ al.summary }}
-                {% if al.source_url %} · <a href="{{ al.source_url }}" target="_blank" rel="noopener noreferrer">Ver fuente</a>{% endif %}
+                {% if al.source_url and al.source_url.startswith(('http://', 'https://')) %} · <a href="{{ al.source_url }}" target="_blank" rel="noopener noreferrer">Ver fuente</a>{% endif %}
               </div>
               {% endfor %}
 
@@ -714,7 +721,7 @@
                   <div class="sources-list">
                     <span>Fuentes consultadas:</span>
                     {% for c in m.brief.citations %}
-                      {% if c.source_url %}
+                      {% if c.source_url and c.source_url.startswith(('http://', 'https://')) %}
                         <a href="{{ c.source_url }}" target="_blank" rel="noopener noreferrer">{{ c.source_name }}</a>
                       {% else %}
                         <span>{{ c.source_name }}</span>
@@ -848,7 +855,7 @@
                 <td class="left">{{ vs.league_name }} · <strong>{{ vs.match }}</strong></td>
                 <td class="left">{{ vs.market_label }} — <strong>{{ vs.selection_label }}</strong></td>
                 <td>{{ "%.1f"|format(vs.model_prob * 100) }}%</td>
-                <td style="color:#7dd3fc;">{{ "%.2f"|format(vs.fair_odds) }}</td>
+                <td style="color:#7dd3fc;">{{ "%.2f"|format(vs.fair_odds) if vs.fair_odds else "—" }}</td>
                 <td><strong>{{ "%.2f"|format(vs.market_odds) }}</strong></td>
                 <td class="ev-pos">{{ "%+.1f"|format(vs.edge * 100) }}%</td>
                 <td class="ev-pos">{{ "%+.1f"|format(vs.ev * 100) }}%</td>
@@ -912,11 +919,11 @@
         <div style="font-size:0.86rem; font-weight:700; margin-bottom:8px;">Curva de Evolución del Bankroll (u)</div>
         {% if svg_curve.has_data %}
         <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:170px; display:block;">
-          <line x1="36" y1="{{ svg_curve.base_y }}" x2="{{ svg_curve.width - 36 }}" y2="{{ svg_curve.base_y }}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>
+          <line x1="{{ svg_curve.pad_x|default(56) }}" y1="{{ svg_curve.base_y }}" x2="{{ svg_curve.width - 18 }}" y2="{{ svg_curve.base_y }}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>
           <polyline fill="none" stroke="#818cf8" stroke-width="2" points="{{ svg_curve.flat_poly }}"/>
           <polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="{{ svg_curve.kelly_poly }}"/>
-          <text x="4" y="16" fill="#94a3b8" font-size="10">{{ svg_curve.y_max_label }}</text>
-          <text x="4" y="{{ svg_curve.height - 6 }}" fill="#94a3b8" font-size="10">{{ svg_curve.y_min_label }}</text>
+          <text x="{{ svg_curve.label_x|default(50) }}" y="16" text-anchor="end" fill="#94a3b8" font-size="10">{{ svg_curve.y_max_label }}</text>
+          <text x="{{ svg_curve.label_x|default(50) }}" y="{{ svg_curve.height - 6 }}" text-anchor="end" fill="#94a3b8" font-size="10">{{ svg_curve.y_min_label }}</text>
         </svg>
         <div class="curve-legend">
           <span><span class="curve-dot" style="background:#38bdf8;"></span>Kelly 0.25x (máx 5%)</span>
@@ -925,7 +932,11 @@
         </div>
         {% else %}
         <div style="color:var(--muted); font-size:0.84rem; padding:12px 0;">
-          La curva comparativa Kelly vs Flat se dibujará automáticamente en cuanto se liquiden los primeros <strong>{{ paper_summary.pending_picks }} picks sellados</strong> tras finalizar los partidos de hoy.
+          {% if paper_summary.pending_picks > 0 %}
+            La curva comparativa Kelly vs Flat se dibujará automáticamente en cuanto se liquiden los primeros <strong>{{ paper_summary.pending_picks }} picks sellados</strong> tras finalizar los partidos.
+          {% else %}
+            La curva comparativa Kelly vs Flat se dibujará automáticamente cuando existan al menos 2 picks liquidados en producción.
+          {% endif %}
         </div>
         {% endif %}
       </div>
@@ -1282,6 +1293,8 @@
         });
         summaryRows.forEach((row) => row.classList.toggle('hidden', !matchesFilters(row)));
         if (counter) counter.textContent = `Mostrando ${visible} de ${cards.length} partidos`;
+        const emptyBox = document.getElementById('matches-empty-state');
+        if (emptyBox) emptyBox.classList.toggle('hidden', visible > 0);
       }
 
       document.querySelectorAll('#date-filters .pill-btn').forEach((btn) => {
@@ -1399,6 +1412,8 @@
 
         rows.forEach((row, idx) => {
           const pModel = parseFloat(row.dataset.modelProb);
+          const derivedMfair = row.dataset.derivedMfair ? parseFloat(row.dataset.derivedMfair) : NaN;
+          const hasDerivedMfair = !isNaN(derivedMfair) && derivedMfair > 0 && derivedMfair < 1;
           const odd = oddsVals[idx];
           const cellMfair = row.querySelector('.cell-mfair');
           const cellEdge = row.querySelector('.cell-edge');
@@ -1406,15 +1421,19 @@
           const cellBadge = row.querySelector('.cell-badge');
 
           if (odd === null) {
-            if (cellMfair) cellMfair.textContent = '—';
-            cellEdge.textContent = '—';
+            if (cellMfair) cellMfair.textContent = hasDerivedMfair ? (derivedMfair * 100).toFixed(1) + '%' : '—';
+            if (hasDerivedMfair) {
+              cellEdge.textContent = fmtSignedPct(pModel - derivedMfair);
+            } else {
+              cellEdge.textContent = '—';
+            }
             cellEv.textContent = '—';
             cellEv.className = 'cell-ev ev-neg';
             cellBadge.innerHTML = '<span class="badge muted">—</span>';
             return;
           }
 
-          const mFair = fairProbs[idx] !== null ? fairProbs[idx] : (1 / odd);
+          const mFair = fairProbs[idx] !== null ? fairProbs[idx] : (hasDerivedMfair ? derivedMfair : (1 / odd));
           const edge = pModel - mFair;
           const ev = pModel * odd - 1;
 
@@ -1433,6 +1452,19 @@
             cellBadge.innerHTML = '<span class="badge muted">NO</span>';
           }
         });
+
+        const card = table.closest('.match-card');
+        if (card) {
+          const cardHasVal = card.querySelectorAll('.cell-badge .badge.ok').length > 0;
+          card.dataset.hasVal = cardHasVal ? '1' : '0';
+          card.classList.toggle('has-value-card', cardHasVal);
+          const evId = card.dataset.eventId;
+          if (evId) {
+            const symRow = document.querySelector(`.summary-row[data-event-id="${evId}"]`);
+            if (symRow) symRow.dataset.hasVal = cardHasVal ? '1' : '0';
+          }
+          applyFilters();
+        }
       }
 
       document.querySelectorAll('table.val-table .odds-input').forEach((inp) => {

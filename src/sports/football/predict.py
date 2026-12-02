@@ -141,7 +141,8 @@ def generate_upcoming_predictions(
     raw_df = load_football_matches(engine=engine, include_scheduled=True)
     meta_df, feat_df = build_feature_matrix(raw_df, use_proxy_xg=True)
 
-    today = pd.Timestamp(datetime.now(timezone.utc).date())
+    now_utc = datetime.now(timezone.utc)
+    today = pd.Timestamp(now_utc.date())
     max_day = today + pd.Timedelta(days=days_ahead)
 
     finished_mask = (
@@ -149,10 +150,17 @@ def generate_upcoming_predictions(
         & meta_df["away_score"].notna()
         & (meta_df["season"] >= "2015-16")
     )
+    if "event_datetime_utc" in meta_df.columns:
+        ko_series = pd.to_datetime(meta_df["event_datetime_utc"], utc=True, errors="coerce")
+        pre_kickoff_mask = ko_series.isna() | (ko_series > now_utc)
+    else:
+        pre_kickoff_mask = pd.Series(True, index=meta_df.index)
+
     upcoming_mask = (
         (meta_df["status"] == "scheduled")
         & (meta_df["event_date"] >= today)
         & (meta_df["event_date"] <= max_day)
+        & pre_kickoff_mask
     )
 
     upcoming_meta = meta_df.loc[upcoming_mask].sort_values(["event_date", "league", "home_team"])
@@ -163,7 +171,6 @@ def generate_upcoming_predictions(
     upcoming_idx = upcoming_meta.index
     up_mask_ordered = pd.Series(False, index=meta_df.index)
     up_mask_ordered.loc[upcoming_idx] = True
-    # Reordenar meta/feat solo para alinear salidas exactamente con upcoming_idx
     pos_in_mask = {idx: pos for pos, idx in enumerate(meta_df.loc[up_mask_ordered].index)}
     reorder = [pos_in_mask[idx] for idx in upcoming_idx]
 
@@ -172,66 +179,114 @@ def generate_upcoming_predictions(
 
     # 1. Bloque A: Modelos estadísticos por liga
     finished_all = meta_df[meta_df["home_score"].notna() & meta_df["away_score"].notna()]
+    if finished_all.empty:
+        raise RuntimeError("No hay partidos finalizados históricos para entrenar los modelos de producción.")
     member_preds: dict[str, dict[str, np.ndarray]] = {
         "stat_bivariate_poisson": _fit_predict_stat_production(finished_all, upcoming_meta, "bivariate_poisson"),
         "stat_dixon_coles": _fit_predict_stat_production(finished_all, upcoming_meta, "dixon_coles"),
     }
 
-    # 2. Bloque B: Modelos ML especializados (ventana expansiva completa desde 2015-16)
-    for algo, scope in (
-        ("lightgbm", "global"),
-        ("lightgbm", "blend"),
-        ("catboost", "global"),
-        ("catboost", "blend"),
-        ("xgboost", "global"),
-    ):
+    # 2. Bloque B: Entrenar SOLO los pares (algo, scope, mercado) con peso > 0 y reutilizar global en blend
+    raw_global_cache: dict[str, dict[str, np.ndarray]] = {}
+    ml_jobs: tuple[tuple[str, str, set[str]], ...] = (
+        ("lightgbm", "global", {"1x2", "btts", "over_under", "home_goals"}),
+        ("lightgbm", "blend", {"btts", "over_under", "total_goals", "away_goals"}),
+        ("catboost", "global", {"1x2", "over_under", "total_goals"}),
+        ("catboost", "blend", {"1x2", "total_goals"}),
+        ("xgboost", "global", {"1x2", "over_under"}),
+    )
+    for algo, scope, m_filter in ml_jobs:
         key = f"{algo}_{scope}"
         raw_p = predict_ml_suite(
-            meta_df, feat_df, finished_mask, up_mask_ordered, algo=algo, scope=scope
+            meta_df,
+            feat_df,
+            finished_mask,
+            up_mask_ordered,
+            algo=algo,
+            scope=scope,
+            markets_filter=m_filter,
+            precomputed_global=raw_global_cache.get(algo) if scope == "blend" else None,
         )
+        if scope == "global":
+            raw_global_cache[algo] = raw_p
         member_preds[key] = _align(raw_p)
 
-    # 3. Bloque C: Combinación Ensemble Híbrido
+    # 3. Bloque C: Combinación Ensemble Híbrido con coherencia y monotonía entre líneas
     p_1x2 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["1x2"], "p_1x2")
     p_dnb_h = derive_dnb_from_1x2(p_1x2)
     p_btts = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["btts"], "p_btts")
     p_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_15")
     p_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_25")
     p_o35 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_35")
-    exp_tg = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["total_goals"], "exp_total_goals")
-    exp_hg = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "exp_home_goals")
-    exp_ag = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "exp_away_goals")
+    p_o15 = clip_probs(np.maximum(p_o15, p_o25))
+    p_o35 = clip_probs(np.minimum(p_o35, p_o25))
+
+    exp_tg_raw = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["total_goals"], "exp_total_goals")
+    exp_hg_raw = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "exp_home_goals")
+    exp_ag_raw = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "exp_away_goals")
+    # Reconciliación suave entre E[Tot] y E[H] + E[A]
+    sum_ha = np.maximum(exp_hg_raw + exp_ag_raw, 1e-6)
+    exp_tg = np.maximum(0.5 * exp_tg_raw + 0.5 * sum_ha, 0.2)
+    scale = exp_tg / sum_ha
+    exp_hg = exp_hg_raw * scale
+    exp_ag = exp_ag_raw * scale
+
     p_h_o05 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "p_home_over_05")
     p_h_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "p_home_over_15")
     p_h_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "p_home_over_25")
+    p_h_o05 = clip_probs(np.maximum(p_h_o05, p_h_o15))
+    p_h_o25 = clip_probs(np.minimum(p_h_o25, p_h_o15))
+
     p_a_o05 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "p_away_over_05")
     p_a_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "p_away_over_15")
     p_a_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "p_away_over_25")
+    p_a_o05 = clip_probs(np.maximum(p_a_o05, p_a_o15))
+    p_a_o25 = clip_probs(np.minimum(p_a_o25, p_a_o15))
 
-    # 4. Sellar predicciones en SQLite (model_runs + predictions)
+    # 4. Sellar predicciones en SQLite (reutilizando ModelRun de producción vigente para consolidar auditoría de temporada)
     sport = session.scalar(select(Sport).where(Sport.code == "football"))
-    run = ModelRun(
-        sport_id=sport.id,
-        model_name="ensemble_hybrid_prod",
-        model_version=model_version,
-        run_type="production",
-        train_window_desc=f"expanding_2015-16..{finished_all['event_date'].max().date()}",
-        params_json={"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "days_ahead": days_ahead},
+    if sport is None:
+        raise RuntimeError("Sport 'football' no encontrado en SQLite.")
+    win_desc = f"expanding_2015-16..{finished_all['event_date'].max().date()}"
+    run = session.scalar(
+        select(ModelRun)
+        .where(
+            ModelRun.sport_id == sport.id,
+            ModelRun.model_name == "ensemble_hybrid_prod",
+            ModelRun.model_version == model_version,
+            ModelRun.run_type == "production",
+        )
+        .order_by(ModelRun.id.desc())
     )
-    session.add(run)
-    session.flush()
+    if run is None:
+        run = ModelRun(
+            sport_id=sport.id,
+            model_name="ensemble_hybrid_prod",
+            model_version=model_version,
+            run_type="production",
+            train_window_desc=win_desc,
+            params_json={"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "days_ahead": days_ahead},
+        )
+        session.add(run)
+        session.flush()
+    else:
+        run.train_window_desc = win_desc
+        run.params_json = {"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "days_ahead": days_ahead}
 
-    now_utc = datetime.now(timezone.utc)
+    seal_now = datetime.now(timezone.utc)
     pred_rows: list[dict[str, Any]] = []
     summary_rows: list[dict[str, Any]] = []
 
     for i, (_, row) in enumerate(upcoming_meta.iterrows()):
         ev_id = int(row["event_id"])
+        h_r = round(float(p_1x2[i, 0]), 4)
+        d_r = round(float(p_1x2[i, 1]), 4)
+        a_r = round(max(1.0 - h_r - d_r, 0.0001), 4)
         markets_payload = {
             "1x2": {
-                "home": round(float(p_1x2[i, 0]), 4),
-                "draw": round(float(p_1x2[i, 1]), 4),
-                "away": round(float(p_1x2[i, 2]), 4),
+                "home": h_r,
+                "draw": d_r,
+                "away": a_r,
             },
             "dnb": {
                 "home": round(float(p_dnb_h[i]), 4),
@@ -267,7 +322,7 @@ def generate_upcoming_predictions(
                     "model_run_id": run.id,
                     "market": m_name,
                     "prediction_json": payload,
-                    "created_at_utc": now_utc,
+                    "created_at_utc": seal_now,
                 }
             )
 
@@ -292,7 +347,10 @@ def generate_upcoming_predictions(
     stmt = sqlite_insert(Prediction).values(pred_rows)
     stmt = stmt.on_conflict_do_update(
         index_elements=["event_id", "model_run_id", "market"],
-        set_={"prediction_json": stmt.excluded.prediction_json},
+        set_={
+            "prediction_json": stmt.excluded.prediction_json,
+            "created_at_utc": stmt.excluded.created_at_utc,
+        },
     )
     session.execute(stmt)
     session.commit()

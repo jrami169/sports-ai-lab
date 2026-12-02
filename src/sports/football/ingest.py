@@ -1117,20 +1117,27 @@ def ingest_upcoming_fixtures_espn(
             continue
 
         # Precargar eventos de la temporada actual para deduplicación segura
-        existing_events = {
-            (ev.event_date, ev.home_id, ev.away_id): ev
-            for ev in session.scalars(
+        season_events = list(
+            session.scalars(
                 select(Event).where(Event.league_id == league.id, Event.season == current_season)
             )
+        )
+        existing_events = {
+            (ev.event_date, ev.home_id, ev.away_id): ev for ev in season_events
+        }
+        existing_by_espn_id = {
+            str((ev.external_ids_json or {}).get("espn_id")): ev
+            for ev in season_events
+            if (ev.external_ids_json or {}).get("espn_id")
         }
         # También mapear por par (home_id, away_id) para fixtures reprogramados +-3 días
         existing_by_pair: dict[tuple[int, int], list[Event]] = {}
-        for ev in existing_events.values():
+        for ev in season_events:
             existing_by_pair.setdefault((ev.home_id, ev.away_id), []).append(ev)
 
         seen_espn_ids: set[str] = set()
         lg_count = 0
-        for d_off in range(days_ahead):
+        for d_off in range(days_ahead + 1):
             day_str = (today + timedelta(days=d_off)).strftime("%Y%m%d")
             url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{espn_slug}/scoreboard"
             try:
@@ -1177,7 +1184,9 @@ def ingest_upcoming_fixtures_espn(
                     session, sport.id, a_raw, "espn", league.country, participant_cache, unmapped
                 )
 
-                ev = existing_events.get((ev_date, home_part.id, away_part.id))
+                ev = existing_by_espn_id.get(espn_id) or existing_events.get(
+                    (ev_date, home_part.id, away_part.id)
+                )
                 if ev is None:
                     # Revisar si existía como scheduled con diferencia <= 2 días
                     for cand in existing_by_pair.get((home_part.id, away_part.id), []):
@@ -1200,6 +1209,7 @@ def ingest_upcoming_fixtures_espn(
                     session.add(ev)
                     session.flush()
                     existing_events[(ev_date, home_part.id, away_part.id)] = ev
+                    existing_by_espn_id[espn_id] = ev
                     existing_by_pair.setdefault((home_part.id, away_part.id), []).append(ev)
                     inserted += 1
                 else:
@@ -1267,7 +1277,12 @@ def _assign_elo_to_scheduled_events(session: Session) -> int:
                 select(Event).where(Event.league_id == league.id, Event.status == "scheduled")
             )
         )
+        regressed_for_season: str | None = None
         for ev in scheduled:
+            if last_season is not None and ev.season != last_season and regressed_for_season != ev.season:
+                for pid in list(ratings.keys()):
+                    ratings[pid] = 0.75 * ratings[pid] + 0.25 * 1500.0
+                regressed_for_season = ev.season
             r_h = ratings.get(ev.home_id, 1500.0)
             r_a = ratings.get(ev.away_id, 1500.0)
             stat_rows.append(
@@ -1362,6 +1377,12 @@ def sync_finished_scores_espn(
                     continue
                 comp = comps[0]
                 status_obj = (comp.get("status") or {}).get("type") or {}
+                status_name = str(status_obj.get("name") or "").upper()
+                if "POSTPONED" in status_name or "CANCEL" in status_name:
+                    target_ev = by_espn_id.get(str(item.get("id") or ""))
+                    if target_ev is not None and target_ev.status == "scheduled":
+                        target_ev.status = "cancelled" if "CANCEL" in status_name else "postponed"
+                    continue
                 if not status_obj.get("completed"):
                     continue
 

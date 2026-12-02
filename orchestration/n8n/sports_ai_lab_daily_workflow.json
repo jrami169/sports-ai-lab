@@ -70,6 +70,18 @@
     },
     {
       "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/generate_picks.py --days-ahead 7"
+      },
+      "id": "exec-picks",
+      "name": "3b. Generate Paper Picks (Staking)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1060, 300],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
         "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/enrich_football_context.py --days-ahead 0"
       },
       "id": "exec-context",
@@ -179,6 +191,17 @@
       ]
     },
     "3. Seal Ensemble Predictions (ML)": {
+      "main": [
+        [
+          {
+            "node": "3b. Generate Paper Picks (Staking)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3b. Generate Paper Picks (Staking)": {
       "main": [
         [
           {

@@ -15,6 +15,8 @@ EPS = 1e-7
 
 def clip_probs(probs: np.ndarray) -> np.ndarray:
     arr = np.asarray(probs, dtype=float)
+    if arr.size > 0 and not np.isfinite(arr).all():
+        raise ValueError("Probabilities contain NaN or infinite values.")
     arr = np.clip(arr, EPS, 1.0 - EPS)
     if arr.ndim == 2:
         row_sums = arr.sum(axis=1, keepdims=True)
@@ -88,7 +90,10 @@ def poisson_deviance(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 
 def count_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
     y = np.asarray(y_true, dtype=float)
-    mu = np.clip(np.asarray(y_pred, dtype=float), EPS, None)
+    mu_raw = np.asarray(y_pred, dtype=float)
+    if (y.size > 0 and not np.isfinite(y).all()) or (mu_raw.size > 0 and not np.isfinite(mu_raw).all()):
+        raise ValueError("Count metrics received NaN or infinite values.")
+    mu = np.clip(mu_raw, EPS, None)
     return {
         "mae": float(mean_absolute_error(y, mu)),
         "rmse": float(root_mean_squared_error(y, mu)),
@@ -165,6 +170,7 @@ def evaluate_all_football_markets(
             tot_block[f"o{tag}_log_loss"] = bm["log_loss"]
             tot_block[f"o{tag}_brier"] = bm["brier"]
             tot_block[f"o{tag}_acc"] = bm["accuracy"]
+            tot_block[f"o{tag}_accuracy"] = bm["accuracy"]
     if tot_block:
         tot_block["n"] = float(len(ytot))
         out["total_goals"] = tot_block
@@ -179,6 +185,8 @@ def evaluate_all_football_markets(
             tag = str(line).replace(".", "")
             hg_block[f"o{tag}_log_loss"] = bm["log_loss"]
             hg_block[f"o{tag}_brier"] = bm["brier"]
+            hg_block[f"o{tag}_acc"] = bm["accuracy"]
+            hg_block[f"o{tag}_accuracy"] = bm["accuracy"]
     if hg_block:
         hg_block["n"] = float(len(yh))
         out["home_goals"] = hg_block
@@ -193,6 +201,8 @@ def evaluate_all_football_markets(
             tag = str(line).replace(".", "")
             ag_block[f"o{tag}_log_loss"] = bm["log_loss"]
             ag_block[f"o{tag}_brier"] = bm["brier"]
+            ag_block[f"o{tag}_acc"] = bm["accuracy"]
+            ag_block[f"o{tag}_accuracy"] = bm["accuracy"]
     if ag_block:
         ag_block["n"] = float(len(ya))
         out["away_goals"] = ag_block

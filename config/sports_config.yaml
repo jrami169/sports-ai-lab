@@ -93,6 +93,8 @@ llm_routing:
     - google_ai_studio
     - openrouter
     - ollama
+  bulk_provider_order:
+    - ollama
   groq_model: openai/gpt-oss-20b
   cloud_free_provider: google_ai_studio
   cloud_free_model: gemini-3.5-flash-lite

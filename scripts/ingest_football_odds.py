@@ -13,7 +13,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.core.config import get_sports_config
-from src.core.db.session import session_scope
+from src.core.db.session import init_db, session_scope
 from src.sports.football.odds import ingest_espn_odds, ingest_oddspapi, ingest_the_odds_api
 
 
@@ -52,6 +52,7 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    init_db()
     target_date = date.fromisoformat(args.event_date) if args.event_date else None
     odds_cfg = get_sports_config().get("odds", {})
     run_the_odds = (args.enable_the_odds or bool(odds_cfg.get("enable_the_odds_api_fallback", False))) and not args.skip_the_odds

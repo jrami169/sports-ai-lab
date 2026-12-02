@@ -68,7 +68,7 @@ def main() -> None:
     stages: list[tuple[str, list[str], bool]] = []
 
     if not args.skip_audit:
-        stages.append(("audit_daily", [py, "scripts/audit_daily.py"], False))
+        stages.append(("audit_daily", [py, "scripts/audit_daily.py"], True))
     if not args.skip_fixtures:
         stages.append(
             (
@@ -82,7 +82,7 @@ def main() -> None:
             (
                 "ingest_odds",
                 [py, "scripts/ingest_football_odds.py", "--days-ahead", str(args.days_ahead), "--the-odds-days-ahead", str(args.context_days_ahead)],
-                False,
+                True,
             )
         )
     if not args.skip_predict:
@@ -97,7 +97,7 @@ def main() -> None:
             (
                 "generate_picks",
                 [py, "scripts/generate_picks.py", "--days-ahead", str(args.days_ahead)],
-                False,
+                True,
             )
         )
     if not args.skip_context:

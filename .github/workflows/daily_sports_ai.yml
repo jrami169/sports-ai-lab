@@ -58,7 +58,10 @@ jobs:
           mkdir -p output/cloud_state
           if gh release view db-latest >/dev/null 2>&1; then
             gh release download db-latest --dir output/cloud_state --pattern "sports_ai_lab.db.gz" --clobber
-            gh release download db-latest --dir output/cloud_state --pattern "rag_store.tar.gz" --clobber || true
+            cp -f output/cloud_state/sports_ai_lab.db.gz output/cloud_state/sports_ai_lab.prev.db.gz
+            if gh release view db-latest --json assets --jq '.assets[].name' | grep -qx "rag_store.tar.gz"; then
+              gh release download db-latest --dir output/cloud_state --pattern "rag_store.tar.gz" --clobber
+            fi
             python scripts/db_state_sync.py unpack --state-dir output/cloud_state
           else
             echo "::error::No existe el Release 'db-latest' con sports_ai_lab.db.gz. Sigue docs/despliegue_cloud_github.md para subir el snapshot inicial."
@@ -68,20 +71,28 @@ jobs:
       - name: Run daily Sports AI Lab pipeline (Audit -> Fixtures -> Odds -> Predict -> Picks -> Context -> Dashboard)
         env:
           DATABASE_URL: sqlite:///data/db/sports_ai_lab.db
+          DAYS_AHEAD_INPUT: ${{ inputs.days_ahead }}
+          SKIP_LLM_INPUT: ${{ inputs.skip_llm }}
+          SKIP_ODDS_INPUT: ${{ inputs.skip_odds }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ODDSPAPI_API_KEY: ${{ secrets.ODDSPAPI_API_KEY }}
           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
         run: |
-          ARGS="--days-ahead ${{ inputs.days_ahead || '7' }} --context-days-ahead 0"
-          if [ "${{ inputs.skip_llm }}" = "true" ]; then
-            ARGS="$ARGS --no-llm"
+          DAYS_AHEAD="${DAYS_AHEAD_INPUT:-7}"
+          if ! [[ "$DAYS_AHEAD" =~ ^[0-9]+$ ]] || [ "$DAYS_AHEAD" -gt 30 ]; then
+            echo "::error::days_ahead inválido: '$DAYS_AHEAD' (debe ser entero 0..30)"
+            exit 1
           fi
-          if [ "${{ inputs.skip_odds }}" = "true" ]; then
-            ARGS="$ARGS --skip-odds"
+          ARGS=("--days-ahead" "$DAYS_AHEAD" "--context-days-ahead" "0")
+          if [ "$SKIP_LLM_INPUT" = "true" ]; then
+            ARGS+=("--no-llm")
           fi
-          python scripts/run_daily_pipeline.py $ARGS
+          if [ "$SKIP_ODDS_INPUT" = "true" ]; then
+            ARGS+=("--skip-odds")
+          fi
+          python scripts/run_daily_pipeline.py "${ARGS[@]}"
 
       - name: Pack updated SQLite DB & RAG state
         run: |
@@ -91,8 +102,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view db-latest >/dev/null 2>&1; then
-            gh release create db-latest --title "Sports AI Lab Rolling DB State" --notes "Snapshot SQLite actualizado automáticamente por GitHub Actions."
+          if [ -f output/cloud_state/sports_ai_lab.prev.db.gz ]; then
+            gh release upload db-latest output/cloud_state/sports_ai_lab.prev.db.gz --clobber
           fi
           gh release upload db-latest output/cloud_state/sports_ai_lab.db.gz --clobber
           if [ -f output/cloud_state/rag_store.tar.gz ]; then

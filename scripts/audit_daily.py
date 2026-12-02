@@ -17,6 +17,7 @@ from src.core.evals.audit import (
     purge_expired_context_signals,
 )
 from src.core.evals.picks import settle_paper_picks
+from src.core.rag.store import LocalRagStore
 from src.sports.football.ingest import sync_finished_scores_espn
 
 
@@ -51,6 +52,16 @@ def main() -> None:
         picks_res = settle_paper_picks(session, sport_code="football")
         purged = purge_expired_context_signals(session, retention_days=args.retention_days)
 
+    rag_purged = 0
+    try:
+        rag_store = LocalRagStore()
+        if rag_store.load() > 0:
+            rag_purged = rag_store.purge_expired()
+            if rag_purged > 0:
+                rag_store.save()
+    except Exception as exc:  # noqa: BLE001
+        logging.warning("No se pudo purgar RAG store expirado: %s", exc)
+
     print("\n=== AUDITORÍA DIARIA (PILAR 3) ===")
     print(
         f"Marcadores ESPN sincronizados : revisados={sync_res['checked_events']} | "
@@ -65,7 +76,7 @@ def main() -> None:
         f"(ganados={picks_res['won']}, perdidos={picks_res['lost']}, nulos={picks_res['void']}, "
         f"leakage={picks_res['rejected_leakage']})"
     )
-    print(f"Contexto vencido purgado      : {purged} registros (> {args.retention_days} días post-TTL)")
+    print(f"Contexto vencido purgado      : {purged} registros (> {args.retention_days} días post-TTL) | RAG purgado={rag_purged}")
     for r in audit_res.get("runs", []):
         print(f"  - Run #{r['model_run_id']} ({r['model_name']}): liquidados={r['settled_events']} | leakage_rechazados={r['rejected_leakage']}")
 

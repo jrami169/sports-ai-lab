@@ -5,7 +5,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.core.config import get_database_url
@@ -30,10 +30,50 @@ def build_engine(database_url: str | None = None) -> Engine:
     return engine
 
 
+def _run_sqlite_migrations(engine: Engine) -> None:
+    """Migraciones idempotentes de esquema SQLite para bases persistentes (db-latest)."""
+    if engine.dialect.name != "sqlite":
+        return
+    with engine.begin() as conn:
+        cols = {
+            row[1]
+            for row in conn.execute(text("PRAGMA table_info(paper_picks)")).fetchall()
+        }
+        if cols:
+            if "closing_fair_prob" not in cols:
+                conn.execute(text("ALTER TABLE paper_picks ADD COLUMN closing_fair_prob FLOAT"))
+            if "closing_odds_source" not in cols:
+                conn.execute(text("ALTER TABLE paper_picks ADD COLUMN closing_odds_source VARCHAR(64)"))
+
+            # Limpiar posibles duplicados históricos multi-run antes de crear índice único activo
+            conn.execute(
+                text(
+                    """
+                    DELETE FROM paper_picks
+                    WHERE status != 'void_leakage'
+                      AND id NOT IN (
+                        SELECT MIN(id) FROM paper_picks
+                        WHERE status != 'void_leakage'
+                        GROUP BY event_id, market, selection
+                      )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_paper_pick_active_ems "
+                    "ON paper_picks (event_id, market, selection) "
+                    "WHERE status != 'void_leakage'"
+                )
+            )
+        conn.execute(text("PRAGMA user_version = 2"))
+
+
 def init_db(database_url: str | None = None) -> Engine:
-    """Crea todas las tablas declaradas en Base."""
+    """Crea todas las tablas declaradas en Base y aplica migraciones idempotentes."""
     engine = build_engine(database_url)
     Base.metadata.create_all(engine)
+    _run_sqlite_migrations(engine)
     return engine
 
 

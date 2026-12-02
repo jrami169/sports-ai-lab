@@ -21,7 +21,7 @@ from src.core.evals.metrics import evaluate_all_football_markets
 
 
 def _is_sealed_before_event(pred: Prediction, event: Event) -> bool:
-    """Verifica que la predicción fue creada antes del inicio del evento."""
+    """Verifica que la predicción fue creada estrictamente antes del inicio del evento."""
     created = pred.created_at_utc
     if created.tzinfo is None:
         created = created.replace(tzinfo=timezone.utc)
@@ -29,45 +29,89 @@ def _is_sealed_before_event(pred: Prediction, event: Event) -> bool:
         kickoff = event.event_datetime_utc
         if kickoff.tzinfo is None:
             kickoff = kickoff.replace(tzinfo=timezone.utc)
-        return created <= kickoff
-    return created.date() <= event.event_date
+        return created < kickoff
+    return created.date() < event.event_date
 
 
 def _score_event_bundle(bundle: list[tuple[Event, dict[str, dict[str, Any]]]]) -> dict[str, dict[str, float]]:
-    """Convierte un lote de eventos terminados + predicciones selladas a métricas evaluadas."""
+    """Convierte un lote de eventos terminados + predicciones selladas a métricas evaluadas.
+
+    Evalúa cada mercado por separado sobre los eventos donde dicho mercado fue sellado,
+    para no descartar toda la métrica del lote si faltara un mercado en un partido.
+    """
     if not bundle:
         return {}
-    y_home = np.array([int(ev.home_score) for ev, _ in bundle], dtype=int)
-    y_away = np.array([int(ev.away_score) for ev, _ in bundle], dtype=int)
 
-    preds: dict[str, Any] = {}
+    out: dict[str, dict[str, float]] = {}
 
-    if all("1x2" in m for _, m in bundle):
-        preds["p_1x2"] = np.array(
-            [[m["1x2"]["home"], m["1x2"]["draw"], m["1x2"]["away"]] for _, m in bundle],
-            dtype=float,
+    b_1x2 = [(ev, m) for ev, m in bundle if "1x2" in m]
+    if b_1x2:
+        yh = np.array([int(ev.home_score) for ev, _ in b_1x2], dtype=int)
+        ya = np.array([int(ev.away_score) for ev, _ in b_1x2], dtype=int)
+        res = evaluate_all_football_markets(
+            yh,
+            ya,
+            {"p_1x2": np.array([[m["1x2"]["home"], m["1x2"]["draw"], m["1x2"]["away"]] for _, m in b_1x2], dtype=float)},
         )
-    if all("dnb" in m for _, m in bundle):
-        preds["p_dnb_h"] = np.array([m["dnb"]["home"] for _, m in bundle], dtype=float)
-    if all("btts" in m for _, m in bundle):
-        preds["p_btts"] = np.array([m["btts"]["yes"] for _, m in bundle], dtype=float)
-    if all("total_goals" in m for _, m in bundle):
-        preds["exp_total_goals"] = np.array([m["total_goals"]["expected"] for _, m in bundle], dtype=float)
-        for key, dst in (("over_15", "p_over_15"), ("over_25", "p_over_25"), ("over_35", "p_over_35")):
-            if all(key in m["total_goals"] for _, m in bundle):
-                preds[dst] = np.array([m["total_goals"][key] for _, m in bundle], dtype=float)
-    if all("home_goals" in m for _, m in bundle):
-        preds["exp_home_goals"] = np.array([m["home_goals"]["expected"] for _, m in bundle], dtype=float)
-        for key, dst in (("over_05", "p_home_over_05"), ("over_15", "p_home_over_15"), ("over_25", "p_home_over_25")):
-            if all(key in m["home_goals"] for _, m in bundle):
-                preds[dst] = np.array([m["home_goals"][key] for _, m in bundle], dtype=float)
-    if all("away_goals" in m for _, m in bundle):
-        preds["exp_away_goals"] = np.array([m["away_goals"]["expected"] for _, m in bundle], dtype=float)
-        for key, dst in (("over_05", "p_away_over_05"), ("over_15", "p_away_over_15"), ("over_25", "p_away_over_25")):
-            if all(key in m["away_goals"] for _, m in bundle):
-                preds[dst] = np.array([m["away_goals"][key] for _, m in bundle], dtype=float)
+        if "1x2" in res:
+            out["1x2"] = res["1x2"]
 
-    return evaluate_all_football_markets(y_home, y_away, preds)
+    b_dnb = [(ev, m) for ev, m in bundle if "dnb" in m]
+    if b_dnb:
+        yh = np.array([int(ev.home_score) for ev, _ in b_dnb], dtype=int)
+        ya = np.array([int(ev.away_score) for ev, _ in b_dnb], dtype=int)
+        res = evaluate_all_football_markets(
+            yh,
+            ya,
+            {"p_dnb_h": np.array([m["dnb"]["home"] for _, m in b_dnb], dtype=float)},
+        )
+        if "dnb" in res:
+            out["dnb"] = res["dnb"]
+
+    b_btts = [(ev, m) for ev, m in bundle if "btts" in m]
+    if b_btts:
+        yh = np.array([int(ev.home_score) for ev, _ in b_btts], dtype=int)
+        ya = np.array([int(ev.away_score) for ev, _ in b_btts], dtype=int)
+        res = evaluate_all_football_markets(
+            yh,
+            ya,
+            {"p_btts": np.array([m["btts"]["yes"] for _, m in b_btts], dtype=float)},
+        )
+        if "btts" in res:
+            out["btts"] = res["btts"]
+
+    for mkt_name, exp_dst, keys_map in (
+        (
+            "total_goals",
+            "exp_total_goals",
+            (("over_15", "p_over_15"), ("over_25", "p_over_25"), ("over_35", "p_over_35")),
+        ),
+        (
+            "home_goals",
+            "exp_home_goals",
+            (("over_05", "p_home_over_05"), ("over_15", "p_home_over_15"), ("over_25", "p_home_over_25")),
+        ),
+        (
+            "away_goals",
+            "exp_away_goals",
+            (("over_05", "p_away_over_05"), ("over_15", "p_away_over_15"), ("over_25", "p_away_over_25")),
+        ),
+    ):
+        sub_b = [(ev, m) for ev, m in bundle if mkt_name in m and "expected" in m[mkt_name]]
+        if sub_b:
+            yh = np.array([int(ev.home_score) for ev, _ in sub_b], dtype=int)
+            ya = np.array([int(ev.away_score) for ev, _ in sub_b], dtype=int)
+            preds_sub: dict[str, Any] = {
+                exp_dst: np.array([m[mkt_name]["expected"] for _, m in sub_b], dtype=float)
+            }
+            for src_k, dst_k in keys_map:
+                if all(src_k in m[mkt_name] for _, m in sub_b):
+                    preds_sub[dst_k] = np.array([m[mkt_name][src_k] for _, m in sub_b], dtype=float)
+            res = evaluate_all_football_markets(yh, ya, preds_sub)
+            if mkt_name in res:
+                out[mkt_name] = res[mkt_name]
+
+    return out
 
 
 def audit_sealed_production_predictions(
@@ -89,7 +133,7 @@ def audit_sealed_production_predictions(
     )
 
     runs_audited = 0
-    total_settled_events = 0
+    distinct_settled_ids: set[int] = set()
     metrics_written = 0
     run_summaries: list[dict[str, Any]] = []
 
@@ -161,7 +205,7 @@ def audit_sealed_production_predictions(
                     run_metric_count += 1
 
         runs_audited += 1
-        total_settled_events += len(bundle)
+        distinct_settled_ids.update(ev.id for ev, _ in bundle)
         metrics_written += run_metric_count
         run_summaries.append(
             {
@@ -177,7 +221,7 @@ def audit_sealed_production_predictions(
     session.commit()
     return {
         "runs_audited": runs_audited,
-        "settled_events": total_settled_events,
+        "settled_events": len(distinct_settled_ids),
         "metrics_written": metrics_written,
         "runs": run_summaries,
     }
