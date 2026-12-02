@@ -44,6 +44,12 @@ def _run_sqlite_migrations(engine: Engine) -> None:
                 conn.execute(text("ALTER TABLE paper_picks ADD COLUMN closing_fair_prob FLOAT"))
             if "closing_odds_source" not in cols:
                 conn.execute(text("ALTER TABLE paper_picks ADD COLUMN closing_odds_source VARCHAR(64)"))
+            if "context_multiplier" not in cols:
+                conn.execute(
+                    text("ALTER TABLE paper_picks ADD COLUMN context_multiplier FLOAT NOT NULL DEFAULT 1.0")
+                )
+            if "context_note" not in cols:
+                conn.execute(text("ALTER TABLE paper_picks ADD COLUMN context_note VARCHAR(240)"))
 
             # Limpiar posibles duplicados históricos multi-run antes de crear índice único activo
             conn.execute(
@@ -66,7 +72,7 @@ def _run_sqlite_migrations(engine: Engine) -> None:
                     "WHERE status != 'void_leakage'"
                 )
             )
-        conn.execute(text("PRAGMA user_version = 2"))
+        conn.execute(text("PRAGMA user_version = 3"))
 
 
 def init_db(database_url: str | None = None) -> Engine:

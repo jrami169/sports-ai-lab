@@ -93,6 +93,19 @@ def main() -> None:
                 True,
             )
         )
+    if not args.skip_context:
+        ctx_cmd = [
+            py,
+            "scripts/enrich_football_context.py",
+            "--days-ahead",
+            str(args.days_ahead),
+            "--llm-days-ahead",
+            str(args.context_days_ahead),
+        ]
+        if args.no_llm:
+            ctx_cmd.append("--no-llm")
+        stages.append(("enrich_context", ctx_cmd, False))
+    if not args.skip_predict:
         stages.append(
             (
                 "generate_picks",
@@ -100,11 +113,6 @@ def main() -> None:
                 True,
             )
         )
-    if not args.skip_context:
-        ctx_cmd = [py, "scripts/enrich_football_context.py", "--days-ahead", str(args.context_days_ahead)]
-        if args.no_llm:
-            ctx_cmd.append("--no-llm")
-        stages.append(("enrich_context", ctx_cmd, False))
     if not args.skip_dashboard:
         stages.append(
             (

@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, aliased
 
 from src.core.config import get_sports_config
 from src.core.db.models import (
+    ContextSignal,
     Event,
     EventStat,
     League,
@@ -91,6 +92,7 @@ def rank_event_picks(picks: list[Any]) -> dict[int, int]:
 
 def get_staking_config() -> dict[str, Any]:
     cfg = get_sports_config().get("staking", {})
+    ctx_cfg = cfg.get("context_adjustments", {}) or {}
     return {
         "initial_bankroll_units": float(cfg.get("initial_bankroll_units", 100.0)),
         "kelly_fraction": float(cfg.get("kelly_fraction", 0.25)),
@@ -103,7 +105,153 @@ def get_staking_config() -> dict[str, Any]:
         "min_odds": float(cfg.get("min_odds", 1.25)),
         "max_odds": float(cfg.get("max_odds", 3.50)),
         "max_picks_per_event": cfg.get("max_picks_per_event"),
+        "context_adjustments_enabled": bool(ctx_cfg.get("enabled", True)),
+        "context_medium_multiplier": float(ctx_cfg.get("medium_impact_multiplier", 0.90)),
+        "context_high_multiplier": float(ctx_cfg.get("high_impact_multiplier", 0.75)),
+        "context_critical_multiplier": float(ctx_cfg.get("critical_impact_multiplier", 0.60)),
     }
+
+
+_IMPACT_SEVERITY: dict[str, int] = {
+    "none": 0,
+    "low": 0,
+    "medium": 1,
+    "high": 2,
+    "critical": 3,
+}
+
+
+def _relevant_sides_for_pick(market: str, selection: str) -> set[str]:
+    """Determina qué lados del partido (home/away/match) afectan al riesgo de un pick concreto."""
+    if market in ("1x2", "dnb"):
+        if selection == "home":
+            return {"home", "match"}
+        if selection == "away":
+            return {"away", "match"}
+        return {"home", "away", "match"}
+    if market == "btts":
+        return {"home", "away", "match"} if selection == "yes" else {"match"}
+    if market == "total_goals":
+        return {"home", "away", "match"} if selection.startswith("over_") else {"match"}
+    if market == "home_goals":
+        return {"home", "match"} if selection.startswith("over_") else {"away", "match"}
+    if market == "away_goals":
+        return {"away", "match"} if selection.startswith("over_") else {"home", "match"}
+    return {"match"}
+
+
+def _load_prematch_context_risk(
+    session: Session,
+    events_meta: dict[int, tuple[datetime | None, int, int, str, str]],
+    now_utc: datetime,
+) -> dict[int, dict[str, tuple[str, str]]]:
+    """Carga el peor nivel de impacto contextual pre-partido (medium/high/critical) por evento y lado."""
+    ev_ids = list(events_meta.keys())
+    if not ev_ids:
+        return {}
+
+    sig_rows = session.scalars(
+        select(ContextSignal).where(
+            ContextSignal.event_id.in_(ev_ids),
+            ContextSignal.signal_type != "prematch_brief",
+            ContextSignal.impact_level.in_(("medium", "high", "critical")),
+            (ContextSignal.expires_at_utc.is_(None)) | (ContextSignal.expires_at_utc >= now_utc),
+        )
+    ).all()
+
+    risk_by_ev: dict[int, dict[str, tuple[str, str]]] = {}
+    for sig in sig_rows:
+        eid = int(sig.event_id)
+        meta = events_meta.get(eid)
+        if meta is None:
+            continue
+        ko, home_id, away_id, home_name, away_name = meta
+
+        # Cero fuga temporal: ignorar señales extraídas después del inicio del partido
+        if ko is not None and sig.extracted_at_utc is not None:
+            ko_u = ko.replace(tzinfo=timezone.utc) if ko.tzinfo is None else ko.astimezone(timezone.utc)
+            ex_u = (
+                sig.extracted_at_utc.replace(tzinfo=timezone.utc)
+                if sig.extracted_at_utc.tzinfo is None
+                else sig.extracted_at_utc.astimezone(timezone.utc)
+            )
+            if ex_u > ko_u:
+                continue
+
+        raw = sig.raw_json or {}
+        if sig.participant_id == home_id or raw.get("side") == "home":
+            side = "home"
+            team_lbl = home_name
+        elif sig.participant_id == away_id or raw.get("side") == "away":
+            side = "away"
+            team_lbl = away_name
+        else:
+            side = "match"
+            team_lbl = f"{home_name} vs {away_name}"
+
+        imp = str(sig.impact_level or "none").lower()
+        sev = _IMPACT_SEVERITY.get(imp, 0)
+        if sev <= 0:
+            continue
+
+        src_raw = str(raw.get("source") or raw.get("extraction_tier") or "contexto")
+        src_clean = {
+            "fpl_api": "FPL",
+            "futbolfantasy": "FutbolFantasy",
+            "ligainsider": "LigaInsider",
+            "B_llm_pydantic": "Noticias/LLM",
+        }.get(src_raw, src_raw)
+        reason = f"baja {imp.upper()} en {team_lbl} ({src_clean})"
+
+        ev_map = risk_by_ev.setdefault(eid, {})
+        prev = ev_map.get(side)
+        if prev is None or sev > _IMPACT_SEVERITY.get(prev[0], 0):
+            ev_map[side] = (imp, reason)
+
+    return risk_by_ev
+
+
+def compute_context_stake_adjustment(
+    market: str,
+    selection: str,
+    event_risk: dict[str, tuple[str, str]],
+    cfg: dict[str, Any],
+) -> tuple[float, str | None]:
+    """Calcula el multiplicador determinista de stake Kelly y la nota explicativa."""
+    if not cfg.get("context_adjustments_enabled", True) or not event_risk:
+        return 1.0, None
+
+    relevant = _relevant_sides_for_pick(market, selection)
+    worst_imp: str | None = None
+    worst_sev = 0
+    worst_reason: str | None = None
+
+    for side in relevant:
+        entry = event_risk.get(side)
+        if entry is None:
+            continue
+        imp, reason = entry
+        sev = _IMPACT_SEVERITY.get(imp, 0)
+        if sev > worst_sev:
+            worst_sev = sev
+            worst_imp = imp
+            worst_reason = reason
+
+    if worst_imp is None:
+        return 1.0, None
+
+    mult_map = {
+        "medium": float(cfg.get("context_medium_multiplier", 0.90)),
+        "high": float(cfg.get("context_high_multiplier", 0.75)),
+        "critical": float(cfg.get("context_critical_multiplier", 0.60)),
+    }
+    mult = max(0.25, min(1.0, mult_map.get(worst_imp, 1.0)))
+    if mult >= 0.999:
+        return 1.0, None
+
+    pct_drop = int(round((1.0 - mult) * 100))
+    note = f"Stake -{pct_drop}% por {worst_reason}"[:240]
+    return round(mult, 4), note
 
 
 def compute_kelly_stake(
@@ -374,6 +522,8 @@ def generate_and_seal_paper_picks(
             Event.id,
             Event.event_date,
             Event.event_datetime_utc,
+            Event.home_id,
+            Event.away_id,
             home_p.canonical_name.label("home_name"),
             away_p.canonical_name.label("away_name"),
         )
@@ -389,7 +539,7 @@ def generate_and_seal_paper_picks(
     ).mappings().all()
 
     if not events:
-        return {"status": "no_scheduled_events", "picks_created": 0, "closing_updated": 0}
+        return {"status": "no_scheduled_events", "picks_created": 0, "closing_updated": 0, "context_adjusted": 0}
 
     ev_ids = [int(e["id"]) for e in events]
     pred_rows = session.scalars(
@@ -403,7 +553,18 @@ def generate_and_seal_paper_picks(
         preds_by_ev.setdefault(pr.event_id, {})[pr.market] = dict(pr.prediction_json)
 
     event_kickoffs = {int(e["id"]): e["event_datetime_utc"] for e in events}
+    events_meta = {
+        int(e["id"]): (
+            e["event_datetime_utc"],
+            int(e["home_id"]),
+            int(e["away_id"]),
+            str(e["home_name"]),
+            str(e["away_name"]),
+        )
+        for e in events
+    }
     odds_by_ev = _load_odds_by_source_for_events(session, event_kickoffs)
+    context_risk_by_ev = _load_prematch_context_risk(session, events_meta, now_utc)
 
     # Deduplicación transversal a model_run_id (C1): nunca duplicar un pick en días consecutivos
     existing_rows = session.scalars(
@@ -419,6 +580,7 @@ def generate_and_seal_paper_picks(
     current_bankroll = _current_bankroll_kelly(session, cfg["initial_bankroll_units"])
     picks_created = 0
     closing_updated = 0
+    context_adjusted = 0
     events_with_picks = 0
 
     for ev in events:
@@ -447,7 +609,8 @@ def generate_and_seal_paper_picks(
             m_preds, ev_odds_by_src, str(ev["home_name"]), str(ev["away_name"])
         )
 
-        # Actualizar closing_odds solo pre-partido y sin mezclar casas (preferir Pinnacle o la casa original)
+        # Actualizar closing_odds y modulación contextual solo pre-partido (nunca post-kickoff)
+        ev_risk = context_risk_by_ev.get(eid, {})
         if not started:
             for cand in candidates:
                 key = (eid, cand["market"], cand["selection"])
@@ -469,6 +632,35 @@ def generate_and_seal_paper_picks(
                         ex.closing_fair_prob = round(c_fp, 5)
                         ex.closing_odds_source = c_src
                         closing_updated += 1
+
+            # Recalibrar stake Kelly pre-partido si cambió el riesgo contextual en picks pendientes
+            for (e_id, _mk, _sel), ex in existing_map.items():
+                if e_id != eid or ex.status != "pending":
+                    continue
+                ctx_mult, ctx_note = compute_context_stake_adjustment(
+                    ex.market, ex.selection, ev_risk, cfg
+                )
+                prev_mult = float(ex.context_multiplier if ex.context_multiplier is not None else 1.0)
+                if abs(ctx_mult - prev_mult) > 1e-4 or (ctx_note != ex.context_note):
+                    raw_k = compute_kelly_stake(
+                        float(ex.model_prob),
+                        float(ex.market_odds),
+                        float(ex.bankroll_at_pick),
+                        kelly_fraction=cfg["kelly_fraction"],
+                        max_stake_pct=cfg["max_stake_pct"],
+                        min_stake_units=cfg["min_stake_units"],
+                    )
+                    if raw_k > 0:
+                        adj_k = (
+                            max(cfg["min_stake_units"], round(raw_k * ctx_mult, 2))
+                            if ctx_mult < 1.0
+                            else raw_k
+                        )
+                        ex.stake_kelly = adj_k
+                    ex.context_multiplier = ctx_mult
+                    ex.context_note = ctx_note
+                    if ctx_mult < 1.0:
+                        context_adjusted += 1
 
         eligible: list[dict[str, Any]] = []
         for cand in candidates:
@@ -504,7 +696,7 @@ def generate_and_seal_paper_picks(
                 continue
             if new_for_ev >= remaining_slots:
                 break
-            stake_k = compute_kelly_stake(
+            raw_stake_k = compute_kelly_stake(
                 cand["model_prob"],
                 float(cand["market_odds"]),
                 current_bankroll,
@@ -512,8 +704,19 @@ def generate_and_seal_paper_picks(
                 max_stake_pct=cfg["max_stake_pct"],
                 min_stake_units=cfg["min_stake_units"],
             )
-            if stake_k <= 0:
+            if raw_stake_k <= 0:
                 continue
+            ctx_mult, ctx_note = compute_context_stake_adjustment(
+                cand["market"], cand["selection"], ev_risk, cfg
+            )
+            stake_k = (
+                max(cfg["min_stake_units"], round(raw_stake_k * ctx_mult, 2))
+                if ctx_mult < 1.0
+                else raw_stake_k
+            )
+            if ctx_mult < 1.0:
+                context_adjusted += 1
+
             c_pair = (cand.get("source_quotes") or {}).get("oddspapi_pinnacle")
             c_odd = c_pair[0] if c_pair else float(cand["market_odds"])
             c_fp = c_pair[1] if c_pair else cand["market_fair_prob"]
@@ -536,6 +739,8 @@ def generate_and_seal_paper_picks(
                 ev=cand["ev"],
                 stake_kelly=stake_k,
                 stake_flat=cfg["flat_stake_units"],
+                context_multiplier=ctx_mult,
+                context_note=ctx_note,
                 bankroll_at_pick=current_bankroll,
                 closing_odds=round(float(c_odd), 4),
                 closing_fair_prob=round(float(c_fp), 5) if c_fp is not None else None,
@@ -561,6 +766,7 @@ def generate_and_seal_paper_picks(
         "events_with_picks": events_with_picks,
         "picks_created": picks_created,
         "closing_updated": closing_updated,
+        "context_adjusted": context_adjusted,
     }
 
 

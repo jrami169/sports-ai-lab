@@ -391,6 +391,8 @@ def collect_dashboard_data(
                     "ev": pk.ev,
                     "stake_kelly": pk.stake_kelly,
                     "stake_flat": pk.stake_flat,
+                    "context_multiplier": float(pk.context_multiplier if pk.context_multiplier is not None else 1.0),
+                    "context_note": pk.context_note,
                     "status": pk.status,
                     "pnl_kelly": pk.pnl_kelly,
                     "pnl_flat": pk.pnl_flat,

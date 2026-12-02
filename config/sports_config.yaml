@@ -153,3 +153,9 @@ staking:
   max_odds: 3.50
   # Sin tope de picks por partido (todos los mercados que superen los 4 filtros)
   max_picks_per_event: null
+  # Opción A: Modulador determinista de stake Kelly según bajas confirmadas en context_signals (pre-partido)
+  context_adjustments:
+    enabled: true
+    medium_impact_multiplier: 0.90    # -10% stake si hay bajas MEDIUM en el equipo clave del pick
+    high_impact_multiplier: 0.75      # -25% stake si hay bajas HIGH en el equipo clave del pick
+    critical_impact_multiplier: 0.60  # -40% stake si hay crisis CRITICAL en el equipo clave del pick

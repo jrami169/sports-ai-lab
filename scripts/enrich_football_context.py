@@ -30,7 +30,13 @@ def main() -> None:
         "--days-ahead",
         type=int,
         default=0,
-        help="Días futuros a enriquecer (default: 0 = solo partidos de hoy para controlar cuotas y frescura).",
+        help="Días futuros a enriquecer en Escalón A médico/noticias (default: 0).",
+    )
+    parser.add_argument(
+        "--llm-days-ahead",
+        type=int,
+        default=None,
+        help="Horizonte en días para invocar LLM/RAG (default: igual a --days-ahead).",
     )
     parser.add_argument(
         "--event-date",
@@ -66,6 +72,7 @@ def main() -> None:
         summary = enrich_upcoming_football_context(
             session,
             days_ahead=args.days_ahead,
+            llm_days_ahead=args.llm_days_ahead,
             target_date=target_date,
             max_llm_matches=args.max_llm_matches,
             use_llm=not args.no_llm,

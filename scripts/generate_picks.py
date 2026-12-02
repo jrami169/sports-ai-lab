@@ -48,7 +48,8 @@ def main() -> None:
     print(
         f"Estado={res['status']} | partidos_revisados={res.get('events_checked', 0)} | "
         f"con_picks={res.get('events_with_picks', 0)} | picks_nuevos={res.get('picks_created', 0)} | "
-        f"closing_actualizados={res.get('closing_updated', 0)}"
+        f"closing_actualizados={res.get('closing_updated', 0)} | "
+        f"ajustados_contexto={res.get('context_adjusted', 0)}"
     )
     print(
         f"Bankroll virtual : Kelly 0.25x (máx 5%)={summary.get('bankroll_kelly', 100.0):.2f} u | "

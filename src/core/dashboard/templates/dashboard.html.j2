@@ -555,10 +555,14 @@
                   <span class="badge principal">★ PICK PRINCIPAL</span>
                   <span class="badge ok">{{ pp.market_label }}</span>
                   <span class="badge accent">Confianza {{ pp.confidence_label }}</span>
+                  {% if pp.context_multiplier is defined and pp.context_multiplier < 0.999 %}
+                  <span class="badge warn" title="{{ pp.context_note or 'Stake reducido por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pp.context_multiplier - 1.0) * 100)|round(0)|int) }}% contexto</span>
+                  {% endif %}
                 </div>
                 <div class="pick-principal-title">{{ pp.selection_label }}</div>
                 <div class="pick-principal-meta">
                   Prob. {{ "%.1f"|format(pp.model_prob * 100) }}% · Cuota <strong>{{ "%.2f"|format(pp.market_odds) }}</strong> · <span class="ev-pos">EV {{ "%+.1f"|format(pp.ev * 100) }}%</span>
+                  {% if pp.context_note %}<br/><span style="color:#fcd34d;font-size:0.74rem;">{{ pp.context_note }}</span>{% endif %}
                 </div>
               </div>
               <div class="stake-hero">
@@ -581,6 +585,9 @@
                   </div>
                   <div class="pick-row-right">
                     <span class="ev-pos">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                    {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
+                    <span class="badge warn" title="{{ pk.context_note or 'Stake ajustado por contexto' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
+                    {% endif %}
                     <span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span>
                     <span class="flat-pill">Flat {{ "%.1f"|format(pk.stake_flat) }} u</span>
                   </div>
@@ -883,7 +890,13 @@
               <td>{{ "%.1f"|format(pk.model_prob * 100) }}%</td>
               <td><strong>{{ "%.2f"|format(pk.market_odds) }}</strong></td>
               <td class="ev-pos">{{ "%+.1f"|format(pk.ev * 100) }}%</td>
-              <td><span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span> <span style="font-size:0.72rem;color:var(--muted);">({{ pk.confidence_label }})</span></td>
+              <td>
+                <span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span>
+                <span style="font-size:0.72rem;color:var(--muted);">({{ pk.confidence_label }})</span>
+                {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
+                  <span class="badge warn" title="{{ pk.context_note or 'Ajustado por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
+                {% endif %}
+              </td>
               <td><span class="flat-pill">{{ "%.1f"|format(pk.stake_flat) }} u</span></td>
               <td>
                 {% if pk.status == 'won' %}<span class="badge ok">GANADO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>

@@ -832,6 +832,7 @@ def enrich_upcoming_football_context(
     session: Session,
     *,
     days_ahead: int = 0,
+    llm_days_ahead: int | None = None,
     target_date: date | None = None,
     max_llm_matches: int = 12,
     use_llm: bool = True,
@@ -839,7 +840,7 @@ def enrich_upcoming_football_context(
     rag_store: LocalRagStore | None = None,
     router: FinOpsLlmRouter | None = None,
 ) -> dict[str, Any]:
-    """Ejecuta el pipeline completo del Hito 1.3 sobre los partidos del día (por defecto days_ahead=0)."""
+    """Ejecuta el pipeline completo del Hito 1.3 (Escalón A sobre `days_ahead`, LLM sobre `llm_days_ahead`)."""
     now = datetime.now(timezone.utc)
     cfg = get_sports_config()
     rag_cfg = cfg.get("rag", {})
@@ -894,8 +895,15 @@ def enrich_upcoming_football_context(
 
     # 3. Priorización FinOps y limpieza selectiva por escalón (preservar briefs/LLM en --no-llm)
     llm_router = router or FinOpsLlmRouter()
+    llm_horizon_days = days_ahead if llm_days_ahead is None else llm_days_ahead
+    llm_cutoff_date = now.date() + timedelta(days=llm_horizon_days)
+    llm_eligible_events = (
+        [e for e in events if target_date is not None or e["event_date"] <= llm_cutoff_date]
+        if use_llm
+        else []
+    )
     prioritized_events = (
-        sorted(events, key=lambda e: (e["event_date"], -e["avg_elo"]))[:max_llm_matches]
+        sorted(llm_eligible_events, key=lambda e: (e["event_date"], -e["avg_elo"]))[:max_llm_matches]
         if use_llm
         else []
     )

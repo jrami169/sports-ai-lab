@@ -820,6 +820,78 @@ def test_dashboard_redesign_pick_tiers_balance_dropdown_and_models_tab(tmp_path:
         assert "Picks Secundarios (#2+ por partido)" in html
 
 
+def test_context_stake_modulator_option_a_adjusts_stake_and_directionality():
+    import pytest
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+    from src.core.db.models import Base, ContextSignal, Event, EventStat, League, ModelRun, PaperPick, Participant, Prediction, Sport
+    from src.core.evals.picks import generate_and_seal_paper_picks
+
+    engine = create_engine("sqlite:///:memory:", future=True)
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine, expire_on_commit=False)
+    now_utc = datetime.now(timezone.utc)
+    ko = now_utc + timedelta(hours=5)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ENG-Premier League", name="Premier League", country="England")
+        h = Participant(sport=sp, canonical_name="Arsenal")
+        a = Participant(sport=sp, canonical_name="Everton")
+        s.add_all([sp, lg, h, a])
+        s.flush()
+        ev = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko.date(), event_datetime_utc=ko,
+            home_id=h.id, away_id=a.id, status="scheduled",
+        )
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        s.add_all([ev, run])
+        s.flush()
+        s.add_all(
+            [
+                Prediction(event_id=ev.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.60, "draw": 0.22, "away": 0.18}, created_at_utc=now_utc - timedelta(hours=1)),
+                Prediction(event_id=ev.id, model_run_id=run.id, market="btts", prediction_json={"yes": 0.40, "no": 0.60}, created_at_utc=now_utc - timedelta(hours=1)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_1x2_home", metric_value=1.90, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=20)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.60, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=20)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_1x2_away", metric_value=4.50, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=20)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_yes", metric_value=2.05, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=20)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_no", metric_value=1.90, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=20)),
+                # Baja HIGH confirmada en Arsenal (Local) pre-partido
+                ContextSignal(
+                    event_id=ev.id, participant_id=h.id, signal_type="injury", impact_level="high",
+                    summary="FPL oficial (Arsenal): Saka out", source_url="https://fpl.test/1",
+                    extracted_at_utc=now_utc - timedelta(minutes=10), expires_at_utc=now_utc + timedelta(hours=24),
+                    raw_json={"source": "fpl_api", "side": "home", "extraction_tier": "A_deterministic"},
+                ),
+                # Señal post-kickoff sobre Everton (debe ignorarse por Zero Data Leakage)
+                ContextSignal(
+                    event_id=ev.id, participant_id=a.id, signal_type="injury", impact_level="critical",
+                    summary="Post-kickoff leaked signal", source_url="https://fpl.test/2",
+                    extracted_at_utc=ko + timedelta(minutes=10), expires_at_utc=ko + timedelta(hours=24),
+                    raw_json={"source": "fpl_api", "side": "away", "extraction_tier": "A_deterministic"},
+                ),
+            ]
+        )
+        s.commit()
+
+        res = generate_and_seal_paper_picks(s, sport_code="football", days_ahead=2, today=ko.date())
+        assert res["picks_created"] == 2
+        assert res["context_adjusted"] == 1
+
+        picks = { (p.market, p.selection): p for p in s.scalars(select(PaperPick)).all() }
+        pk_home = picks[("1x2", "home")]
+        pk_btts_no = picks[("btts", "no")]
+
+        # 1X2 Home sufre -25% por baja HIGH en Arsenal -> pasa a ser MENOR que BTTS No (que queda intacto 1.0x)
+        assert pk_home.context_multiplier == pytest.approx(0.75)
+        assert pk_home.context_note is not None and "Arsenal" in pk_home.context_note
+        assert pk_btts_no.context_multiplier == pytest.approx(1.0)
+        assert pk_btts_no.context_note is None
+        assert pk_home.stake_kelly < pk_btts_no.stake_kelly
+
+
+
 
 
 

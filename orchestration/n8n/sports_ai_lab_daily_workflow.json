@@ -194,17 +194,6 @@
       "main": [
         [
           {
-            "node": "3b. Generate Paper Picks (Staking)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "3b. Generate Paper Picks (Staking)": {
-      "main": [
-        [
-          {
             "node": "4. Enrich Today Context (Cloud FinOps + RAG)",
             "type": "main",
             "index": 0
@@ -213,6 +202,17 @@
       ]
     },
     "4. Enrich Today Context (Cloud FinOps + RAG)": {
+      "main": [
+        [
+          {
+            "node": "3b. Generate Paper Picks (Staking)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3b. Generate Paper Picks (Staking)": {
       "main": [
         [
           {

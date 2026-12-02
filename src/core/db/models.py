@@ -307,6 +307,8 @@ class PaperPick(Base):
     ev: Mapped[float] = mapped_column(Float, nullable=False)
     stake_kelly: Mapped[float] = mapped_column(Float, nullable=False)
     stake_flat: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    context_multiplier: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    context_note: Mapped[str | None] = mapped_column(String(240))
     bankroll_at_pick: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
     closing_odds: Mapped[float | None] = mapped_column(Float)
     closing_fair_prob: Mapped[float | None] = mapped_column(Float)
