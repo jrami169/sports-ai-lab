@@ -1,0 +1,33 @@
+# === Base / Datos / SQL (Fase 1 - Hito 1) ===
+sqlalchemy>=2.0.0
+pydantic>=2.7.0
+pydantic-settings>=2.2.0
+pyyaml>=6.0.1
+python-dotenv>=1.0.1
+pandas>=2.2.0
+numpy>=1.26.0
+requests>=2.31.0
+
+# === Fuentes deportivas gratuitas (Fase 1 - Fútbol) ===
+soccerdata>=1.7.0
+understatapi>=0.6.0
+beautifulsoup4>=4.12.0
+penaltyblog>=1.0.0
+
+# === Modelado estadístico y ML (Fase 1 - Hito 2 y 3) ===
+scipy>=1.13.0
+scikit-learn>=1.5.0
+lightgbm>=4.3.0
+xgboost>=2.0.0
+catboost>=1.2.5
+
+# === IA Corporativa: LLM + RAG local (Pilares 2, 4, 5, 6) ===
+google-genai>=2.25.0
+# Opcionales para Linux/macOS (en Windows con Smart App Control pueden bloquear _rust.pyd/_swigfaiss.pyd;
+# el proyecto usa por defecto scikit-learn + NumPy coseno exacto sin DLLs sin firmar):
+# sentence-transformers>=3.0.0
+# faiss-cpu>=1.8.0
+
+# === Dashboard HTML y pruebas ===
+jinja2>=3.1.4
+pytest>=8.2.0

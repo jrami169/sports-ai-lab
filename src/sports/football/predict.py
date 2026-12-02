@@ -1,0 +1,300 @@
+"""Motor de producción del Ensemble Híbrido (Fútbol MVP — 4 Ligas × 5 Mercados).
+
+Entrena sobre el historial completo finalizado (ventana expansiva desde 2015-16) y genera
+predicciones coherentes para los partidos `scheduled` próximos, sellándolas en la tabla
+`predictions` de SQLite con timestamp UTC anterior al inicio del evento (RF-06).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import penaltyblog as pb
+from sqlalchemy import select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import Session
+
+from src.core.db import ModelRun, Prediction, Sport
+from src.core.evals import clip_probs, derive_dnb_from_1x2
+from src.sports.football.features import build_feature_matrix, load_football_matches
+from src.sports.football.models import (
+    STAT_MODEL_CLASSES,
+    _fallback_poisson_pred,
+    _grid_to_single_pred,
+    _stack_single_preds,
+    predict_ml_suite,
+)
+
+# Pesos óptimos validados en el Hito 1.2 (aprendidos en 2022-23, verificados en 2023-24..2025-26)
+# Renormalizados sobre los 7 miembros rápidos de producción (sin Weibull-Copula para <45s total).
+PRODUCTION_ENSEMBLE_WEIGHTS: dict[str, dict[str, float]] = {
+    "1x2": {
+        "stat_bivariate_poisson": 0.047,
+        "lightgbm_global": 0.095,
+        "catboost_global": 0.323,
+        "xgboost_global": 0.157,
+        "catboost_blend": 0.378,
+    },
+    "btts": {
+        "stat_dixon_coles": 0.336,
+        "lightgbm_global": 0.432,
+        "lightgbm_blend": 0.232,
+    },
+    "over_under": {
+        "stat_bivariate_poisson": 0.244,
+        "stat_dixon_coles": 0.171,
+        "lightgbm_global": 0.113,
+        "catboost_global": 0.201,
+        "xgboost_global": 0.255,
+        "lightgbm_blend": 0.016,
+    },
+    "total_goals": {
+        "stat_bivariate_poisson": 0.518,
+        "catboost_global": 0.196,
+        "catboost_blend": 0.196,
+        "lightgbm_blend": 0.090,
+    },
+    "home_goals": {
+        "stat_bivariate_poisson": 0.442,
+        "lightgbm_global": 0.558,
+    },
+    "away_goals": {
+        "stat_bivariate_poisson": 0.373,
+        "lightgbm_blend": 0.627,
+    },
+}
+
+
+def _fit_predict_stat_production(
+    finished_meta: pd.DataFrame,
+    upcoming_meta: pd.DataFrame,
+    model_key: str,
+    xi: float = 0.0018,
+    max_history_days: int = 1095,
+) -> dict[str, np.ndarray]:
+    """Ajusta un modelo estadístico por liga sobre los últimos 3 años y predice próximos partidos."""
+    cls = STAT_MODEL_CLASSES[model_key]
+    ref_date = pd.Timestamp(datetime.now(timezone.utc).date())
+    min_hist = ref_date - pd.Timedelta(days=max_history_days)
+    preds_by_idx: dict[int, dict[str, Any]] = {}
+
+    for league_name, lg_up in upcoming_meta.groupby("league"):
+        hist = finished_meta[
+            (finished_meta["league"] == league_name) & (finished_meta["event_date"] >= min_hist)
+        ].sort_values("event_date")
+        avg_h = float(hist["home_score"].mean()) if len(hist) else 1.5
+        avg_a = float(hist["away_score"].mean()) if len(hist) else 1.2
+        known = set(hist["home_team"]).union(set(hist["away_team"]))
+
+        fitted = None
+        try:
+            w = pb.models.dixon_coles_weights(hist["event_date"], xi=xi, base_date=ref_date)
+            m = cls(
+                hist["home_score"].values,
+                hist["away_score"].values,
+                hist["home_team"].values,
+                hist["away_team"].values,
+                weights=w,
+            )
+            m.fit()
+            fitted = m
+        except Exception:
+            fitted = None
+
+        for idx, row in lg_up.iterrows():
+            ht, at = str(row["home_team"]), str(row["away_team"])
+            if fitted is not None and ht in known and at in known:
+                try:
+                    preds_by_idx[idx] = _grid_to_single_pred(fitted.predict(ht, at))
+                    continue
+                except Exception:
+                    pass
+            mu_h = avg_h * (0.85 if ht not in known else 1.10 if at not in known else 1.0)
+            mu_a = avg_a * (0.85 if at not in known else 1.10 if ht not in known else 1.0)
+            preds_by_idx[idx] = _fallback_poisson_pred(mu_h, mu_a)
+
+    return _stack_single_preds([preds_by_idx[i] for i in upcoming_meta.index])
+
+
+def _combine_with_weights(
+    member_preds: dict[str, dict[str, np.ndarray]],
+    weight_map: dict[str, float],
+    key: str,
+) -> np.ndarray:
+    total_w = sum(weight_map.values())
+    acc = sum((w / total_w) * member_preds[m][key] for m, w in weight_map.items())
+    if key.startswith("p_"):
+        return clip_probs(acc)
+    return acc
+
+
+def generate_upcoming_predictions(
+    session: Session,
+    days_ahead: int = 7,
+    model_version: str = "ensemble_hybrid_v1",
+) -> tuple[pd.DataFrame, int]:
+    """Entrena el Ensemble Híbrido y sella en SQLite las predicciones de los próximos `days_ahead` días."""
+    engine = session.get_bind()
+    raw_df = load_football_matches(engine=engine, include_scheduled=True)
+    meta_df, feat_df = build_feature_matrix(raw_df, use_proxy_xg=True)
+
+    today = pd.Timestamp(datetime.now(timezone.utc).date())
+    max_day = today + pd.Timedelta(days=days_ahead)
+
+    finished_mask = (
+        meta_df["home_score"].notna()
+        & meta_df["away_score"].notna()
+        & (meta_df["season"] >= "2015-16")
+    )
+    upcoming_mask = (
+        (meta_df["status"] == "scheduled")
+        & (meta_df["event_date"] >= today)
+        & (meta_df["event_date"] <= max_day)
+    )
+
+    upcoming_meta = meta_df.loc[upcoming_mask].sort_values(["event_date", "league", "home_team"])
+    if upcoming_meta.empty:
+        return pd.DataFrame(), 0
+
+    # Alinear máscara al orden de upcoming_meta
+    upcoming_idx = upcoming_meta.index
+    up_mask_ordered = pd.Series(False, index=meta_df.index)
+    up_mask_ordered.loc[upcoming_idx] = True
+    # Reordenar meta/feat solo para alinear salidas exactamente con upcoming_idx
+    pos_in_mask = {idx: pos for pos, idx in enumerate(meta_df.loc[up_mask_ordered].index)}
+    reorder = [pos_in_mask[idx] for idx in upcoming_idx]
+
+    def _align(d: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        return {k: v[reorder] for k, v in d.items()}
+
+    # 1. Bloque A: Modelos estadísticos por liga
+    finished_all = meta_df[meta_df["home_score"].notna() & meta_df["away_score"].notna()]
+    member_preds: dict[str, dict[str, np.ndarray]] = {
+        "stat_bivariate_poisson": _fit_predict_stat_production(finished_all, upcoming_meta, "bivariate_poisson"),
+        "stat_dixon_coles": _fit_predict_stat_production(finished_all, upcoming_meta, "dixon_coles"),
+    }
+
+    # 2. Bloque B: Modelos ML especializados (ventana expansiva completa desde 2015-16)
+    for algo, scope in (
+        ("lightgbm", "global"),
+        ("lightgbm", "blend"),
+        ("catboost", "global"),
+        ("catboost", "blend"),
+        ("xgboost", "global"),
+    ):
+        key = f"{algo}_{scope}"
+        raw_p = predict_ml_suite(
+            meta_df, feat_df, finished_mask, up_mask_ordered, algo=algo, scope=scope
+        )
+        member_preds[key] = _align(raw_p)
+
+    # 3. Bloque C: Combinación Ensemble Híbrido
+    p_1x2 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["1x2"], "p_1x2")
+    p_dnb_h = derive_dnb_from_1x2(p_1x2)
+    p_btts = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["btts"], "p_btts")
+    p_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_15")
+    p_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_25")
+    p_o35 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_35")
+    exp_tg = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["total_goals"], "exp_total_goals")
+    exp_hg = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "exp_home_goals")
+    exp_ag = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "exp_away_goals")
+    p_h_o05 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "p_home_over_05")
+    p_h_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "p_home_over_15")
+    p_h_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["home_goals"], "p_home_over_25")
+    p_a_o05 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "p_away_over_05")
+    p_a_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "p_away_over_15")
+    p_a_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["away_goals"], "p_away_over_25")
+
+    # 4. Sellar predicciones en SQLite (model_runs + predictions)
+    sport = session.scalar(select(Sport).where(Sport.code == "football"))
+    run = ModelRun(
+        sport_id=sport.id,
+        model_name="ensemble_hybrid_prod",
+        model_version=model_version,
+        run_type="production",
+        train_window_desc=f"expanding_2015-16..{finished_all['event_date'].max().date()}",
+        params_json={"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "days_ahead": days_ahead},
+    )
+    session.add(run)
+    session.flush()
+
+    now_utc = datetime.now(timezone.utc)
+    pred_rows: list[dict[str, Any]] = []
+    summary_rows: list[dict[str, Any]] = []
+
+    for i, (_, row) in enumerate(upcoming_meta.iterrows()):
+        ev_id = int(row["event_id"])
+        markets_payload = {
+            "1x2": {
+                "home": round(float(p_1x2[i, 0]), 4),
+                "draw": round(float(p_1x2[i, 1]), 4),
+                "away": round(float(p_1x2[i, 2]), 4),
+            },
+            "dnb": {
+                "home": round(float(p_dnb_h[i]), 4),
+                "away": round(float(1.0 - p_dnb_h[i]), 4),
+            },
+            "btts": {
+                "yes": round(float(p_btts[i]), 4),
+                "no": round(float(1.0 - p_btts[i]), 4),
+            },
+            "total_goals": {
+                "expected": round(float(exp_tg[i]), 3),
+                "over_15": round(float(p_o15[i]), 4),
+                "over_25": round(float(p_o25[i]), 4),
+                "over_35": round(float(p_o35[i]), 4),
+            },
+            "home_goals": {
+                "expected": round(float(exp_hg[i]), 3),
+                "over_05": round(float(p_h_o05[i]), 4),
+                "over_15": round(float(p_h_o15[i]), 4),
+                "over_25": round(float(p_h_o25[i]), 4),
+            },
+            "away_goals": {
+                "expected": round(float(exp_ag[i]), 3),
+                "over_05": round(float(p_a_o05[i]), 4),
+                "over_15": round(float(p_a_o15[i]), 4),
+                "over_25": round(float(p_a_o25[i]), 4),
+            },
+        }
+        for m_name, payload in markets_payload.items():
+            pred_rows.append(
+                {
+                    "event_id": ev_id,
+                    "model_run_id": run.id,
+                    "market": m_name,
+                    "prediction_json": payload,
+                    "created_at_utc": now_utc,
+                }
+            )
+
+        summary_rows.append(
+            {
+                "event_id": ev_id,
+                "date": str(row["event_date"])[:10],
+                "league": row["league"],
+                "home": row["home_team"],
+                "away": row["away_team"],
+                "P(1)%": round(100.0 * p_1x2[i, 0], 1),
+                "P(X)%": round(100.0 * p_1x2[i, 1], 1),
+                "P(2)%": round(100.0 * p_1x2[i, 2], 1),
+                "DNB_1%": round(100.0 * p_dnb_h[i], 1),
+                "BTTS%": round(100.0 * p_btts[i], 1),
+                "O2.5%": round(100.0 * p_o25[i], 1),
+                "E[Tot]": round(float(exp_tg[i]), 2),
+                "E[H-A]": f"{exp_hg[i]:.2f}-{exp_ag[i]:.2f}",
+            }
+        )
+
+    stmt = sqlite_insert(Prediction).values(pred_rows)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=["event_id", "model_run_id", "market"],
+        set_={"prediction_json": stmt.excluded.prediction_json},
+    )
+    session.execute(stmt)
+    session.commit()
+
+    return pd.DataFrame(summary_rows), run.id

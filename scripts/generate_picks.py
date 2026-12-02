@@ -1,0 +1,62 @@
+"""CLI de generación y sellado pre-partido de Paper Picks (Kelly 0.25x máx 5% + Flat 1u)."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+from datetime import date
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.core.db.session import init_db, session_scope
+from src.core.evals.picks import generate_and_seal_paper_picks, summarize_paper_trading
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Genera y sella picks pre-partido con filtro anti-longshot y gestión de stake."
+    )
+    parser.add_argument("--sport", type=str, default="football", help="Deporte (default: football).")
+    parser.add_argument("--days-ahead", type=int, default=7, help="Horizonte en días (default: 7).")
+    parser.add_argument("--date", type=str, default=None, help="Fecha base YYYY-MM-DD opcional.")
+    parser.add_argument(
+        "--include-started",
+        action="store_true",
+        help="Generar picks también para partidos de hoy ya iniciados o terminados usando sus predicciones/cuotas pre-partido guardadas.",
+    )
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+    init_db()
+    ref_today = date.fromisoformat(args.date) if args.date else None
+
+    with session_scope() as session:
+        res = generate_and_seal_paper_picks(
+            session,
+            sport_code=args.sport,
+            days_ahead=args.days_ahead,
+            today=ref_today,
+            include_started=args.include_started,
+        )
+        summary = summarize_paper_trading(session, sport_code=args.sport)
+
+    print("\n=== MOTOR DE PICKS Y GESTIÓN DE STAKE (PAPER TRADING) ===")
+    print(
+        f"Estado={res['status']} | partidos_revisados={res.get('events_checked', 0)} | "
+        f"con_picks={res.get('events_with_picks', 0)} | picks_nuevos={res.get('picks_created', 0)} | "
+        f"closing_actualizados={res.get('closing_updated', 0)}"
+    )
+    print(
+        f"Bankroll virtual : Kelly 0.25x (máx 5%)={summary.get('bankroll_kelly', 100.0):.2f} u | "
+        f"Flat 1u={summary.get('bankroll_flat', 100.0):.2f} u | "
+        f"Total picks={summary.get('total_picks', 0)} (pendientes={summary.get('pending_picks', 0)}, "
+        f"liquidados={summary.get('settled_picks', 0)})"
+    )
+
+
+if __name__ == "__main__":
+    main()

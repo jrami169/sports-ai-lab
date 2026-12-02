@@ -1,0 +1,871 @@
+"""Generador determinista del Dashboard HTML interactivo local (Pilar 7 + Motor de Valor).
+
+Regla de arquitectura:
+- src/core/ nunca importa lógica específica de un deporte.
+- Lee exclusivamente de SQLite (events, predictions, event_stats[odds], context_signals,
+  model_runs, eval_metrics, llm_usage_logs) y renderiza HTML autónomo (100% offline, autoescape XSS).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, aliased
+
+from src.core.config import PROJECT_ROOT, get_sports_config
+from src.core.db.models import (
+    ContextSignal,
+    EvalMetric,
+    Event,
+    EventStat,
+    League,
+    LlmUsageLog,
+    ModelRun,
+    PaperPick,
+    Participant,
+    Prediction,
+    Sport,
+)
+from src.core.evals.picks import (
+    MARKET_LABELS,
+    get_staking_config,
+    summarize_paper_trading,
+)
+from src.core.evals.value import evaluate_selection_value, remove_vig_proportional
+
+TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+DEFAULT_DASHBOARD_PATH = PROJECT_ROOT / "output" / "dashboard" / "index.html"
+
+
+def _load_rag_doc_count() -> int:
+    cfg = get_sports_config().get("rag", {})
+    docs_path = (PROJECT_ROOT / cfg.get("store_dir", "data/rag_store") / "documents.json").resolve()
+    if not docs_path.exists():
+        return 0
+    try:
+        raw = json.loads(docs_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            return len(raw.get("documents", []))
+        if isinstance(raw, list):
+            return len(raw)
+    except Exception:  # noqa: BLE001
+        return 0
+    return 0
+
+
+def _build_match_value_rows(
+    *,
+    home_name: str,
+    away_name: str,
+    m_preds: dict[str, dict[str, Any]],
+    m_odds: dict[str, tuple[float, str]],
+    min_ev: float,
+    min_edge: float,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Construye evaluación completa (Cuota Justa, Mercado sin vig, Edge, EV) para los 5 mercados."""
+
+    def _eval_group(
+        market_label: str,
+        selections: list[tuple[str, float, str]],
+    ) -> tuple[list[dict[str, Any]], float | None]:
+        raw_odds = [m_odds[key][0] if key in m_odds else None for _, _, key in selections]
+        sources = [m_odds[key][1] if key in m_odds else None for _, _, key in selections]
+        fair_probs, vig = remove_vig_proportional(raw_odds)
+        rows: list[dict[str, Any]] = []
+        for idx, (label, prob, okey) in enumerate(selections):
+            ev_obj = evaluate_selection_value(
+                model_prob=prob,
+                market_odds=raw_odds[idx],
+                market_fair_prob=fair_probs[idx],
+                min_value_ev=min_ev,
+                min_value_edge=min_edge,
+            )
+            row = {
+                "market_label": market_label,
+                "selection_label": label,
+                "odds_key": okey,
+                "source": sources[idx],
+                **asdict(ev_obj),
+            }
+            rows.append(row)
+        return rows, vig
+
+    tables: dict[str, Any] = {}
+    value_hits: list[dict[str, Any]] = []
+
+    def _collect(rows: list[dict[str, Any]]) -> None:
+        for r in rows:
+            if r["verdict"] == "VALUE":
+                value_hits.append(r)
+
+    # 1. 1X2
+    if "1x2" in m_preds:
+        p = m_preds["1x2"]
+        rows, vig = _eval_group(
+            "1X2",
+            [
+                (f"Gana {home_name}", p["home"], "odds_1x2_home"),
+                ("Empate", p["draw"], "odds_1x2_draw"),
+                (f"Gana {away_name}", p["away"], "odds_1x2_away"),
+            ],
+        )
+        tables["1x2"] = {"rows": rows, "vig": vig}
+        _collect(rows)
+
+    # 2. DNB (si falta cuota directa, deriva la probabilidad justa de mercado gratis desde 1X2)
+    if "dnb" in m_preds:
+        p = m_preds["dnb"]
+        rows, vig = _eval_group(
+            "Sin Empate (DNB)",
+            [
+                (f"{home_name} (DNB)", p["home"], "odds_dnb_home"),
+                (f"{away_name} (DNB)", p["away"], "odds_dnb_away"),
+            ],
+        )
+        if vig is None and "1x2" in tables and tables["1x2"]["rows"][0]["market_fair_prob"] is not None:
+            r1x2 = tables["1x2"]["rows"]
+            ph_nv = float(r1x2[0]["market_fair_prob"])
+            pa_nv = float(r1x2[2]["market_fair_prob"])
+            denom = ph_nv + pa_nv
+            if denom > 0:
+                dnb_mkt_probs = [round(ph_nv / denom, 5), round(pa_nv / denom, 5)]
+                for idx, sel_p in enumerate((float(p["home"]), float(p["away"]))):
+                    if rows[idx]["market_fair_prob"] is None:
+                        rows[idx]["market_fair_prob"] = dnb_mkt_probs[idx]
+                        rows[idx]["edge"] = round(sel_p - dnb_mkt_probs[idx], 5)
+                        rows[idx]["source"] = "espn_1x2_derived"
+        tables["dnb"] = {"rows": rows, "vig": vig}
+        _collect(rows)
+
+    # 3. BTTS
+    if "btts" in m_preds:
+        p = m_preds["btts"]
+        rows, vig = _eval_group(
+            "Ambos Anotan (BTTS)",
+            [
+                ("Sí anotan ambos", p["yes"], "odds_btts_yes"),
+                ("No anotan ambos", p["no"], "odds_btts_no"),
+            ],
+        )
+        tables["btts"] = {"rows": rows, "vig": vig}
+        _collect(rows)
+
+    # 4. Goles Totales (1.5, 2.5, 3.5)
+    if "total_goals" in m_preds:
+        p = m_preds["total_goals"]
+        tot_rows: list[dict[str, Any]] = []
+        for lbl, pkey, osuf in (("1.5", "over_15", "15"), ("2.5", "over_25", "25"), ("3.5", "over_35", "35")):
+            ov_p = float(p[pkey])
+            un_p = max(1.0 - ov_p, 1e-6)
+            r_pair, vig = _eval_group(
+                f"Total Goles {lbl}",
+                [
+                    (f"Más de {lbl}", ov_p, f"odds_total_over_{osuf}"),
+                    (f"Menos de {lbl}", un_p, f"odds_total_under_{osuf}"),
+                ],
+            )
+            tot_rows.extend(r_pair)
+            _collect(r_pair)
+        tables["total_goals"] = {"expected": p["expected"], "rows": tot_rows}
+
+    # 5. Goles por Equipo (Local y Visitante: 0.5, 1.5, 2.5)
+    for side_key, team_name, prefix in (
+        ("home_goals", home_name, "home"),
+        ("away_goals", away_name, "away"),
+    ):
+        if side_key in m_preds:
+            p = m_preds[side_key]
+            side_rows: list[dict[str, Any]] = []
+            for lbl, pkey, osuf in (("0.5", "over_05", "05"), ("1.5", "over_15", "15"), ("2.5", "over_25", "25")):
+                ov_p = float(p[pkey])
+                un_p = max(1.0 - ov_p, 1e-6)
+                r_pair, _ = _eval_group(
+                    f"Goles {team_name} {lbl}",
+                    [
+                        (f"Más de {lbl}", ov_p, f"odds_{prefix}_over_{osuf}"),
+                        (f"Menos de {lbl}", un_p, f"odds_{prefix}_under_{osuf}"),
+                    ],
+                )
+                side_rows.extend(r_pair)
+                _collect(r_pair)
+            tables[side_key] = {"expected": p["expected"], "rows": side_rows}
+
+    return tables, value_hits
+
+
+def collect_dashboard_data(
+    session: Session,
+    *,
+    sport_code: str = "football",
+    days_ahead: int = 7,
+    today: date | None = None,
+) -> dict[str, Any]:
+    """Recopila todos los datos verificados desde SQLite para renderizar el dashboard."""
+    ref_today = today or date.today()
+    now_utc = datetime.now(timezone.utc)
+    odds_cfg = get_sports_config().get("odds", {})
+    min_ev = float(odds_cfg.get("value_min_ev", 0.03))
+    min_edge = float(odds_cfg.get("value_min_edge", 0.02))
+
+    sport = session.scalar(select(Sport).where(Sport.code == sport_code))
+    if sport is None:
+        raise RuntimeError(f"Deporte '{sport_code}' no encontrado en SQLite.")
+
+    latest_prod = session.scalar(
+        select(ModelRun)
+        .where(ModelRun.sport_id == sport.id, ModelRun.run_type == "production")
+        .order_by(ModelRun.id.desc())
+    )
+
+    home_p = aliased(Participant)
+    away_p = aliased(Participant)
+
+    upcoming_rows = session.execute(
+        select(
+            Event.id,
+            Event.event_date,
+            Event.event_datetime_utc,
+            Event.status,
+            Event.home_score,
+            Event.away_score,
+            Event.home_id,
+            Event.away_id,
+            League.code.label("league_code"),
+            League.name.label("league_name"),
+            home_p.canonical_name.label("home_name"),
+            away_p.canonical_name.label("away_name"),
+        )
+        .join(League, League.id == Event.league_id)
+        .join(home_p, home_p.id == Event.home_id)
+        .join(away_p, away_p.id == Event.away_id)
+        .where(
+            Event.sport_id == sport.id,
+            Event.event_date >= ref_today,
+            Event.event_date <= ref_today + timedelta(days=days_ahead),
+        )
+        .order_by(Event.event_date, League.name, Event.id)
+    ).mappings().all()
+
+    event_ids = [int(r["id"]) for r in upcoming_rows]
+
+    preds_by_event: dict[int, dict[str, dict[str, Any]]] = {}
+    if latest_prod is not None and event_ids:
+        pred_rows = session.scalars(
+            select(Prediction).where(
+                Prediction.model_run_id == latest_prod.id,
+                Prediction.event_id.in_(event_ids),
+            )
+        ).all()
+        for pr in pred_rows:
+            preds_by_event.setdefault(pr.event_id, {})[pr.market] = dict(pr.prediction_json)
+
+    # Cargar Elo pre-partido y cuotas de mercado (category='odds')
+    elo_by_event: dict[int, dict[str, float]] = {}
+    odds_by_event: dict[int, dict[str, tuple[float, str]]] = {}
+    source_priority = {
+        "oddspapi_pinnacle": 4,
+        "oddspapi_bet365": 3,
+        "the_odds_api": 2,
+        "espn_draftkings": 1,
+    }
+
+    if event_ids:
+        stat_rows = session.execute(
+            select(
+                EventStat.event_id,
+                EventStat.side,
+                EventStat.category,
+                EventStat.metric_name,
+                EventStat.metric_value,
+                EventStat.source,
+            ).where(
+                EventStat.event_id.in_(event_ids),
+                EventStat.category.in_(["rating", "odds"]),
+            )
+        ).all()
+        for eid, side, cat, m_name, val, src in stat_rows:
+            eid_i = int(eid)
+            if cat == "rating" and m_name == "elo_pre":
+                elo_by_event.setdefault(eid_i, {})[str(side)] = round(float(val), 1)
+            elif cat == "odds":
+                ev_odds = odds_by_event.setdefault(eid_i, {})
+                prev = ev_odds.get(str(m_name))
+                new_prio = source_priority.get(str(src), 0)
+                old_prio = source_priority.get(prev[1], -1) if prev else -1
+                if new_prio >= old_prio:
+                    ev_odds[str(m_name)] = (float(val), str(src))
+
+    signals_by_event: dict[int, list[ContextSignal]] = {}
+    if event_ids:
+        sig_rows = session.scalars(
+            select(ContextSignal)
+            .where(ContextSignal.event_id.in_(event_ids))
+            .order_by(ContextSignal.id.desc())
+        ).all()
+        for sig in sig_rows:
+            signals_by_event.setdefault(sig.event_id, []).append(sig)
+
+    picks_by_event: dict[int, list[dict[str, Any]]] = {}
+    if latest_prod is not None and event_ids:
+        pick_rows = session.scalars(
+            select(PaperPick)
+            .where(
+                PaperPick.model_run_id == latest_prod.id,
+                PaperPick.event_id.in_(event_ids),
+                PaperPick.status != "void_leakage",
+            )
+            .order_by(PaperPick.ev.desc(), PaperPick.id.asc())
+        ).all()
+        for pk in pick_rows:
+            picks_by_event.setdefault(pk.event_id, []).append(
+                {
+                    "id": pk.id,
+                    "market": pk.market,
+                    "market_label": MARKET_LABELS.get(pk.market, pk.market),
+                    "selection": pk.selection,
+                    "selection_label": pk.selection_label,
+                    "odds_source": pk.odds_source,
+                    "model_prob": pk.model_prob,
+                    "market_odds": pk.market_odds,
+                    "market_fair_prob": pk.market_fair_prob,
+                    "edge": pk.edge,
+                    "ev": pk.ev,
+                    "stake_kelly": pk.stake_kelly,
+                    "stake_flat": pk.stake_flat,
+                    "status": pk.status,
+                    "pnl_kelly": pk.pnl_kelly,
+                    "pnl_flat": pk.pnl_flat,
+                }
+            )
+
+    matches: list[dict[str, Any]] = []
+    leagues_present: set[str] = set()
+    today_str = ref_today.isoformat()
+    today_count = 0
+    briefs_ok_count = 0
+    all_value_signals: list[dict[str, Any]] = []
+    all_active_picks: list[dict[str, Any]] = []
+    events_with_market_odds = 0
+
+    for r in upcoming_rows:
+        eid = int(r["id"])
+        ev_date_str = r["event_date"].isoformat()
+        is_today = ev_date_str == today_str
+        if is_today:
+            today_count += 1
+        leagues_present.add(str(r["league_name"]))
+
+        m_preds = preds_by_event.get(eid, {})
+        m_elo = elo_by_event.get(eid, {})
+        m_odds = odds_by_event.get(eid, {})
+        if m_odds:
+            events_with_market_odds += 1
+
+        value_tables, match_value_hits = _build_match_value_rows(
+            home_name=str(r["home_name"]),
+            away_name=str(r["away_name"]),
+            m_preds=m_preds,
+            m_odds=m_odds,
+            min_ev=min_ev,
+            min_edge=min_edge,
+        )
+        for vh in match_value_hits:
+            all_value_signals.append(
+                {
+                    "event_id": eid,
+                    "event_date": ev_date_str,
+                    "is_today": is_today,
+                    "league_name": str(r["league_name"]),
+                    "match": f"{r['home_name']} vs {r['away_name']}",
+                    **vh,
+                }
+            )
+
+        brief_data: dict[str, Any] | None = None
+        medical_home: list[dict[str, Any]] = []
+        medical_away: list[dict[str, Any]] = []
+        llm_alerts: list[dict[str, Any]] = []
+
+        for sig in signals_by_event.get(eid, []):
+            raw = sig.raw_json or {}
+            tier = raw.get("extraction_tier")
+            if sig.signal_type == "prematch_brief" and brief_data is None:
+                brief_data = {
+                    "status": raw.get("context_status", "UNAVAILABLE"),
+                    "headline": raw.get("headline") or sig.summary,
+                    "key_factors": raw.get("key_factors") or [],
+                    "missing_data_note": raw.get("missing_data_note"),
+                    "citations": raw.get("citations") or [],
+                    "provider": raw.get("provider", "unknown"),
+                    "model_name": raw.get("model_name", ""),
+                }
+                if brief_data["status"] == "OK":
+                    briefs_ok_count += 1
+            elif tier == "A_deterministic":
+                players = raw.get("players") or []
+                entry = {
+                    "source": raw.get("source", "official"),
+                    "impact_level": sig.impact_level,
+                    "source_url": sig.source_url,
+                    "players": players,
+                }
+                if raw.get("side") == "home" or sig.participant_id == r["home_id"]:
+                    medical_home.append(entry)
+                elif raw.get("side") == "away" or sig.participant_id == r["away_id"]:
+                    medical_away.append(entry)
+            elif tier == "B_llm_pydantic":
+                llm_alerts.append(
+                    {
+                        "side": raw.get("side", "match"),
+                        "participant_name": raw.get("participant_name", ""),
+                        "signal_type": sig.signal_type,
+                        "impact_level": sig.impact_level,
+                        "affected_players": raw.get("affected_players") or [],
+                        "summary": sig.summary,
+                        "evidence_quote": raw.get("evidence_quote", ""),
+                        "source_url": sig.source_url,
+                        "confidence": raw.get("confidence"),
+                    }
+                )
+
+        has_context = bool(
+            (brief_data and brief_data["status"] == "OK")
+            or medical_home
+            or medical_away
+            or llm_alerts
+        )
+
+        player_names = []
+        for grp in medical_home + medical_away:
+            player_names.extend(p.get("player_name", "") for p in grp.get("players", []))
+        for al in llm_alerts:
+            player_names.extend(al.get("affected_players", []))
+        search_blob = " ".join(
+            [
+                str(r["home_name"]),
+                str(r["away_name"]),
+                str(r["league_name"]),
+                *player_names,
+            ]
+        ).lower()
+
+        kickoff_utc = (
+            r["event_datetime_utc"].strftime("%H:%M UTC")
+            if r["event_datetime_utc"] is not None
+            else "Hora TBD"
+        )
+
+        ev_picks = picks_by_event.get(eid, [])
+        ev_kelly_exposure = round(sum(float(pk["stake_kelly"]) for pk in ev_picks), 2)
+        ev_flat_exposure = round(sum(float(pk["stake_flat"]) for pk in ev_picks), 2)
+        for pk in ev_picks:
+            all_active_picks.append(
+                {
+                    "event_id": eid,
+                    "event_date": ev_date_str,
+                    "is_today": is_today,
+                    "league_name": str(r["league_name"]),
+                    "match": f"{r['home_name']} vs {r['away_name']}",
+                    **pk,
+                }
+            )
+
+        # Lectura informativa más probable (sin stake) para partidos NO BET
+        most_probable: dict[str, Any] | None = None
+        best_prob = -1.0
+        for mk_key in ("1x2", "dnb", "btts", "total_goals"):
+            for row_item in value_tables.get(mk_key, {}).get("rows", []):
+                mp = float(row_item.get("model_prob") or 0.0)
+                if mp > best_prob and mp < 0.92:
+                    best_prob = mp
+                    most_probable = {
+                        "market_label": row_item["market_label"],
+                        "selection_label": row_item["selection_label"],
+                        "model_prob": mp,
+                        "market_odds": row_item.get("market_odds"),
+                    }
+
+        matches.append(
+            {
+                "event_id": eid,
+                "event_date": ev_date_str,
+                "is_today": is_today,
+                "kickoff_utc": kickoff_utc,
+                "status": str(r["status"]),
+                "league_code": str(r["league_code"]),
+                "league_name": str(r["league_name"]),
+                "home_name": str(r["home_name"]),
+                "away_name": str(r["away_name"]),
+                "home_score": r["home_score"],
+                "away_score": r["away_score"],
+                "elo_home": m_elo.get("home"),
+                "elo_away": m_elo.get("away"),
+                "predictions": m_preds,
+                "value_tables": value_tables,
+                "value_hits": sorted(match_value_hits, key=lambda x: -(x["ev"] or 0.0)),
+                "has_value": len(match_value_hits) > 0,
+                "picks": ev_picks,
+                "has_picks": len(ev_picks) > 0,
+                "kelly_exposure": ev_kelly_exposure,
+                "flat_exposure": ev_flat_exposure,
+                "most_probable": most_probable,
+                "odds_count": len(m_odds),
+                "brief": brief_data,
+                "medical_home": medical_home,
+                "medical_away": medical_away,
+                "llm_alerts": llm_alerts,
+                "has_context": has_context,
+                "search_blob": search_blob,
+            }
+        )
+
+    all_value_signals.sort(key=lambda x: (not x["is_today"], -(x["ev"] or 0.0)))
+    today_value_signals = [v for v in all_value_signals if v["is_today"]]
+    all_active_picks.sort(key=lambda x: (not x["is_today"], -(x["ev"] or 0.0)))
+    today_active_picks = [p for p in all_active_picks if p["is_today"]]
+
+    # Resumen Paper Trading + Curva SVG determinista
+    paper_summary = summarize_paper_trading(session, sport_code=sport_code)
+    staking_cfg = get_staking_config()
+
+    def _build_svg_curve(points: list[dict[str, Any]]) -> dict[str, Any]:
+        w, h, pad_x, pad_y = 640, 170, 36, 18
+        if len(points) < 2:
+            return {"has_data": False, "width": w, "height": h}
+        vals = [p["kelly"] for p in points] + [p["flat"] for p in points]
+        y_min = min(vals)
+        y_max = max(vals)
+        span = max(y_max - y_min, 5.0)
+        y_lo = y_min - span * 0.12
+        y_hi = y_max + span * 0.12
+        n = len(points) - 1
+
+        def _xy(idx: int, v: float) -> str:
+            x = pad_x + (idx / n) * (w - 2 * pad_x)
+            y = h - pad_y - ((v - y_lo) / (y_hi - y_lo)) * (h - 2 * pad_y)
+            return f"{x:.1f},{y:.1f}"
+
+        base_y = h - pad_y - ((staking_cfg["initial_bankroll_units"] - y_lo) / (y_hi - y_lo)) * (h - 2 * pad_y)
+        return {
+            "has_data": True,
+            "width": w,
+            "height": h,
+            "base_y": round(base_y, 1),
+            "y_max_label": f"{y_hi:.1f} u",
+            "y_min_label": f"{y_lo:.1f} u",
+            "kelly_poly": " ".join(_xy(i, p["kelly"]) for i, p in enumerate(points)),
+            "flat_poly": " ".join(_xy(i, p["flat"]) for i, p in enumerate(points)),
+        }
+
+    svg_curve = _build_svg_curve(paper_summary.get("equity_curve", []))
+
+    # === Tab 2: Auditoría de Modelos ===
+    leagues_by_id = {
+        lg.id: lg.name for lg in session.scalars(select(League).where(League.sport_id == sport.id))
+    }
+    eval_rows = session.execute(
+        select(
+            ModelRun.id,
+            ModelRun.model_name,
+            ModelRun.model_version,
+            ModelRun.run_type,
+            ModelRun.train_window_desc,
+            EvalMetric.league_id,
+            EvalMetric.market,
+            EvalMetric.metric_name,
+            EvalMetric.metric_value,
+            EvalMetric.n_samples,
+        )
+        .join(EvalMetric, EvalMetric.model_run_id == ModelRun.id)
+        .where(ModelRun.sport_id == sport.id)
+        .order_by(ModelRun.id)
+    ).all()
+
+    backtest_by_league: dict[str, dict[int, dict[str, Any]]] = {}
+    prod_audit_rows: dict[int, dict[str, Any]] = {}
+
+    for (
+        run_id,
+        m_name,
+        m_ver,
+        r_type,
+        win_desc,
+        lg_id,
+        market,
+        metric_name,
+        metric_val,
+        n_samp,
+    ) in eval_rows:
+        lg_label = leagues_by_id.get(lg_id, "Global") if lg_id is not None else "Global"
+        key = f"{market}.{metric_name}"
+
+        if r_type == "backtest":
+            bucket = backtest_by_league.setdefault(lg_label, {})
+            entry = bucket.setdefault(
+                run_id,
+                {
+                    "run_id": run_id,
+                    "model_name": m_name,
+                    "model_version": m_ver,
+                    "train_window": win_desc or "",
+                    "n_samples": n_samp,
+                    "metrics": {},
+                },
+            )
+            entry["metrics"][key] = float(metric_val)
+            if market == "1x2":
+                entry["n_samples"] = n_samp
+        elif r_type == "production" and lg_id is None:
+            entry = prod_audit_rows.setdefault(
+                run_id,
+                {
+                    "run_id": run_id,
+                    "model_name": m_name,
+                    "model_version": m_ver,
+                    "train_window": win_desc or "",
+                    "n_samples": n_samp,
+                    "metrics": {},
+                },
+            )
+            entry["metrics"][key] = float(metric_val)
+            if market == "1x2":
+                entry["n_samples"] = n_samp
+
+    key_cols = [
+        ("1x2.rps", "min"),
+        ("1x2.accuracy", "max"),
+        ("dnb.log_loss", "min"),
+        ("btts.log_loss", "min"),
+        ("total_goals.o25_log_loss", "min"),
+        ("total_goals.mae", "min"),
+        ("home_goals.mae", "min"),
+        ("away_goals.mae", "min"),
+    ]
+    audit_tables: dict[str, dict[str, Any]] = {}
+    for lg_label, runs_map in backtest_by_league.items():
+        ordered = sorted(runs_map.values(), key=lambda x: x["metrics"].get("1x2.rps", 99.0))
+        best_vals: dict[str, float] = {}
+        for col, mode in key_cols:
+            vals = [r["metrics"][col] for r in ordered if col in r["metrics"]]
+            if vals:
+                best_vals[col] = min(vals) if mode == "min" else max(vals)
+        audit_tables[lg_label] = {"rows": ordered, "best": best_vals}
+
+    ordered_audit_leagues = [
+        lg for lg in ["Global", *sorted(leagues_by_id.values())] if lg in audit_tables
+    ]
+
+    # Tabla dedicada de validación por los 5 mercados (Producción post-partido si existe, o referencia walk-forward)
+    prod_list = list(prod_audit_rows.values())
+    if prod_list:
+        val_src = prod_list[-1]
+        val_mode = "production_live"
+    else:
+        global_rows = audit_tables.get("Global", {}).get("rows", [])
+        val_src = next(
+            (r for r in global_rows if "ensemble_hybrid_per_league" in r["model_name"]),
+            global_rows[0] if global_rows else None,
+        )
+        val_mode = "walk_forward_benchmark"
+
+    market_validation_rows: list[dict[str, Any]] = []
+    if val_src is not None:
+        mt = val_src["metrics"]
+        ns = val_src["n_samples"]
+        market_validation_rows = [
+            {
+                "market": "1. Resultado Final (1X2)",
+                "n_samples": ns,
+                "accuracy": mt.get("1x2.accuracy"),
+                "brier": mt.get("1x2.brier"),
+                "log_loss": mt.get("1x2.log_loss"),
+                "extra_metric": f"RPS {mt['1x2.rps']:.4f}" if "1x2.rps" in mt else "—",
+            },
+            {
+                "market": "2. Sin Empate (DNB)",
+                "n_samples": ns,
+                "accuracy": mt.get("dnb.accuracy"),
+                "brier": mt.get("dnb.brier"),
+                "log_loss": mt.get("dnb.log_loss"),
+                "extra_metric": "Excluye empates",
+            },
+            {
+                "market": "3. Ambos Anotan (BTTS)",
+                "n_samples": ns,
+                "accuracy": mt.get("btts.accuracy"),
+                "brier": mt.get("btts.brier"),
+                "log_loss": mt.get("btts.log_loss"),
+                "extra_metric": "Sí / No",
+            },
+            {
+                "market": "4. Goles Totales (O/U 2.5)",
+                "n_samples": ns,
+                "accuracy": mt.get("total_goals.o25_accuracy"),
+                "brier": mt.get("total_goals.o25_brier"),
+                "log_loss": mt.get("total_goals.o25_log_loss"),
+                "extra_metric": f"MAE {mt['total_goals.mae']:.3f} g" if "total_goals.mae" in mt else "—",
+            },
+            {
+                "market": "5a. Goles Local (O/U 1.5)",
+                "n_samples": ns,
+                "accuracy": mt.get("home_goals.o15_accuracy"),
+                "brier": mt.get("home_goals.o15_brier"),
+                "log_loss": mt.get("home_goals.o15_log_loss"),
+                "extra_metric": f"MAE {mt['home_goals.mae']:.3f} g" if "home_goals.mae" in mt else "—",
+            },
+            {
+                "market": "5b. Goles Visitante (O/U 1.5)",
+                "n_samples": ns,
+                "accuracy": mt.get("away_goals.o15_accuracy"),
+                "brier": mt.get("away_goals.o15_brier"),
+                "log_loss": mt.get("away_goals.o15_log_loss"),
+                "extra_metric": f"MAE {mt['away_goals.mae']:.3f} g" if "away_goals.mae" in mt else "—",
+            },
+        ]
+
+    # === Tab 3: FinOps ===
+    usage_rows = session.execute(
+        select(
+            LlmUsageLog.provider,
+            LlmUsageLog.model_name,
+            LlmUsageLog.status,
+            func.count(LlmUsageLog.id),
+            func.coalesce(func.sum(LlmUsageLog.prompt_tokens), 0),
+            func.coalesce(func.sum(LlmUsageLog.completion_tokens), 0),
+            func.avg(LlmUsageLog.latency_ms),
+        )
+        .group_by(LlmUsageLog.provider, LlmUsageLog.model_name, LlmUsageLog.status)
+        .order_by(LlmUsageLog.provider, LlmUsageLog.status)
+    ).all()
+
+    finops_rows: list[dict[str, Any]] = []
+    total_llm_calls = 0
+    total_llm_ok = 0
+    total_tokens_in = 0
+    total_tokens_out = 0
+    for prov, mod, st, cnt, tok_in, tok_out, avg_lat in usage_rows:
+        cnt_i = int(cnt)
+        total_llm_calls += cnt_i
+        if st == "ok":
+            total_llm_ok += cnt_i
+        total_tokens_in += int(tok_in or 0)
+        total_tokens_out += int(tok_out or 0)
+        finops_rows.append(
+            {
+                "provider": prov,
+                "model_name": mod,
+                "status": st,
+                "calls": cnt_i,
+                "prompt_tokens": int(tok_in or 0),
+                "completion_tokens": int(tok_out or 0),
+                "avg_latency_ms": round(float(avg_lat), 0) if avg_lat is not None else 0,
+            }
+        )
+
+    total_finished = (
+        session.scalar(
+            select(func.count(Event.id)).where(Event.sport_id == sport.id, Event.status == "finished")
+        )
+        or 0
+    )
+    total_sealed_preds = (
+        session.scalar(
+            select(func.count(Prediction.id))
+            .join(ModelRun, ModelRun.id == Prediction.model_run_id)
+            .where(ModelRun.sport_id == sport.id, ModelRun.run_type == "production")
+        )
+        or 0
+    )
+
+    return {
+        "sport_code": sport.code,
+        "sport_name": sport.name,
+        "generated_at_utc": now_utc.strftime("%Y-%m-%d %H:%M UTC"),
+        "today_str": today_str,
+        "days_ahead": days_ahead,
+        "value_thresholds": {"min_ev_pct": round(min_ev * 100, 1), "min_edge_pct": round(min_edge * 100, 1)},
+        "latest_prod": {
+            "id": latest_prod.id,
+            "model_name": latest_prod.model_name,
+            "model_version": latest_prod.model_version,
+            "train_window": latest_prod.train_window_desc,
+            "created_at": latest_prod.created_at_utc.strftime("%Y-%m-%d %H:%M UTC"),
+        }
+        if latest_prod is not None
+        else None,
+        "kpis": {
+            "today_matches": today_count,
+            "upcoming_matches": len(matches),
+            "events_with_odds": events_with_market_odds,
+            "today_value_signals": len(today_value_signals),
+            "all_value_signals": len(all_value_signals),
+            "today_picks_count": len(today_active_picks),
+            "all_picks_count": len(all_active_picks),
+            "today_kelly_exposure": round(sum(float(p["stake_kelly"]) for p in today_active_picks), 2),
+            "all_kelly_exposure": round(sum(float(p["stake_kelly"]) for p in all_active_picks), 2),
+            "today_flat_exposure": round(sum(float(p["stake_flat"]) for p in today_active_picks), 2),
+            "all_flat_exposure": round(sum(float(p["stake_flat"]) for p in all_active_picks), 2),
+            "briefs_ok": briefs_ok_count,
+            "total_finished_history": int(total_finished),
+            "total_sealed_predictions": int(total_sealed_preds),
+            "rag_docs": _load_rag_doc_count(),
+            "llm_calls_total": total_llm_calls,
+            "llm_calls_ok": total_llm_ok,
+            "llm_tokens_total": total_tokens_in + total_tokens_out,
+        },
+        "staking_cfg": staking_cfg,
+        "paper_summary": paper_summary,
+        "svg_curve": svg_curve,
+        "active_picks": all_active_picks,
+        "today_active_picks": today_active_picks,
+        "market_validation_mode": val_mode,
+        "market_validation_rows": market_validation_rows,
+        "leagues": sorted(leagues_present),
+        "matches": matches,
+        "value_signals": all_value_signals,
+        "today_value_signals": today_value_signals,
+        "audit_leagues": ordered_audit_leagues,
+        "audit_tables": audit_tables,
+        "prod_audit_rows": prod_list,
+        "finops_rows": finops_rows,
+    }
+
+
+def render_dashboard_html(
+    session: Session,
+    *,
+    output_path: Path | str | None = None,
+    sport_code: str = "football",
+    days_ahead: int = 7,
+    today: date | None = None,
+    write_dated_snapshot: bool = False,
+) -> tuple[Path, dict[str, Any]]:
+    """Renderiza el Dashboard HTML autónomo a disco desde SQLite."""
+    data = collect_dashboard_data(
+        session,
+        sport_code=sport_code,
+        days_ahead=days_ahead,
+        today=today,
+    )
+    env = Environment(
+        loader=FileSystemLoader(str(TEMPLATES_DIR)),
+        autoescape=select_autoescape(["html", "xml", "j2"]),
+    )
+    template = env.get_template("dashboard.html.j2")
+    html_content = template.render(**data)
+
+    target = Path(output_path) if output_path is not None else DEFAULT_DASHBOARD_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(html_content, encoding="utf-8")
+
+    if write_dated_snapshot:
+        snap = target.parent / f"dashboard_{data['today_str']}.html"
+        snap.write_text(html_content, encoding="utf-8")
+
+    return target, data

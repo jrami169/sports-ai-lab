@@ -1,0 +1,116 @@
+name: Sports AI Lab — Daily Pipeline & Dashboard ($0 Cloud)
+
+on:
+  schedule:
+    # 12:00 UTC = 07:00 AM America/Bogota (horas antes de cualquier partido europeo)
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+    inputs:
+      days_ahead:
+        description: "Días futuros para fixtures, cuotas y predicciones"
+        required: false
+        default: "7"
+      skip_llm:
+        description: "Omitir llamadas LLM/RAG (solo ML + cuotas + dashboard)"
+        required: false
+        type: boolean
+        default: false
+      skip_odds:
+        description: "Omitir ingesta de cuotas"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: daily-sports-ai-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore SQLite DB & RAG state from rolling Release (db-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/cloud_state
+          if gh release view db-latest >/dev/null 2>&1; then
+            gh release download db-latest --dir output/cloud_state --pattern "sports_ai_lab.db.gz" --clobber
+            gh release download db-latest --dir output/cloud_state --pattern "rag_store.tar.gz" --clobber || true
+            python scripts/db_state_sync.py unpack --state-dir output/cloud_state
+          else
+            echo "::error::No existe el Release 'db-latest' con sports_ai_lab.db.gz. Sigue docs/despliegue_cloud_github.md para subir el snapshot inicial."
+            exit 1
+          fi
+
+      - name: Run daily Sports AI Lab pipeline (Audit -> Fixtures -> Odds -> Predict -> Picks -> Context -> Dashboard)
+        env:
+          DATABASE_URL: sqlite:///data/db/sports_ai_lab.db
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ODDSPAPI_API_KEY: ${{ secrets.ODDSPAPI_API_KEY }}
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+        run: |
+          ARGS="--days-ahead ${{ inputs.days_ahead || '7' }} --context-days-ahead 0"
+          if [ "${{ inputs.skip_llm }}" = "true" ]; then
+            ARGS="$ARGS --no-llm"
+          fi
+          if [ "${{ inputs.skip_odds }}" = "true" ]; then
+            ARGS="$ARGS --skip-odds"
+          fi
+          python scripts/run_daily_pipeline.py $ARGS
+
+      - name: Pack updated SQLite DB & RAG state
+        run: |
+          python scripts/db_state_sync.py pack --state-dir output/cloud_state
+
+      - name: Persist updated DB back to rolling Release (db-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view db-latest >/dev/null 2>&1; then
+            gh release create db-latest --title "Sports AI Lab Rolling DB State" --notes "Snapshot SQLite actualizado automáticamente por GitHub Actions."
+          fi
+          gh release upload db-latest output/cloud_state/sports_ai_lab.db.gz --clobber
+          if [ -f output/cloud_state/rag_store.tar.gz ]; then
+            gh release upload db-latest output/cloud_state/rag_store.tar.gz --clobber
+          fi
+
+      - name: Upload Dashboard HTML artifact for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: output/dashboard
+
+  deploy-pages:
+    needs: run-pipeline
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

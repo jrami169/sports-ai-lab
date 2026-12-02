@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+catboost_info/
+
+# Secrets & local configs
+.env
+*.env
+
+# Local databases, caches & generated outputs (preserve .gitkeep)
+data/raw/*
+!data/raw/.gitkeep
+data/db/*
+!data/db/.gitkeep
+data/cache/
+data/rag_store/*
+!data/rag_store/.gitkeep
+output/dashboard/*
+!output/dashboard/.gitkeep
+output/cloud_state/
+*.db.gz
+*.tar.gz
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/

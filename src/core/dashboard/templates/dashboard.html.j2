@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sports AI Lab — Análisis Deportivo y Valor</title>
+  <style>
+    :root {
+      --bg: #090e1a;
+      --surface: #111827;
+      --surface-2: #1a2335;
+      --surface-3: #0d1424;
+      --border: #233044;
+      --border-soft: rgba(148, 163, 184, 0.14);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --home: #10b981;
+      --draw: #f59e0b;
+      --away: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #f87171;
+      --radius: 14px;
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container { max-width: 1380px; margin: 0 auto; padding: 28px 22px 72px; }
+
+    /* Header limpio y profesional */
+    header.topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--border); margin-bottom: 24px;
+    }
+    .brand h1 {
+      margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.025em;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .brand p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .guide-btn {
+      background: rgba(56, 189, 248, 0.12);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .guide-btn:hover { background: rgba(56, 189, 248, 0.22); }
+    .updated-stamp { font-size: 0.8rem; color: var(--muted); }
+
+    /* Badges sobrios */
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px;
+      font-size: 0.74rem; font-weight: 600; border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    }
+    .badge.ok { border-color: rgba(34, 197, 94, 0.45); background: rgba(34, 197, 94, 0.14); color: #86efac; }
+    .badge.warn { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.14); color: #fcd34d; }
+    .badge.danger { border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
+    .badge.accent { border-color: rgba(56, 189, 248, 0.4); background: rgba(56, 189, 248, 0.12); color: #7dd3fc; }
+    .badge.muted { color: var(--muted); background: transparent; }
+
+    /* KPIs enfocados 100% en el análisis deportivo */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 24px; }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .kpi-label {
+      font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .kpi-value { font-size: 1.55rem; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
+
+    /* Tooltip informativo en métricas (usa #floating-tooltip para nunca recortarse en tablas) */
+    .help-tip {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: rgba(148, 163, 184, 0.2); color: #e2e8f0;
+      border: none; padding: 0; font-family: inherit;
+      font-size: 0.65rem; font-weight: 700; cursor: pointer; margin-left: 2px;
+      vertical-align: middle; text-transform: none;
+    }
+    .help-tip:hover, .help-tip:focus-visible {
+      background: var(--accent); color: #082f49; outline: none;
+    }
+    #floating-tooltip {
+      position: fixed;
+      z-index: 9999;
+      max-width: 260px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: #020617;
+      color: #f1f5f9;
+      border: 1px solid #38bdf8;
+      font-size: 0.78rem;
+      font-weight: 400;
+      line-height: 1.45;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+      pointer-events: none;
+      display: none;
+    }
+
+    /* Tabs principales (solo 3, claras) */
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+    .tab-btn {
+      background: transparent; color: var(--muted); border: 1px solid transparent;
+      border-radius: 10px; padding: 9px 16px; font-size: 0.92rem; font-weight: 600; cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); background: var(--surface); }
+    .tab-btn.active { background: var(--surface-2); border-color: var(--accent); color: #f8fafc; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Barra de filtros */
+    .filter-bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 16px; margin-bottom: 14px;
+    }
+    .filter-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pill-btn {
+      background: transparent; color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 5px 12px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .pill-btn:hover { color: var(--text); border-color: var(--accent); }
+    .pill-btn.active { background: var(--accent); color: #082f49; border-color: var(--accent); }
+    .search-input {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 7px 12px; font-size: 0.86rem; min-width: 220px;
+    }
+    .search-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+
+    .toolbar-row {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; margin-bottom: 16px; font-size: 0.84rem; color: var(--muted);
+    }
+
+    /* Callout explicativo compacto */
+    .info-strip {
+      background: rgba(56, 189, 248, 0.06);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      font-size: 0.83rem;
+      color: #cbd5e1;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+    }
+
+    /* Tarjetas de partidos */
+    .matches-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); gap: 20px; }
+    .match-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 20px; display: flex; flex-direction: column; gap: 14px;
+      min-width: 0; overflow: hidden;
+      content-visibility: auto; contain-intrinsic-size: 780px;
+    }
+    .match-card.has-value-card { border-color: rgba(34, 197, 94, 0.4); }
+    .match-card.hidden { display: none; }
+    .match-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.8rem; color: var(--muted); flex-wrap: wrap; }
+    .match-teams {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+      padding: 12px 16px; background: var(--surface-3); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .team-col { display: flex; flex-direction: column; min-width: 0; }
+    .team-col.away { text-align: right; }
+    .team-name { font-size: 1.12rem; font-weight: 700; overflow-wrap: anywhere; }
+    .team-elo { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .vs-pill { font-size: 0.74rem; font-weight: 700; color: var(--muted); padding: 4px 10px; border-radius: 6px; background: var(--surface-2); }
+
+    .market-panel {
+      background: var(--surface-3); border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px 14px; min-width: 0;
+    }
+    .market-panel-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    .market-panel-title { font-size: 0.79rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #e2e8f0; }
+    .market-panel-sub { font-size: 0.75rem; color: var(--muted); }
+    /* Tablas de mercados y valor (ajustadas para cero scroll horizontal en escritorio) */
+    .mini-table-wrap { width: 100%; overflow-x: visible; }
+    @media (max-width: 520px) { .mini-table-wrap { overflow-x: auto; } }
+    table.val-table { width: 100%; border-collapse: collapse; font-size: 0.77rem; font-variant-numeric: tabular-nums; }
+    table.val-table th, table.val-table td {
+      padding: 5px 4px; border-bottom: 1px solid var(--border-soft); text-align: right; white-space: nowrap;
+    }
+    table.val-table th:first-child, table.val-table td:first-child { text-align: left; white-space: normal; }
+    table.val-table th { color: var(--muted); font-size: 0.67rem; text-transform: uppercase; letter-spacing: 0.02em; }
+    table.val-table tr:last-child td { border-bottom: none; }
+    .odds-input {
+      width: 54px; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 3px 4px; font-size: 0.76rem; text-align: right; font-variant-numeric: tabular-nums;
+    }
+    .sub-team-block { margin-top: 12px; padding-top: 12px; border-top: 1px dashed rgba(148, 163, 184, 0.2); }
+    .sub-team-block:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
+
+    .prob-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-2); margin-bottom: 10px; }
+    .seg-home { background: var(--home); }
+    .seg-draw { background: var(--draw); }
+    .seg-away { background: var(--away); }
+    .odds-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    .odds-input.from-api { border-color: rgba(56, 189, 248, 0.45); background: rgba(56, 189, 248, 0.08); }
+    .ev-pos { color: #86efac; font-weight: 700; }
+    .ev-watch { color: #fcd34d; font-weight: 600; }
+    .ev-neg { color: var(--muted); }
+
+    /* Contexto y bajas del partido (limpio, sin jerga RAG/LLM) */
+    details.ctx-drawer { border-top: 1px solid var(--border); padding-top: 10px; }
+    details.ctx-drawer summary {
+      cursor: pointer; list-style: none; display: flex; justify-content: space-between;
+      align-items: center; font-size: 0.85rem; font-weight: 600; color: var(--accent); gap: 8px;
+    }
+    details.ctx-drawer summary::-webkit-details-marker { display: none; }
+    .ctx-body { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; font-size: 0.84rem; }
+    .alert-box { background: rgba(248, 113, 113, 0.1); border: 1px solid rgba(248, 113, 113, 0.35); border-radius: 8px; padding: 9px 11px; }
+    .brief-box { background: rgba(56, 189, 248, 0.06); border: 1px solid rgba(56, 189, 248, 0.22); border-radius: 8px; padding: 10px 12px; }
+    .brief-box h4 { margin: 0 0 6px; font-size: 0.88rem; }
+    .brief-box ul { margin: 0; padding-left: 18px; }
+    .brief-box li { margin-bottom: 4px; }
+    .med-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 560px) { .med-grid { grid-template-columns: 1fr; } }
+    .med-col { background: var(--surface-3); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+    .med-col h5 { margin: 0 0 6px; font-size: 0.76rem; color: var(--muted); text-transform: uppercase; }
+    .med-item { font-size: 0.79rem; padding: 4px 0; border-bottom: 1px dashed var(--border-soft); }
+    .med-item:last-child { border-bottom: none; }
+    .sources-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; font-size: 0.76rem; color: var(--muted); }
+    a { color: #7dd3fc; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Tablas generales */
+    .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 20px; }
+    table.data-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; font-variant-numeric: tabular-nums; }
+    table.data-table th, table.data-table td { padding: 10px 12px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    table.data-table th:first-child, table.data-table td:first-child, table.data-table th.left, table.data-table td.left { text-align: left; }
+    table.data-table th { background: var(--surface-2); color: var(--muted); font-size: 0.73rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    table.data-table tr:last-child td { border-bottom: none; }
+    table.data-table tr.hidden { display: none; }
+    tr.highlight-row { background: rgba(16, 185, 129, 0.08); }
+    td.best-cell { color: #86efac; font-weight: 700; }
+
+    /* Tarjetas explicativas en Rendimiento */
+    .glossary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 20px; }
+    .glossary-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; font-size: 0.82rem; }
+    .glossary-card strong { display: block; color: #7dd3fc; margin-bottom: 4px; font-size: 0.85rem; }
+    .glossary-card span { color: var(--muted); }
+
+    .section-title { font-size: 1.04rem; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .empty-state { background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); padding: 26px; text-align: center; color: var(--muted); }
+    .footer-note { margin-top: 32px; font-size: 0.78rem; color: var(--muted); text-align: center; border-top: 1px solid var(--border); padding-top: 16px; }
+
+    /* Modal nativo Guía de Métricas */
+    dialog.guide-modal {
+      background: var(--surface); color: var(--text); border: 1px solid var(--border);
+      border-radius: 16px; max-width: 780px; width: calc(100% - 32px); padding: 0;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    dialog.guide-modal::backdrop { background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(3px); }
+    .modal-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+    }
+    .modal-head h2 { margin: 0; font-size: 1.1rem; }
+    .modal-close {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 5px 11px; cursor: pointer; font-weight: 600;
+    }
+    .modal-body { padding: 18px 20px 22px; max-height: 75vh; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; font-size: 0.88rem; }
+    .metric-def { background: var(--surface-3); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .metric-def h4 { margin: 0 0 4px; color: #7dd3fc; font-size: 0.92rem; }
+    .metric-def p { margin: 0; color: #cbd5e1; }
+    .metric-def .example { margin-top: 6px; font-size: 0.8rem; color: var(--muted); }
+
+    /* Picks Sugeridos + Gestión de Stake + Paper Trading */
+    .picks-box {
+      background: rgba(34, 197, 94, 0.07);
+      border: 1px solid rgba(34, 197, 94, 0.32);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .picks-box-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-size: 0.8rem; font-weight: 700; color: #86efac; margin-bottom: 8px;
+    }
+    .pick-list { display: flex; flex-direction: column; gap: 6px; }
+    .pick-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      background: rgba(15, 23, 42, 0.72); border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 0.8rem;
+    }
+    .pick-row-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pick-row-right { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+    .stake-pill {
+      background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 6px; padding: 2px 7px; font-weight: 700; font-size: 0.76rem;
+    }
+    .flat-pill {
+      background: rgba(148, 163, 184, 0.12); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 6px; padding: 2px 7px; font-size: 0.75rem;
+    }
+    .no-bet-box {
+      background: rgba(148, 163, 184, 0.06);
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      font-size: 0.8rem; color: var(--muted);
+    }
+    .bankroll-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .curve-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px; margin-bottom: 20px;
+    }
+    .curve-legend { display: flex; gap: 16px; font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+    .curve-dot { display: inline-block; width: 10px; height: 10px; border-radius: 99px; margin-right: 5px; vertical-align: middle; }
+  </style>
+</head>
+<body>
+  {% macro render_val_rows(rows) %}
+    {% for r in rows %}
+    <tr class="val-row" data-model-prob="{{ '%.6f'|format(r.model_prob) }}">
+      <td><strong>{{ r.selection_label }}</strong></td>
+      <td>{{ "%.1f"|format(r.model_prob * 100) }}%</td>
+      <td style="color:#7dd3fc;">{{ "%.2f"|format(r.fair_odds) if r.fair_odds else "—" }}</td>
+      <td>
+        <input type="number" step="0.01" min="1.01" max="100"
+               class="odds-input {% if r.market_odds %}from-api{% endif %}"
+               value="{{ '%.2f'|format(r.market_odds) if r.market_odds else '' }}"
+               placeholder="—"
+               title="{% if r.source %}Cuota de mercado cargada (puedes editarla con la de tu casa){% else %}Escribe la cuota decimal para calcular Edge y EV al instante{% endif %}" />
+      </td>
+      <td class="cell-mfair">{{ "%.1f"|format(r.market_fair_prob * 100) ~ "%" if r.market_fair_prob is not none else "—" }}</td>
+      <td class="cell-edge">{% if r.edge is not none %}{{ "%+.1f"|format(r.edge * 100) }}%{% else %}—{% endif %}</td>
+      <td class="cell-ev {% if r.verdict == 'VALUE' %}ev-pos{% elif r.verdict == 'WATCH' %}ev-watch{% else %}ev-neg{% endif %}">
+        {% if r.ev is not none %}{{ "%+.1f"|format(r.ev * 100) }}%{% else %}—{% endif %}
+      </td>
+      <td class="cell-badge">
+        {% if r.verdict == 'VALUE' %}<span class="badge ok">VALOR</span>
+        {% elif r.verdict == 'WATCH' %}<span class="badge warn">OBSER.</span>
+        {% elif r.verdict == 'NO_VALUE' %}<span class="badge muted">NO</span>
+        {% else %}<span class="badge muted">—</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  {% endmacro %}
+
+  {% macro table_head(first_col='Selección') %}
+    <thead>
+      <tr>
+        <th>{{ first_col }}</th>
+        <th>Mod. <button type="button" class="help-tip" data-tip="Probabilidad estimada por nuestro modelo estadístico antes del partido.">?</button></th>
+        <th>Justa <button type="button" class="help-tip" data-tip="Cuota mínima sin margen (1 ÷ Probabilidad del Modelo). Si la casa paga más que esto, el valor esperado es positivo.">?</button></th>
+        <th>Cuota <button type="button" class="help-tip" data-tip="Cuota decimal ofrecida por el mercado. Las casillas azules llegan automáticas; puedes editar o escribir cualquier cuota.">?</button></th>
+        <th>Merc. <button type="button" class="help-tip" data-tip="Probabilidad real implícita del mercado tras quitar la comisión (margen/vig) de la casa.">?</button></th>
+        <th>Edge <button type="button" class="help-tip" data-tip="Ventaja probabilística: Prob. Modelo menos Prob. Mercado sin margen.">?</button></th>
+        <th>EV <button type="button" class="help-tip" data-tip="Valor Esperado = (Prob. Modelo × Cuota) − 1. Marcamos VALOR desde +3.0% con Edge ≥ +2.0%.">?</button></th>
+        <th>Señal</th>
+      </tr>
+    </thead>
+  {% endmacro %}
+
+  <div class="container">
+    <header class="topbar">
+      <div class="brand">
+        <h1>
+          <span>Sports AI Lab</span>
+          <span class="badge accent">{{ sport_name }}</span>
+        </h1>
+        <p>Análisis probabilístico, comparación frente al mercado y detección de valor en 5 mercados</p>
+      </div>
+      <div class="header-actions">
+        <span class="updated-stamp">Actualizado: {{ generated_at_utc }}</span>
+        <button class="guide-btn" id="open-guide-btn" type="button">? Guía de Métricas</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Partidos Hoy ({{ today_str }})</div>
+        <div class="kpi-value">{{ kpis.today_matches }}</div>
+        <div class="kpi-sub">{{ kpis.upcoming_matches }} programados en los próximos {{ days_ahead }} días</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">
+          <span>Picks Sugeridos Hoy</span>
+          <button type="button" class="help-tip" data-tip="Selecciones que pasan las 4 compuertas: EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}%, Edge ≥ +{{ (staking_cfg.min_edge * 100)|round(1) }}%, Prob. Modelo ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% y cuota entre {{ staking_cfg.min_odds }} y {{ staking_cfg.max_odds }}.">?</button>
+        </div>
+        <div class="kpi-value" style="color:#86efac;">{{ kpis.today_picks_count }}</div>
+        <div class="kpi-sub">Kelly: {{ "%.2f"|format(kpis.today_kelly_exposure) }} u · Flat: {{ "%.1f"|format(kpis.today_flat_exposure) }} u ({{ kpis.all_picks_count }} en {{ days_ahead }}d)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">
+          <span>Bankroll Virtual (100 u)</span>
+          <button type="button" class="help-tip" data-tip="Seguimiento simulado en unidades abstractas (inicio 100 u): compara Kelly Fraccional 0.25x (máx 5% por pick) frente a Flat 1.0 u.">?</button>
+        </div>
+        <div class="kpi-value" style="color:#7dd3fc;">{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</div>
+        <div class="kpi-sub">Flat: {{ "%.2f"|format(paper_summary.bankroll_flat) }} u · Liquidados: {{ paper_summary.settled_picks }} · Pendientes: {{ paper_summary.pending_picks }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Cobertura de Cuotas</div>
+        <div class="kpi-value">{{ kpis.events_with_odds }} / {{ kpis.upcoming_matches }}</div>
+        <div class="kpi-sub">Partidos con cuotas pre-partido en los 5 mercados</div>
+      </div>
+    </section>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="matches" role="tab">Jornada y Mercados ({{ matches|length }})</button>
+      <button class="tab-btn" data-tab="radar" role="tab">Picks y Stake ({{ active_picks|length }})</button>
+      <button class="tab-btn" data-tab="audit" role="tab">Rendimiento y Validación</button>
+    </nav>
+
+    <!-- ==================== TAB 1: JORNADA Y MERCADOS ==================== -->
+    <section id="tab-matches" class="tab-panel active">
+      <div class="info-strip">
+        <span>
+          <strong>Cómo leer el valor:</strong> si la <strong>Cuota Casa</strong> supera nuestra <strong>Cuota Justa</strong> con margen suficiente (<strong>EV ≥ +{{ value_thresholds.min_ev_pct }}%</strong> y <strong>Edge ≥ +{{ value_thresholds.min_edge_pct }}%</strong>), aparece <span class="badge ok">VALOR</span>. En cualquier casilla vacía puedes escribir la cuota de tu casa para calcularla al instante.
+        </span>
+        <button class="pill-btn" id="open-guide-inline" type="button">Ver explicación completa</button>
+      </div>
+
+      <div class="filter-bar">
+        <div class="filter-group" id="date-filters">
+          <button class="pill-btn {% if kpis.today_picks_count > 0 %}active{% endif %}" data-date="today">Hoy ({{ kpis.today_matches }})</button>
+          <button class="pill-btn {% if kpis.today_picks_count == 0 %}active{% endif %}" data-date="all">Próximos {{ days_ahead }} días ({{ matches|length }})</button>
+        </div>
+        <div class="filter-group" id="league-filters">
+          <button class="pill-btn active" data-league="all">Todas las ligas</button>
+          {% for lg in leagues %}
+            <button class="pill-btn" data-league="{{ lg }}">{{ lg }}</button>
+          {% endfor %}
+        </div>
+        <div class="filter-group">
+          <button class="pill-btn" id="picks-only-btn">Solo con Picks</button>
+          <button class="pill-btn" id="value-only-btn">Solo con VALOR</button>
+          <input type="search" id="search-box" class="search-input" placeholder="Buscar equipo o jugador..." />
+        </div>
+      </div>
+
+      <div class="toolbar-row">
+        <div id="match-counter"></div>
+        <div class="filter-group">
+          <button class="pill-btn active" id="view-cards-btn">Tarjetas Detalladas</button>
+          <button class="pill-btn" id="view-table-btn">Tabla Comparativa</button>
+          <button class="pill-btn" id="toggle-ctx-btn">Expandir novedades</button>
+        </div>
+      </div>
+
+      <!-- VISTA TABLA COMPARATIVA -->
+      <div id="summary-table-wrap" class="table-wrap" style="display:none;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Fecha · Liga</th>
+              <th class="left">Partido</th>
+              <th>1X2 (Local / Emp / Visita)</th>
+              <th>Sin Empate (DNB)</th>
+              <th>Ambos Anotan</th>
+              <th>Goles Esp. (Tot)</th>
+              <th>Más 2.5</th>
+              <th>Goles L — V</th>
+              <th>Mejor Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for m in matches %}
+            {% set p1x2 = m.predictions.get('1x2') %}
+            {% set pdnb = m.predictions.get('dnb') %}
+            {% set pbtts = m.predictions.get('btts') %}
+            {% set ptot = m.predictions.get('total_goals') %}
+            {% set phg = m.predictions.get('home_goals') %}
+            {% set pag = m.predictions.get('away_goals') %}
+            <tr class="summary-row"
+                data-is-today="{{ '1' if m.is_today else '0' }}"
+                data-league="{{ m.league_name }}"
+                data-has-val="{{ '1' if m.has_value else '0' }}"
+                data-has-picks="{{ '1' if m.has_picks else '0' }}"
+                data-search="{{ m.search_blob }}">
+              <td class="left">{{ m.event_date }} · <strong>{{ m.league_name }}</strong></td>
+              <td class="left"><strong>{{ m.home_name }}</strong> vs <strong>{{ m.away_name }}</strong></td>
+              <td>{% if p1x2 %}{{ "%.1f"|format(p1x2.home * 100) }}% / {{ "%.1f"|format(p1x2.draw * 100) }}% / {{ "%.1f"|format(p1x2.away * 100) }}%{% else %}—{% endif %}</td>
+              <td>{% if pdnb %}L {{ "%.1f"|format(pdnb.home * 100) }}% · V {{ "%.1f"|format(pdnb.away * 100) }}%{% else %}—{% endif %}</td>
+              <td>{% if pbtts %}{{ "%.1f"|format(pbtts.yes * 100) }}%{% else %}—{% endif %}</td>
+              <td>{% if ptot %}<strong>{{ "%.2f"|format(ptot.expected) }}</strong>{% else %}—{% endif %}</td>
+              <td>{% if ptot %}{{ "%.1f"|format(ptot.over_25 * 100) }}%{% else %}—{% endif %}</td>
+              <td>{% if phg and pag %}{{ "%.2f"|format(phg.expected) }} — {{ "%.2f"|format(pag.expected) }}{% else %}—{% endif %}</td>
+              <td>
+                {% if m.value_hits %}
+                  <span class="badge ok">{{ m.value_hits[0].selection_label }} ({{ "%+.1f"|format(m.value_hits[0].ev * 100) }}%)</span>
+                {% else %}<span class="badge muted">—</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <!-- VISTA TARJETAS DETALLADAS (5 MERCADOS SIN CORTES) -->
+      <div class="matches-grid" id="matches-grid">
+        {% for m in matches %}
+        {% set p1x2 = m.predictions.get('1x2') %}
+        {% set vt = m.value_tables %}
+        {% set total_med_players = (m.medical_home | map(attribute='players') | map('length') | sum) + (m.medical_away | map(attribute='players') | map('length') | sum) %}
+        <article class="match-card {% if m.has_value %}has-value-card{% endif %}"
+                 data-is-today="{{ '1' if m.is_today else '0' }}"
+                 data-league="{{ m.league_name }}"
+                 data-has-val="{{ '1' if m.has_value else '0' }}"
+                 data-has-picks="{{ '1' if m.has_picks else '0' }}"
+                 data-search="{{ m.search_blob }}">
+          <div class="match-head">
+            <span><strong>{{ m.league_name }}</strong> · {{ m.event_date }} · {{ m.kickoff_utc }}</span>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              {% if m.value_hits %}<span class="badge ok">{{ m.value_hits|length }} señal(es) VALOR</span>{% endif %}
+              {% if m.llm_alerts %}<span class="badge danger">Baja clave</span>{% endif %}
+              {% if total_med_players > 0 %}<span class="badge warn">{{ total_med_players }} lesionados/dudas</span>{% endif %}
+            </div>
+          </div>
+
+          <div class="match-teams">
+            <div class="team-col home">
+              <span class="team-name">{{ m.home_name }}</span>
+              <span class="team-elo">
+                Local{% if m.elo_home %} · Elo {{ "%.0f"|format(m.elo_home) }} <span class="help-tip" data-tip="Índice de fuerza relativa histórica del equipo. 1500 es el promedio; equipos top superan 1700.">?</span>{% endif %}
+              </span>
+            </div>
+            <span class="vs-pill">VS</span>
+            <div class="team-col away">
+              <span class="team-name">{{ m.away_name }}</span>
+              <span class="team-elo">Visitante{% if m.elo_away %} · Elo {{ "%.0f"|format(m.elo_away) }}{% endif %}</span>
+            </div>
+          </div>
+
+          <!-- PICKS SUGERIDOS CON GESTIÓN DE STAKE (O NO BET) -->
+          {% if m.picks %}
+          <div class="picks-box">
+            <div class="picks-box-head">
+              <span>Picks Sugeridos ({{ m.picks|length }}) · Filtro Prob ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% &amp; EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}%</span>
+              <span>Exposición partido: Kelly {{ "%.2f"|format(m.kelly_exposure) }} u · Flat {{ "%.1f"|format(m.flat_exposure) }} u</span>
+            </div>
+            <div class="pick-list">
+              {% for pk in m.picks %}
+              <div class="pick-row">
+                <div class="pick-row-left">
+                  <span class="badge ok">{{ pk.market_label }}</span>
+                  <strong>{{ pk.selection_label }}</strong>
+                  <span style="color:var(--muted);">Prob {{ "%.1f"|format(pk.model_prob * 100) }}% · Cuota {{ "%.2f"|format(pk.market_odds) }}</span>
+                </div>
+                <div class="pick-row-right">
+                  <span class="ev-pos">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                  <span class="stake-pill">Kelly {{ "%.2f"|format(pk.stake_kelly) }} u</span>
+                  <span class="flat-pill">Flat {{ "%.1f"|format(pk.stake_flat) }} u</span>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          {% else %}
+          <div class="no-bet-box">
+            <span><strong style="color:#cbd5e1;">NO BET (0 u)</strong> — Ningún mercado supera simultáneamente Prob ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}%, EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}% y cuota [{{ staking_cfg.min_odds }}–{{ staking_cfg.max_odds }}].</span>
+            {% if m.most_probable %}
+            <span>Lectura más probable (sin stake): <strong style="color:#7dd3fc;">{{ m.most_probable.selection_label }}</strong> ({{ "%.1f"|format(m.most_probable.model_prob * 100) }}%)</span>
+            {% endif %}
+          </div>
+          {% endif %}
+
+          <!-- 1. RESULTADO FINAL (1X2) -->
+          <div class="market-panel">
+            <div class="market-panel-head">
+              <span class="market-panel-title">1. Resultado Final (1X2)</span>
+              <span class="market-panel-sub">
+                {% if vt.get('1x2') and vt['1x2'].vig is not none %}Margen del mercado: {{ "%.1f"|format(vt['1x2'].vig * 100) }}%{% endif %}
+              </span>
+            </div>
+            {% if p1x2 %}
+              <div class="prob-bar">
+                <div class="seg-home" style="width: {{ (p1x2.home * 100)|round(1) }}%"></div>
+                <div class="seg-draw" style="width: {{ (p1x2.draw * 100)|round(1) }}%"></div>
+                <div class="seg-away" style="width: {{ (p1x2.away * 100)|round(1) }}%"></div>
+              </div>
+              <div class="mini-table-wrap">
+                <table class="val-table" data-group-vig="1">
+                  {{ table_head('Selección') }}
+                  <tbody>{{ render_val_rows(vt['1x2'].rows) }}</tbody>
+                </table>
+              </div>
+            {% endif %}
+          </div>
+
+          <!-- 2. GANADOR SIN EMPATE (DNB) -->
+          <div class="market-panel">
+            <div class="market-panel-head">
+              <span class="market-panel-title">2. Ganador Sin Empate (DNB) <span class="help-tip" data-tip="Draw No Bet: si el partido termina empatado, la selección se anula (reembolso). Mide quién gana condicionando a que haya ganador.">?</span></span>
+              <span class="market-panel-sub">
+                {% if vt.get('dnb') and vt['dnb'].vig is not none %}Margen: {{ "%.1f"|format(vt['dnb'].vig * 100) }}%{% else %}Editable con cuota de tu casa{% endif %}
+              </span>
+            </div>
+            {% if vt.get('dnb') %}
+            <div class="mini-table-wrap">
+              <table class="val-table" data-group-vig="1">
+                {{ table_head('Selección') }}
+                <tbody>{{ render_val_rows(vt['dnb'].rows) }}</tbody>
+              </table>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- 3. AMBOS EQUIPOS ANOTAN (BTTS) -->
+          <div class="market-panel">
+            <div class="market-panel-head">
+              <span class="market-panel-title">3. Ambos Equipos Anotan (BTTS) <span class="help-tip" data-tip="Both Teams To Score: probabilidad de que tanto el equipo local como el visitante marquen al menos 1 gol.">?</span></span>
+              <span class="market-panel-sub">
+                {% if vt.get('btts') and vt['btts'].vig is not none %}Margen: {{ "%.1f"|format(vt['btts'].vig * 100) }}%{% else %}Editable con cuota de tu casa{% endif %}
+              </span>
+            </div>
+            {% if vt.get('btts') %}
+            <div class="mini-table-wrap">
+              <table class="val-table" data-group-vig="1">
+                {{ table_head('Selección') }}
+                <tbody>{{ render_val_rows(vt['btts'].rows) }}</tbody>
+              </table>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- 4. GOLES TOTALES -->
+          <div class="market-panel">
+            <div class="market-panel-head">
+              <span class="market-panel-title">4. Goles Totales del Partido (1.5 / 2.5 / 3.5)</span>
+              {% if vt.get('total_goals') %}
+                <span class="badge accent">Goles esperados: {{ "%.2f"|format(vt['total_goals'].expected) }}</span>
+              {% endif %}
+            </div>
+            {% if vt.get('total_goals') %}
+            <div class="mini-table-wrap">
+              <table class="val-table" data-group-vig="0">
+                {{ table_head('Línea') }}
+                <tbody>{{ render_val_rows(vt['total_goals'].rows) }}</tbody>
+              </table>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- 5. GOLES POR EQUIPO -->
+          <div class="market-panel">
+            <div class="market-panel-head">
+              <span class="market-panel-title">5. Goles por Equipo (0.5 / 1.5 / 2.5)</span>
+              <span class="market-panel-sub">Goles individuales esperados y líneas Más/Menos</span>
+            </div>
+            {% if vt.get('home_goals') %}
+            <div class="sub-team-block">
+              <div style="font-size:0.82rem;font-weight:700;color:#6ee7b7;margin-bottom:6px;">
+                Local · {{ m.home_name }} — Esperados: {{ "%.2f"|format(vt['home_goals'].expected) }} goles
+              </div>
+              <div class="mini-table-wrap">
+                <table class="val-table" data-group-vig="0">
+                  {{ table_head('Línea') }}
+                  <tbody>{{ render_val_rows(vt['home_goals'].rows) }}</tbody>
+                </table>
+              </div>
+            </div>
+            {% endif %}
+            {% if vt.get('away_goals') %}
+            <div class="sub-team-block">
+              <div style="font-size:0.82rem;font-weight:700;color:#a5b4fc;margin-bottom:6px;">
+                Visitante · {{ m.away_name }} — Esperados: {{ "%.2f"|format(vt['away_goals'].expected) }} goles
+              </div>
+              <div class="mini-table-wrap">
+                <table class="val-table" data-group-vig="0">
+                  {{ table_head('Línea') }}
+                  <tbody>{{ render_val_rows(vt['away_goals'].rows) }}</tbody>
+                </table>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- NOVEDADES, LESIONES Y FUENTES -->
+          <details class="ctx-drawer">
+            <summary>
+              <span>
+                ▸ Novedades, Bajas y Parte Médico
+                {% if total_med_players > 0 %} ({{ total_med_players }} jugadores reportados){% endif %}
+              </span>
+              <span style="font-size:0.76rem;color:var(--muted);">
+                {% if m.brief and m.brief.status == 'OK' %}Resumen disponible{% elif total_med_players > 0 %}Solo parte médico{% else %}Sin novedades{% endif %}
+              </span>
+            </summary>
+            <div class="ctx-body">
+              {% for al in m.llm_alerts %}
+              <div class="alert-box">
+                <strong>{{ al.participant_name }}</strong>: {{ al.summary }}
+                {% if al.source_url %} · <a href="{{ al.source_url }}" target="_blank" rel="noopener noreferrer">Ver fuente</a>{% endif %}
+              </div>
+              {% endfor %}
+
+              {% if m.brief and m.brief.status == 'OK' %}
+              <div class="brief-box">
+                <h4>{{ m.brief.headline }}</h4>
+                {% if m.brief.key_factors %}
+                  <ul>{% for kf in m.brief.key_factors %}<li>{{ kf }}</li>{% endfor %}</ul>
+                {% endif %}
+                {% if m.brief.citations %}
+                  <div class="sources-list">
+                    <span>Fuentes consultadas:</span>
+                    {% for c in m.brief.citations %}
+                      {% if c.source_url %}
+                        <a href="{{ c.source_url }}" target="_blank" rel="noopener noreferrer">{{ c.source_name }}</a>
+                      {% else %}
+                        <span>{{ c.source_name }}</span>
+                      {% endif %}
+                    {% endfor %}
+                  </div>
+                {% endif %}
+              </div>
+              {% endif %}
+
+              {% if m.medical_home or m.medical_away %}
+              <div class="med-grid">
+                <div class="med-col">
+                  <h5>Bajas y dudas · {{ m.home_name }}</h5>
+                  {% if m.medical_home %}
+                    {% for grp in m.medical_home %}{% for pl in grp.players[:6] %}
+                      <div class="med-item">
+                        <strong>{{ pl.player_name }}</strong>
+                        ({% if pl.chance_next_round is defined and pl.chance_next_round is not none %}{{ pl.chance_next_round }}%{% elif pl.chance_pct is defined and pl.chance_pct is not none %}{{ pl.chance_pct }}%{% else %}?%{% endif %})
+                        — {{ (pl.news or pl.detail or '')[:95] }}
+                      </div>
+                    {% endfor %}{% endfor %}
+                  {% else %}<div class="med-item" style="color:var(--muted);">Sin bajas reportadas</div>{% endif %}
+                </div>
+                <div class="med-col">
+                  <h5>Bajas y dudas · {{ m.away_name }}</h5>
+                  {% if m.medical_away %}
+                    {% for grp in m.medical_away %}{% for pl in grp.players[:6] %}
+                      <div class="med-item">
+                        <strong>{{ pl.player_name }}</strong>
+                        ({% if pl.chance_next_round is defined and pl.chance_next_round is not none %}{{ pl.chance_next_round }}%{% elif pl.chance_pct is defined and pl.chance_pct is not none %}{{ pl.chance_pct }}%{% else %}?%{% endif %})
+                        — {{ (pl.news or pl.detail or '')[:95] }}
+                      </div>
+                    {% endfor %}{% endfor %}
+                  {% else %}<div class="med-item" style="color:var(--muted);">Sin bajas reportadas</div>{% endif %}
+                </div>
+              </div>
+              {% elif not (m.brief and m.brief.status == 'OK') and not m.llm_alerts %}
+                <div style="color:var(--muted);">Sin reportes de bajas o novedades confirmadas para este partido todavía.</div>
+              {% endif %}
+            </div>
+          </details>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: PICKS Y GESTIÓN DE STAKE ==================== -->
+    <section id="tab-radar" class="tab-panel">
+      <div class="section-title">
+        <span>Cartera de Picks Sellados (Prob ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% · EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}% · Edge ≥ +{{ (staking_cfg.min_edge * 100)|round(1) }}% · Cuota {{ staking_cfg.min_odds }}–{{ staking_cfg.max_odds }})</span>
+        <div class="filter-group" id="radar-date-filters">
+          <button class="pill-btn {% if today_active_picks %}active{% endif %}" data-rdate="today">Solo Hoy ({{ today_active_picks|length }})</button>
+          <button class="pill-btn {% if not today_active_picks %}active{% endif %}" data-rdate="all">Próximos {{ days_ahead }} días ({{ active_picks|length }})</button>
+        </div>
+      </div>
+
+      <div class="info-strip">
+        <span>
+          <strong>Gestión de stake activa:</strong> Bankroll virtual base <strong>100.0 u</strong> (sin moneda). Cada pick calcula <strong>Kelly Fraccional (0.25x, tope 5 %)</strong> y registra en paralelo <strong>Flat (1.0 u)</strong> para auditar la calidad pura del modelo. Los picks se sellan antes del pitazo inicial (cero fuga temporal).
+        </span>
+      </div>
+
+      {% if active_picks %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Fecha</th>
+              <th class="left">Liga · Partido</th>
+              <th class="left">Mercado · Selección</th>
+              <th>Prob.</th>
+              <th>Cuota</th>
+              <th>Edge</th>
+              <th>EV</th>
+              <th>Kelly <button type="button" class="help-tip" data-tip="Kelly Fraccional 0.25x con tope máximo de 5% del bankroll actual (en unidades abstractas).">?</button></th>
+              <th>Flat <button type="button" class="help-tip" data-tip="Auditoría paralela con 1.0 unidad fija por pick para medir rendimiento puro sin efecto de tamaño.">?</button></th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for pk in active_picks %}
+            <tr class="radar-row {% if pk.is_today %}highlight-row{% endif %}" data-is-today="{{ '1' if pk.is_today else '0' }}">
+              <td class="left">{{ pk.event_date }}{% if pk.is_today %} <span class="badge ok">HOY</span>{% endif %}</td>
+              <td class="left">{{ pk.league_name }} · <strong>{{ pk.match }}</strong></td>
+              <td class="left">{{ pk.market_label }} — <strong>{{ pk.selection_label }}</strong></td>
+              <td>{{ "%.1f"|format(pk.model_prob * 100) }}%</td>
+              <td><strong>{{ "%.2f"|format(pk.market_odds) }}</strong></td>
+              <td class="ev-pos">{% if pk.edge is not none %}{{ "%+.1f"|format(pk.edge * 100) }}%{% else %}—{% endif %}</td>
+              <td class="ev-pos">{{ "%+.1f"|format(pk.ev * 100) }}%</td>
+              <td><span class="stake-pill">{{ "%.2f"|format(pk.stake_kelly) }} u</span></td>
+              <td><span class="flat-pill">{{ "%.1f"|format(pk.stake_flat) }} u</span></td>
+              <td>
+                {% if pk.status == 'won' %}<span class="badge ok">GANADO</span>
+                {% elif pk.status == 'lost' %}<span class="badge danger">PERDIDO</span>
+                {% elif pk.status == 'void' %}<span class="badge warn">NULO</span>
+                {% else %}<span class="badge accent">PEND.</span>{% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">No hay picks sellados que superen las 4 compuertas de calidad en esta ventana.</div>
+      {% endif %}
+
+      {% if value_signals %}
+      <details style="margin-top:18px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px 16px;">
+        <summary style="cursor:pointer; font-weight:600; color:var(--muted); font-size:0.86rem;">
+          Ver todas las señales EV+ brutas ({{ value_signals|length }}, incluye cuotas extremas o Prob &lt; {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}% excluidas del stake)
+        </summary>
+        <div class="table-wrap" style="margin-top:12px;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="left">Fecha</th>
+                <th class="left">Liga · Partido</th>
+                <th class="left">Mercado · Selección</th>
+                <th>Prob.</th>
+                <th>Justa</th>
+                <th>Cuota</th>
+                <th>Edge</th>
+                <th>EV</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for vs in value_signals[:60] %}
+              <tr>
+                <td class="left">{{ vs.event_date }}</td>
+                <td class="left">{{ vs.league_name }} · <strong>{{ vs.match }}</strong></td>
+                <td class="left">{{ vs.market_label }} — <strong>{{ vs.selection_label }}</strong></td>
+                <td>{{ "%.1f"|format(vs.model_prob * 100) }}%</td>
+                <td style="color:#7dd3fc;">{{ "%.2f"|format(vs.fair_odds) }}</td>
+                <td><strong>{{ "%.2f"|format(vs.market_odds) }}</strong></td>
+                <td class="ev-pos">{{ "%+.1f"|format(vs.edge * 100) }}%</td>
+                <td class="ev-pos">{{ "%+.1f"|format(vs.ev * 100) }}%</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+      {% endif %}
+    </section>
+
+    <!-- ==================== TAB 3: RENDIMIENTO Y VALIDACIÓN ==================== -->
+    <section id="tab-audit" class="tab-panel">
+      <div class="section-title">
+        <span>Paper Trading — Gestión de Bankroll Virtual (Base 100.0 u · Kelly 0.25x máx 5% vs Flat 1.0 u)</span>
+      </div>
+
+      <div class="bankroll-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">
+            <span>Bankroll Kelly (0.25x · máx 5%)</span>
+            <button type="button" class="help-tip" data-tip="Saldo actual en unidades abstractas aplicando Kelly Fraccional 0.25x acotado al 5% por pick.">?</button>
+          </div>
+          <div class="kpi-value" style="color:#38bdf8;">{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</div>
+          <div class="kpi-sub">PnL: {{ "%+.2f"|format(paper_summary.pnl_kelly) }} u · ROI: {{ "%+.2f"|format(paper_summary.roi_kelly * 100) }}% · DD Máx: {{ "%.1f"|format(paper_summary.max_drawdown_kelly * 100) }}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">
+            <span>Auditoría Paralela Flat (1.0 u)</span>
+            <button type="button" class="help-tip" data-tip="Misma cartera apostando siempre 1.0 u fija por pick. Sirve para aislar la calidad del modelo del efecto del tamaño de apuesta.">?</button>
+          </div>
+          <div class="kpi-value" style="color:#a5b4fc;">{{ "%.2f"|format(paper_summary.bankroll_flat) }} u</div>
+          <div class="kpi-sub">PnL: {{ "%+.2f"|format(paper_summary.pnl_flat) }} u · ROI: {{ "%+.2f"|format(paper_summary.roi_flat * 100) }}% · DD Máx: {{ "%.1f"|format(paper_summary.max_drawdown_flat * 100) }}%</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">
+            <span>Yield &amp; Tasa de Acierto</span>
+            <button type="button" class="help-tip" data-tip="Yield = Ganancia neta ÷ Total unidades apostadas. Mide la eficiencia real sobre el capital rotado.">?</button>
+          </div>
+          <div class="kpi-value" style="color:#86efac;">
+            {% if paper_summary.yield_kelly is not none %}{{ "%+.2f"|format(paper_summary.yield_kelly * 100) }}%{% else %}Pendiente{% endif %}
+          </div>
+          <div class="kpi-sub">
+            Acierto: {% if paper_summary.win_rate is not none %}{{ "%.1f"|format(paper_summary.win_rate * 100) }}% ({{ paper_summary.won }}G / {{ paper_summary.lost }}P / {{ paper_summary.void }}N){% else %}0 liquidados ({{ paper_summary.pending_picks }} pend.){% endif %}
+          </div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">
+            <span>CLV Medio (Closing Line Value)</span>
+            <button type="button" class="help-tip" data-tip="Mide si tomamos mejores cuotas que la cuota de cierre justo antes del pitazo inicial: (Cuota tomada ÷ Cuota cierre) − 1. Un CLV positivo sostenido valida ventaja real.">?</button>
+          </div>
+          <div class="kpi-value" style="color:#fde68a;">
+            {% if paper_summary.avg_clv_pct is not none %}{{ "%+.2f"|format(paper_summary.avg_clv_pct * 100) }}%{% else %}N/D{% endif %}
+          </div>
+          <div class="kpi-sub">Se actualiza automáticamente al cerrar cada jornada</div>
+        </div>
+      </div>
+
+      <div class="curve-card">
+        <div style="font-size:0.86rem; font-weight:700; margin-bottom:8px;">Curva de Evolución del Bankroll (u)</div>
+        {% if svg_curve.has_data %}
+        <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:170px; display:block;">
+          <line x1="36" y1="{{ svg_curve.base_y }}" x2="{{ svg_curve.width - 36 }}" y2="{{ svg_curve.base_y }}" stroke="#334155" stroke-dasharray="4 4" stroke-width="1"/>
+          <polyline fill="none" stroke="#818cf8" stroke-width="2" points="{{ svg_curve.flat_poly }}"/>
+          <polyline fill="none" stroke="#38bdf8" stroke-width="2.5" points="{{ svg_curve.kelly_poly }}"/>
+          <text x="4" y="16" fill="#94a3b8" font-size="10">{{ svg_curve.y_max_label }}</text>
+          <text x="4" y="{{ svg_curve.height - 6 }}" fill="#94a3b8" font-size="10">{{ svg_curve.y_min_label }}</text>
+        </svg>
+        <div class="curve-legend">
+          <span><span class="curve-dot" style="background:#38bdf8;"></span>Kelly 0.25x (máx 5%)</span>
+          <span><span class="curve-dot" style="background:#818cf8;"></span>Flat (1.0 u)</span>
+          <span>Línea punteada: Base 100.0 u</span>
+        </div>
+        {% else %}
+        <div style="color:var(--muted); font-size:0.84rem; padding:12px 0;">
+          La curva comparativa Kelly vs Flat se dibujará automáticamente en cuanto se liquiden los primeros <strong>{{ paper_summary.pending_picks }} picks sellados</strong> tras finalizar los partidos de hoy.
+        </div>
+        {% endif %}
+      </div>
+
+      {% if market_validation_rows %}
+      <div class="section-title" style="margin-top:20px;">
+        <span>
+          Validación por los 5 Mercados
+          {% if market_validation_mode == 'production_live' %}
+            <span class="badge ok">Post-Partido en Vivo</span>
+          {% else %}
+            <span class="badge accent">Referencia Walk-Forward (se actualizará con partidos cerrados en vivo)</span>
+          {% endif %}
+        </span>
+      </div>
+      <div class="table-wrap" style="margin-bottom:20px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Mercado</th>
+              <th>Partidos</th>
+              <th>Acierto ↑</th>
+              <th>Brier Score ↓ <button type="button" class="help-tip" data-tip="Error cuadrático medio de las probabilidades (0 es perfecto, 0.25 es azar en mercados de 2 opciones). Menor es mejor.">?</button></th>
+              <th>Log-Loss ↓ <button type="button" class="help-tip" data-tip="Penaliza predicciones seguras que fallan. Por debajo de 0.693 supera al azar en mercados binarios. Menor es mejor.">?</button></th>
+              <th>Métrica Clave</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for mv in market_validation_rows %}
+            <tr>
+              <td class="left"><strong>{{ mv.market }}</strong></td>
+              <td>{{ mv.n_samples }}</td>
+              <td>{% if mv.accuracy is not none %}{{ "%.2f"|format(mv.accuracy * 100) }}%{% else %}—{% endif %}</td>
+              <td>{% if mv.brier is not none %}{{ "%.5f"|format(mv.brier) }}{% else %}—{% endif %}</td>
+              <td>{% if mv.log_loss is not none %}{{ "%.5f"|format(mv.log_loss) }}{% else %}—{% endif %}</td>
+              <td>{{ mv.extra_metric }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      {% if paper_summary.by_market %}
+      <div class="section-title" style="margin-top:20px;">
+        <span>Rendimiento Post-Partido de Paper Picks por Mercado</span>
+      </div>
+      <div class="table-wrap" style="margin-bottom:20px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Mercado</th>
+              <th>Picks</th>
+              <th>G / P / N</th>
+              <th>Acierto</th>
+              <th>PnL Kelly</th>
+              <th>Yield Kelly</th>
+              <th>PnL Flat</th>
+              <th>Yield Flat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for bm in paper_summary.by_market %}
+            <tr>
+              <td class="left"><strong>{{ bm.label }}</strong></td>
+              <td>{{ bm.total }}</td>
+              <td>{{ bm.won }} / {{ bm.lost }} / {{ bm.void }}</td>
+              <td>{% if bm.win_rate is not none %}{{ "%.1f"|format(bm.win_rate * 100) }}%{% else %}—{% endif %}</td>
+              <td class="{% if bm.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bm.pnl_kelly) }} u</td>
+              <td>{% if bm.yield_kelly is not none %}{{ "%+.1f"|format(bm.yield_kelly * 100) }}%{% else %}—{% endif %}</td>
+              <td class="{% if bm.pnl_flat >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(bm.pnl_flat) }} u</td>
+              <td>{% if bm.yield_flat is not none %}{{ "%+.1f"|format(bm.yield_flat * 100) }}%{% else %}—{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      {% if paper_summary.recent_settled %}
+      <div class="section-title" style="margin-top:20px;">
+        <span>Últimos Picks Liquidados Post-Partido</span>
+      </div>
+      <div class="table-wrap" style="margin-bottom:22px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Fecha</th>
+              <th class="left">Partido (Marcador)</th>
+              <th class="left">Pick</th>
+              <th>Cuota</th>
+              <th>Kelly</th>
+              <th>Resultado</th>
+              <th>PnL Kelly</th>
+              <th>PnL Flat</th>
+              <th>CLV</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for sp in paper_summary.recent_settled %}
+            <tr>
+              <td class="left">{{ sp.event_date }}</td>
+              <td class="left"><strong>{{ sp.match_label }}</strong> ({{ sp.score }})</td>
+              <td class="left">{{ sp.market_label }} · {{ sp.selection_label }}</td>
+              <td>{{ "%.2f"|format(sp.market_odds) }}</td>
+              <td>{{ "%.2f"|format(sp.stake_kelly) }} u</td>
+              <td>
+                {% if sp.status == 'won' %}<span class="badge ok">GANADO</span>
+                {% elif sp.status == 'lost' %}<span class="badge danger">PERDIDO</span>
+                {% else %}<span class="badge warn">NULO</span>{% endif %}
+              </td>
+              <td class="{% if sp.pnl_kelly >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(sp.pnl_kelly) }} u</td>
+              <td class="{% if sp.pnl_flat >= 0 %}ev-pos{% else %}ev-neg{% endif %}">{{ "%+.2f"|format(sp.pnl_flat) }} u</td>
+              <td>{% if sp.clv_pct is not none %}{{ "%+.1f"|format(sp.clv_pct * 100) }}%{% else %}—{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+
+      <div class="section-title" style="margin-top:20px;">
+        <span>Comparativa Histórica de Modelos (Walk-Forward 2023–2026)</span>
+      </div>
+
+      <div class="glossary-grid">
+        <div class="glossary-card">
+          <strong>1X2 RPS (Ranked Probability Score) · Menor es mejor</strong>
+          <span>Mide la calidad real de las probabilidades en Local/Empate/Visita. Un modelo al azar da ~0.222; por debajo de 0.196 es competitivo frente al mercado.</span>
+        </div>
+        <div class="glossary-card">
+          <strong>Log-Loss (DNB, BTTS, Más 2.5) · Menor es mejor</strong>
+          <span>Penaliza cuando el modelo está muy seguro y falla. Por debajo de 0.693 supera al azar (50/50); cuanto más bajo, mejor calibrado está.</span>
+        </div>
+        <div class="glossary-card">
+          <strong>MAE en Goles · Menor es mejor</strong>
+          <span>Error promedio absoluto en goles predichos frente a los goles reales del partido (ej. 1.28 goles en el total del partido, 0.84 en goles de visita).</span>
+        </div>
+        <div class="glossary-card">
+          <strong>Precisión 1X2 (Acc) · Mayor es mejor</strong>
+          <span>Porcentaje de partidos donde el resultado más probable del modelo acertó. En fútbol europeo (con ~26% de empates), superar el 53% es sólido.</span>
+        </div>
+      </div>
+
+      <div class="filter-bar">
+        <div class="filter-group" id="audit-league-filters">
+          {% for lg in audit_leagues %}
+            <button class="pill-btn {% if loop.first %}active{% endif %}" data-audit-league="{{ lg }}">{{ lg }}</button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% for lg in audit_leagues %}
+      {% set tbl = audit_tables[lg] %}
+      <div class="table-wrap audit-table-panel" data-audit-panel="{{ lg }}" {% if not loop.first %}style="display:none"{% endif %}>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="left">Modelo evaluado</th><th>Partidos</th><th>1X2 RPS ↓</th><th>Precisión 1X2 ↑</th>
+              <th>DNB Log-Loss ↓</th><th>BTTS Log-Loss ↓</th><th>Más 2.5 Log-Loss ↓</th><th>Error TotG ↓</th><th>Error Local ↓</th><th>Error Visita ↓</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in tbl.rows %}
+            {% set mt = row.metrics %}
+            <tr class="{% if 'ensemble' in row.model_name %}highlight-row{% endif %}">
+              <td class="left">
+                <strong>{{ row.model_name }}</strong>
+                {% if 'ensemble_hybrid_per_league' in row.model_name %} <span class="badge ok">Modelo Activo</span>{% endif %}
+              </td>
+              <td>{{ row.n_samples }}</td>
+              <td class="{% if mt.get('1x2.rps') == tbl.best.get('1x2.rps') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('1x2.rps', 0)) }}</td>
+              <td class="{% if mt.get('1x2.accuracy') == tbl.best.get('1x2.accuracy') %}best-cell{% endif %}">{{ "%.2f"|format(mt.get('1x2.accuracy', 0) * 100) }}%</td>
+              <td class="{% if mt.get('dnb.log_loss') == tbl.best.get('dnb.log_loss') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('dnb.log_loss', 0)) }}</td>
+              <td class="{% if mt.get('btts.log_loss') == tbl.best.get('btts.log_loss') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('btts.log_loss', 0)) }}</td>
+              <td class="{% if mt.get('total_goals.o25_log_loss') == tbl.best.get('total_goals.o25_log_loss') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('total_goals.o25_log_loss', 0)) }}</td>
+              <td class="{% if mt.get('total_goals.mae') == tbl.best.get('total_goals.mae') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('total_goals.mae', 0)) }}</td>
+              <td class="{% if mt.get('home_goals.mae') == tbl.best.get('home_goals.mae') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('home_goals.mae', 0)) }}</td>
+              <td class="{% if mt.get('away_goals.mae') == tbl.best.get('away_goals.mae') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('away_goals.mae', 0)) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endfor %}
+
+      {% if prod_audit_rows %}
+      <div class="section-title" style="margin-top:24px;">
+        <span>Seguimiento en Vivo (Partidos Cerrados de Esta Temporada)</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th class="left">Versión</th><th>Partidos Cerrados</th><th>1X2 RPS ↓</th><th>Precisión 1X2 ↑</th><th>DNB Log-Loss ↓</th><th>BTTS Log-Loss ↓</th><th>Error TotG ↓</th></tr>
+          </thead>
+          <tbody>
+            {% for r in prod_audit_rows %}
+            {% set mt = r.metrics %}
+            <tr>
+              <td class="left"><strong>{{ r.model_name }}</strong></td>
+              <td>{{ r.n_samples }}</td>
+              <td>{{ "%.5f"|format(mt.get('1x2.rps', 0)) }}</td>
+              <td>{{ "%.2f"|format(mt.get('1x2.accuracy', 0) * 100) }}%</td>
+              <td>{{ "%.5f"|format(mt.get('dnb.log_loss', 0)) }}</td>
+              <td>{{ "%.5f"|format(mt.get('btts.log_loss', 0)) }}</td>
+              <td>{{ "%.5f"|format(mt.get('total_goals.mae', 0)) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
+
+    <footer class="footer-note">
+      Sports AI Lab · Análisis estadístico deportivo con fines académicos e informativos.
+    </footer>
+  </div>
+
+  <div id="floating-tooltip" role="tooltip"></div>
+
+  <!-- MODAL GUÍA DE MÉTRICAS -->
+  <dialog class="guide-modal" id="guide-modal">
+    <div class="modal-head">
+      <h2>Guía Rápida: Qué Significa Cada Métrica</h2>
+      <button class="modal-close" id="close-guide-btn" type="button">Cerrar</button>
+    </div>
+    <div class="modal-body">
+      <div class="metric-def">
+        <h4>Probabilidad del Modelo (%) y Cuota Justa</h4>
+        <p>Es la probabilidad que estima nuestro modelo combinando modelos estadísticos de goles y aprendizaje automático. La <strong>Cuota Justa</strong> es simplemente <code>1 ÷ Probabilidad</code>: representa la cuota mínima a partir de la cual esa selección empieza a ser rentable a largo plazo.</p>
+        <div class="example">Ejemplo: si el modelo da 50.0%, la Cuota Justa es 2.00. Si la casa ofrece 2.15, paga por encima de lo justo.</div>
+      </div>
+      <div class="metric-def">
+        <h4>Probabilidad del Mercado sin Margen (Merc. s/vig)</h4>
+        <p>Las cuotas de las casas incluyen una comisión oculta (margen o <em>vig</em>, usualmente entre 4% y 7%). Aquí eliminamos ese margen para saber qué probabilidad real le asigna el mercado a cada resultado.</p>
+      </div>
+      <div class="metric-def">
+        <h4>Edge (Ventaja Probabilística)</h4>
+        <p>Diferencia directa entre lo que estima nuestro modelo y lo que estima el mercado limpio: <code>Edge = Prob. Modelo − Merc. s/vig</code>. Un Edge positivo indica que el modelo ve más probable ese escenario que el mercado.</p>
+      </div>
+      <div class="metric-def">
+        <h4>EV — Valor Esperado (%)</h4>
+        <p>Mide la ganancia o pérdida promedio esperada a largo plazo sobre la cuota real ofrecida (ya incluyendo el margen de la casa): <code>EV = (Prob. Modelo × Cuota Casa) − 1</code>.</p>
+        <div class="example">Semáforo: <span class="badge ok">VALOR</span> si EV ≥ +{{ value_thresholds.min_ev_pct }}% y Edge ≥ +{{ value_thresholds.min_edge_pct }}% · <span class="badge warn">OBSER.</span> si EV está entre 0% y +{{ value_thresholds.min_ev_pct }}% · <span class="badge muted">NO</span> si EV ≤ 0%.</div>
+      </div>
+      <div class="metric-def">
+        <h4>Elo y los 5 Mercados</h4>
+        <p><strong>Elo</strong> mide la fuerza histórica relativa de cada club (1500 = promedio; &gt;1700 = élite). <strong>1X2</strong> es resultado final; <strong>DNB</strong> (Draw No Bet) anula el empate; <strong>BTTS</strong> mide si anotan ambos equipos; <strong>Goles Totales</strong> y <strong>Goles por Equipo</strong> proyectan goles esperados y probabilidad de superar/quedar debajo de cada línea.</p>
+      </div>
+      <div class="metric-def">
+        <h4>Gestión de Stake: Kelly Fraccional (0.25x · máx 5%) vs Flat (1.0 u)</h4>
+        <p>El <strong>Filtro Anti-Longshot</strong> exige simultáneamente <code>EV ≥ +{{ (staking_cfg.min_ev * 100)|round(1) }}%</code>, <code>Edge ≥ +{{ (staking_cfg.min_edge * 100)|round(1) }}%</code>, <code>Prob. Modelo ≥ {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}%</code> y cuota entre <code>{{ staking_cfg.min_odds }}</code> y <code>{{ staking_cfg.max_odds }}</code>. <strong>Kelly Fraccional (0.25x)</strong> ajusta el tamaño de la apuesta al tamaño de la ventaja con un tope estricto del 5% del bankroll virtual (base 100 u), mientras <strong>Flat (1.0 u)</strong> audita en paralelo la calidad pura de las selecciones. <strong>Yield</strong> mide la ganancia sobre el volumen apostado y <strong>CLV</strong> verifica si tomamos mejores cuotas que el cierre del mercado.</p>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (function () {
+      const MIN_EV = {{ value_thresholds.min_ev_pct / 100.0 }};
+      const MIN_EDGE = {{ value_thresholds.min_edge_pct / 100.0 }};
+
+      // Global floating tooltip (hover, focus & click — never clipped by overflow)
+      const tooltipEl = document.getElementById('floating-tooltip');
+      let pinnedTipBtn = null;
+
+      function showTooltip(btn) {
+        if (!tooltipEl) return;
+        const text = btn.getAttribute('data-tip');
+        if (!text) return;
+        tooltipEl.textContent = text;
+        tooltipEl.style.display = 'block';
+        const rect = btn.getBoundingClientRect();
+        const ttRect = tooltipEl.getBoundingClientRect();
+        let top = rect.top - ttRect.height - 8;
+        if (top < 8) top = rect.bottom + 8;
+        let left = rect.left + rect.width / 2 - ttRect.width / 2;
+        left = Math.max(8, Math.min(left, window.innerWidth - ttRect.width - 8));
+        tooltipEl.style.top = top + 'px';
+        tooltipEl.style.left = left + 'px';
+      }
+
+      function hideTooltip() {
+        if (tooltipEl) tooltipEl.style.display = 'none';
+        pinnedTipBtn = null;
+      }
+
+      document.querySelectorAll('.help-tip').forEach((btn) => {
+        btn.addEventListener('mouseenter', () => showTooltip(btn));
+        btn.addEventListener('mouseleave', () => { if (pinnedTipBtn !== btn) hideTooltip(); });
+        btn.addEventListener('focus', () => showTooltip(btn));
+        btn.addEventListener('blur', () => { if (pinnedTipBtn !== btn) hideTooltip(); });
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (pinnedTipBtn === btn) {
+            hideTooltip();
+          } else {
+            pinnedTipBtn = btn;
+            showTooltip(btn);
+          }
+        });
+      });
+      document.addEventListener('click', () => hideTooltip());
+      window.addEventListener('scroll', () => hideTooltip(), true);
+
+      // Modal Guía de Métricas
+      const modal = document.getElementById('guide-modal');
+      const openBtns = [document.getElementById('open-guide-btn'), document.getElementById('open-guide-inline')];
+      openBtns.forEach((b) => { if (b && modal) b.addEventListener('click', () => modal.showModal()); });
+      const closeBtn = document.getElementById('close-guide-btn');
+      if (closeBtn && modal) closeBtn.addEventListener('click', () => modal.close());
+      if (modal) {
+        modal.addEventListener('click', (e) => { if (e.target === modal) modal.close(); });
+      }
+
+      // Main tabs
+      const tabBtns = document.querySelectorAll('.tab-btn');
+      const tabPanels = document.querySelectorAll('.tab-panel');
+      tabBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          tabBtns.forEach((b) => b.classList.remove('active'));
+          tabPanels.forEach((p) => p.classList.remove('active'));
+          btn.classList.add('active');
+          document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+        });
+      });
+
+      // Match filters
+      let dateFilter = '{{ "today" if kpis.today_picks_count > 0 else "all" }}';
+      let leagueFilter = 'all';
+      let valOnly = false;
+      let picksOnly = false;
+      let searchTerm = '';
+
+      const cards = Array.from(document.querySelectorAll('.match-card'));
+      const summaryRows = Array.from(document.querySelectorAll('.summary-row'));
+      const counter = document.getElementById('match-counter');
+
+      function matchesFilters(el) {
+        const matchDate = dateFilter === 'all' || el.dataset.isToday === '1';
+        const matchLeague = leagueFilter === 'all' || el.dataset.league === leagueFilter;
+        const matchVal = !valOnly || el.dataset.hasVal === '1';
+        const matchPicks = !picksOnly || el.dataset.hasPicks === '1';
+        const matchSearch = !searchTerm || el.dataset.search.includes(searchTerm);
+        return matchDate && matchLeague && matchVal && matchPicks && matchSearch;
+      }
+
+      function applyFilters() {
+        let visible = 0;
+        cards.forEach((card) => {
+          const show = matchesFilters(card);
+          card.classList.toggle('hidden', !show);
+          if (show) visible++;
+        });
+        summaryRows.forEach((row) => row.classList.toggle('hidden', !matchesFilters(row)));
+        if (counter) counter.textContent = `Mostrando ${visible} de ${cards.length} partidos`;
+      }
+
+      document.querySelectorAll('#date-filters .pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#date-filters .pill-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          dateFilter = btn.dataset.date;
+          applyFilters();
+        });
+      });
+
+      document.querySelectorAll('#league-filters .pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#league-filters .pill-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          leagueFilter = btn.dataset.league;
+          applyFilters();
+        });
+      });
+
+      const picksOnlyBtn = document.getElementById('picks-only-btn');
+      if (picksOnlyBtn) {
+        picksOnlyBtn.addEventListener('click', () => {
+          picksOnly = !picksOnly;
+          picksOnlyBtn.classList.toggle('active', picksOnly);
+          applyFilters();
+        });
+      }
+
+      const valBtn = document.getElementById('value-only-btn');
+      if (valBtn) {
+        valBtn.addEventListener('click', () => {
+          valOnly = !valOnly;
+          valBtn.classList.toggle('active', valOnly);
+          applyFilters();
+        });
+      }
+
+      const searchBox = document.getElementById('search-box');
+      if (searchBox) {
+        searchBox.addEventListener('input', (e) => {
+          searchTerm = e.target.value.trim().toLowerCase();
+          applyFilters();
+        });
+      }
+
+      // Radar date filter
+      function applyRadarFilter(mode) {
+        document.querySelectorAll('.radar-row').forEach((r) => {
+          r.classList.toggle('hidden', mode === 'today' && r.dataset.isToday !== '1');
+        });
+      }
+      document.querySelectorAll('#radar-date-filters .pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#radar-date-filters .pill-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          applyRadarFilter(btn.dataset.rdate);
+        });
+      });
+      applyRadarFilter('{{ "today" if today_active_picks else "all" }}');
+
+      // View toggle
+      const cardsBtn = document.getElementById('view-cards-btn');
+      const tableBtn = document.getElementById('view-table-btn');
+      const cardsGrid = document.getElementById('matches-grid');
+      const tableWrap = document.getElementById('summary-table-wrap');
+      const toggleCtxBtn = document.getElementById('toggle-ctx-btn');
+
+      cardsBtn.addEventListener('click', () => {
+        cardsBtn.classList.add('active'); tableBtn.classList.remove('active');
+        cardsGrid.style.display = 'grid'; tableWrap.style.display = 'none';
+        toggleCtxBtn.style.display = 'inline-block';
+      });
+      tableBtn.addEventListener('click', () => {
+        tableBtn.classList.add('active'); cardsBtn.classList.remove('active');
+        cardsGrid.style.display = 'none'; tableWrap.style.display = 'block';
+        toggleCtxBtn.style.display = 'none';
+      });
+
+      let allExpanded = false;
+      toggleCtxBtn.addEventListener('click', () => {
+        allExpanded = !allExpanded;
+        document.querySelectorAll('details.ctx-drawer').forEach((d) => { d.open = allExpanded; });
+        toggleCtxBtn.textContent = allExpanded ? 'Contraer novedades' : 'Expandir novedades';
+      });
+
+      // Interactive Live Value Calculator
+      function fmtSignedPct(v) {
+        const pct = (v * 100).toFixed(1);
+        return (v >= 0 ? '+' : '') + pct + '%';
+      }
+
+      function recalcTable(table) {
+        const rows = Array.from(table.querySelectorAll('tr.val-row'));
+        const isGroupVig = table.dataset.groupVig === '1';
+        const oddsVals = rows.map((r) => {
+          const inp = r.querySelector('.odds-input');
+          const v = inp ? parseFloat(inp.value) : NaN;
+          return !isNaN(v) && v > 1.0 ? v : null;
+        });
+
+        const fairProbs = new Array(rows.length).fill(null);
+        if (isGroupVig && oddsVals.every((o) => o !== null)) {
+          const sumImp = oddsVals.reduce((acc, o) => acc + 1 / o, 0);
+          oddsVals.forEach((o, i) => { fairProbs[i] = (1 / o) / sumImp; });
+        } else if (!isGroupVig) {
+          for (let i = 0; i < rows.length; i += 2) {
+            if (i + 1 < rows.length && oddsVals[i] !== null && oddsVals[i + 1] !== null) {
+              const s = 1 / oddsVals[i] + 1 / oddsVals[i + 1];
+              fairProbs[i] = (1 / oddsVals[i]) / s;
+              fairProbs[i + 1] = (1 / oddsVals[i + 1]) / s;
+            }
+          }
+        }
+
+        rows.forEach((row, idx) => {
+          const pModel = parseFloat(row.dataset.modelProb);
+          const odd = oddsVals[idx];
+          const cellMfair = row.querySelector('.cell-mfair');
+          const cellEdge = row.querySelector('.cell-edge');
+          const cellEv = row.querySelector('.cell-ev');
+          const cellBadge = row.querySelector('.cell-badge');
+
+          if (odd === null) {
+            if (cellMfair) cellMfair.textContent = '—';
+            cellEdge.textContent = '—';
+            cellEv.textContent = '—';
+            cellEv.className = 'cell-ev ev-neg';
+            cellBadge.innerHTML = '<span class="badge muted">—</span>';
+            return;
+          }
+
+          const mFair = fairProbs[idx] !== null ? fairProbs[idx] : (1 / odd);
+          const edge = pModel - mFair;
+          const ev = pModel * odd - 1;
+
+          if (cellMfair) cellMfair.textContent = (mFair * 100).toFixed(1) + '%';
+          cellEdge.textContent = fmtSignedPct(edge);
+          cellEv.textContent = fmtSignedPct(ev);
+
+          if (ev >= MIN_EV && edge >= MIN_EDGE) {
+            cellEv.className = 'cell-ev ev-pos';
+            cellBadge.innerHTML = '<span class="badge ok">VALOR</span>';
+          } else if (ev > 0) {
+            cellEv.className = 'cell-ev ev-watch';
+            cellBadge.innerHTML = '<span class="badge warn">OBSER.</span>';
+          } else {
+            cellEv.className = 'cell-ev ev-neg';
+            cellBadge.innerHTML = '<span class="badge muted">NO</span>';
+          }
+        });
+      }
+
+      document.querySelectorAll('table.val-table .odds-input').forEach((inp) => {
+        inp.addEventListener('input', () => {
+          const tbl = inp.closest('table.val-table');
+          if (tbl) recalcTable(tbl);
+        });
+      });
+
+      // Audit league sub-tabs
+      document.querySelectorAll('#audit-league-filters .pill-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('#audit-league-filters .pill-btn').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          const targetLg = btn.dataset.auditLeague;
+          document.querySelectorAll('.audit-table-panel').forEach((panel) => {
+            panel.style.display = panel.dataset.auditPanel === targetLg ? 'block' : 'none';
+          });
+        });
+      });
+
+      applyFilters();
+    })();
+  </script>
+</body>
+</html>

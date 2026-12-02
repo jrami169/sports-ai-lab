@@ -1,0 +1,153 @@
+# Configuración declarativa de deportes, ligas y mercados — Sports AI Lab
+
+project:
+  name: sports_ai_lab
+  database_url: sqlite:///data/db/sports_ai_lab.db
+  budget_mode: zero_cost
+
+sports:
+  football:
+    enabled: true
+    phase: 1
+    leagues:
+      - code: ENG-Premier League
+        name: Premier League
+        country: England
+        football_data_code: E0
+        datahub_slug: premier-league
+        open_matchday_slug: ENG_1_premier-league
+        espn_slug: eng.1
+        understat_name: EPL
+      - code: ESP-La Liga
+        name: LaLiga
+        country: Spain
+        football_data_code: SP1
+        datahub_slug: la-liga
+        open_matchday_slug: ESP_1_la-liga
+        espn_slug: esp.1
+        understat_name: La_liga
+      - code: GER-Bundesliga
+        name: Bundesliga
+        country: Germany
+        football_data_code: D1
+        datahub_slug: bundesliga
+        open_matchday_slug: GER_1_bundesliga
+        espn_slug: ger.1
+        understat_name: Bundesliga
+      - code: ITA-Serie A
+        name: Serie A
+        country: Italy
+        football_data_code: I1
+        datahub_slug: serie-a
+        open_matchday_slug: ITA_1_serie-a
+        espn_slug: ita.1
+        understat_name: Serie_A
+    markets:
+      - 1x2
+      - dnb
+      - btts
+      - total_goals
+      - team_goals
+    goal_lines:
+      total_goals: [1.5, 2.5, 3.5]
+      team_goals: [0.5, 1.5, 2.5]
+    data_sources:
+      historical_start_season: "2014"
+      primary:
+        - datahub
+        - open_matchday
+        - understat
+        - local_elo
+      fixtures: football_data_org
+      injuries_epl: fpl_api
+
+  nba:
+    enabled: false
+    phase: 2
+    leagues:
+      - code: USA-NBA
+        name: NBA
+        country: USA
+    markets:
+      - winner
+      - team_points
+      - total_points
+
+  tennis:
+    enabled: false
+    phase: 3
+    tours:
+      - ATP
+      - WTA
+      - Challenger
+    markets:
+      - winner
+      - total_sets
+      - total_games
+      - games_handicap
+
+llm_routing:
+  # Cascada FinOps $0 (Nube gratuita primero -> Local opcional como último respaldo)
+  provider_order:
+    - groq
+    - google_ai_studio
+    - openrouter
+    - ollama
+  groq_model: openai/gpt-oss-20b
+  cloud_free_provider: google_ai_studio
+  cloud_free_model: gemini-3.5-flash-lite
+  openrouter_model: google/gemma-4-26b-a4b-it:free
+  default_local_provider: ollama
+  local_model: gemma4:e4b
+  ollama_base_url: http://127.0.0.1:11434
+  daily_limits:
+    groq: 200
+    google_ai_studio: 30
+    openrouter: 40
+    ollama: 10000
+  max_cloud_matches_per_day: 30
+  cloud_min_interval_seconds: 2.0
+  temperature: 0.0
+  request_timeout_seconds: 60
+
+rag:
+  # 'sklearn_hashing_ngram' y 'numpy_exact' evitan DLLs sin firmar bloqueadas por Windows Smart App Control.
+  # En Linux/macOS (o Windows sin SAC) puedes cambiar a 'sentence_transformers' y 'faiss'.
+  embedder_backend: sklearn_hashing_ngram
+  vector_backend: numpy_exact
+  embedding_model: sentence-transformers/all-MiniLM-L6-v2
+  store_dir: data/rag_store
+  default_ttl_hours: 72
+  top_k: 5
+  min_similarity: 0.15
+
+odds:
+  # Estrategia $0 sostenible en 3 niveles:
+  # Tier 1: OddsPapi v4 (250 req/mes sin tarjeta, 4 ligas en 1 petición por casa)
+  # Tier 2: ESPN DraftKings (gratis ilimitado, 1X2 + Total principal)
+  # Tier 3: The Odds API Free (reserva, apagada por defecto)
+  primary_free_source: oddspapi
+  oddspapi_bookmakers:
+    - pinnacle
+    - bet365
+  enable_the_odds_api_fallback: false
+  the_odds_max_events_per_run: 25
+  the_odds_min_remaining_credits: 40
+  value_min_ev: 0.03
+  value_min_edge: 0.02
+
+staking:
+  # Gestión de bankroll virtual en unidades abstractas (sin moneda)
+  initial_bankroll_units: 100.0
+  kelly_fraction: 0.25
+  max_stake_pct: 0.05
+  min_stake_units: 0.25
+  flat_stake_units: 1.0
+  # Filtros anti-longshot: exige EV+, Edge+, probabilidad significativa y cuota razonable
+  min_ev: 0.03
+  min_edge: 0.02
+  min_model_prob: 0.40
+  min_odds: 1.25
+  max_odds: 3.50
+  # Sin tope de picks por partido (todos los mercados que superen los 4 filtros)
+  max_picks_per_event: null

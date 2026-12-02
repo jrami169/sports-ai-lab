@@ -1,0 +1,237 @@
+{
+  "name": "Sports AI Lab — Daily Football Pipeline ($0)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-daily-0700",
+      "name": "Schedule 07:00 Daily",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/audit_daily.py"
+      },
+      "id": "exec-audit",
+      "name": "1. Audit Yesterday & Purge TTL",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [460, 300],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/ingest_football.py --sources fixtures --days-ahead 7"
+      },
+      "id": "exec-fixtures",
+      "name": "2. Ingest Upcoming Fixtures (ESPN)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [700, 300],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/ingest_football_odds.py --days-ahead 7 --the-odds-days-ahead 0"
+      },
+      "id": "exec-odds",
+      "name": "2b. Ingest Market Odds (ESPN + The Odds API Free)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [820, 300],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/predict_football.py --days-ahead 7"
+      },
+      "id": "exec-predict",
+      "name": "3. Seal Ensemble Predictions (ML)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [940, 300],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/enrich_football_context.py --days-ahead 0"
+      },
+      "id": "exec-context",
+      "name": "4. Enrich Today Context (Cloud FinOps + RAG)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1180, 300],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "command": "={{ $env.SPORTS_AI_PYTHON || '.venv/bin/python' }} scripts/build_dashboard.py --days-ahead 7 --snapshot"
+      },
+      "id": "exec-dashboard",
+      "name": "5. Build HTML Dashboard",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [1420, 300],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $env.N8N_WEBHOOK_URL || '' }}",
+              "operation": "isNotEmpty"
+            }
+          ]
+        }
+      },
+      "id": "if-webhook",
+      "name": "Has Notification Webhook?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1660, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.N8N_WEBHOOK_URL }}",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "content",
+              "value": "={{ 'Sports AI Lab: jornada diaria completada. Dashboard actualizado en output/dashboard/index.html. Salida: ' + ($json.stdout || '').slice(-300) }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "http-notify",
+      "name": "Notify Summary (Webhook)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1900, 240],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Schedule 07:00 Daily": {
+      "main": [
+        [
+          {
+            "node": "1. Audit Yesterday & Purge TTL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Audit Yesterday & Purge TTL": {
+      "main": [
+        [
+          {
+            "node": "2. Ingest Upcoming Fixtures (ESPN)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Ingest Upcoming Fixtures (ESPN)": {
+      "main": [
+        [
+          {
+            "node": "2b. Ingest Market Odds (ESPN + The Odds API Free)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2b. Ingest Market Odds (ESPN + The Odds API Free)": {
+      "main": [
+        [
+          {
+            "node": "3. Seal Ensemble Predictions (ML)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Seal Ensemble Predictions (ML)": {
+      "main": [
+        [
+          {
+            "node": "4. Enrich Today Context (Cloud FinOps + RAG)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Enrich Today Context (Cloud FinOps + RAG)": {
+      "main": [
+        [
+          {
+            "node": "5. Build HTML Dashboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5. Build HTML Dashboard": {
+      "main": [
+        [
+          {
+            "node": "Has Notification Webhook?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Notification Webhook?": {
+      "main": [
+        [
+          {
+            "node": "Notify Summary (Webhook)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bogota",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "versionId": "1.0.0",
+  "meta": {
+    "instanceId": "sports-ai-lab-portable"
+  }
+}
