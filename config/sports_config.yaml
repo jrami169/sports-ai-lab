@@ -139,11 +139,11 @@ odds:
   value_min_edge: 0.02
 
 staking:
-  # Gestión de bankroll virtual en unidades abstractas (sin moneda)
+  # Gestión de bankroll virtual en unidades absolutas enteras (Stake 1 = 1% del bankroll, escala 1..5)
   initial_bankroll_units: 100.0
   kelly_fraction: 0.25
   max_stake_pct: 0.05
-  min_stake_units: 0.25
+  min_stake_units: 1.0
   flat_stake_units: 1.0
   # Filtros anti-longshot: exige EV+, Edge+, probabilidad significativa y cuota razonable
   min_ev: 0.03

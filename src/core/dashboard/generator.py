@@ -9,6 +9,8 @@ Regla de arquitectura:
 from __future__ import annotations
 
 import json
+import re
+import zlib
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -43,6 +45,64 @@ from src.core.evals.value import evaluate_selection_value, remove_vig_proportion
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 DEFAULT_DASHBOARD_PATH = PROJECT_ROOT / "output" / "dashboard" / "index.html"
+
+_WEEKDAYS_ES = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+_MONTHS_ES = ("", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic")
+_IGNORE_MONOGRAM_TOKENS = {"fc", "cf", "ac", "as", "ss", "sc", "sv", "rb", "vfb", "vfl", "tsg", "rcd", "cd", "ud", "sd", "de", "la", "el", "the", "1.", "fsv"}
+
+
+def _team_monogram(name: str) -> str:
+    """Genera un monograma limpio de 2–3 letras para el escudo determinista del equipo/jugador."""
+    cleaned = re.sub(r"[^A-Za-z0-9\s]", " ", name or "").strip()
+    tokens = [t for t in cleaned.split() if t]
+    if not tokens:
+        return "EQ"
+    meaningful = [t for t in tokens if t.lower() not in _IGNORE_MONOGRAM_TOKENS] or tokens
+    if len(meaningful) == 1:
+        return meaningful[0][:3].upper()
+    if len(meaningful) == 2:
+        return (meaningful[0][0] + meaningful[1][:2]).upper()
+    return "".join(t[0] for t in meaningful[:3]).upper()
+
+
+def _name_hue(name: str) -> int:
+    """Devuelve un tono HSL estable (0..359) por nombre para distinguir escudos sin imágenes externas."""
+    return int(zlib.crc32((name or "").encode("utf-8")) % 360)
+
+
+def _league_badge_code(league_code: str, country: str, league_name: str) -> str:
+    """Código corto de competición (ej. ENG, ESP, GER, ITA)."""
+    if league_code and "-" in league_code:
+        prefix = league_code.split("-", 1)[0].strip().upper()
+        if 2 <= len(prefix) <= 4 and prefix.isalpha():
+            return prefix
+    if country:
+        return re.sub(r"[^A-Za-z]", "", country)[:3].upper() or "INT"
+    return re.sub(r"[^A-Za-z]", "", league_name)[:3].upper() or "LIG"
+
+
+def _stake_bars(stake_units: float) -> int:
+    """Mapea el stake entero (1..5 u, donde 1 u = 1% del bank) a 1..5 barras visuales."""
+    return max(1, min(5, int(round(float(stake_units or 1.0)))))
+
+
+def _format_date_es(d: date, ref_today: date) -> dict[str, Any]:
+    wd = _WEEKDAYS_ES[d.weekday()]
+    mo = _MONTHS_ES[d.month]
+    is_today = d == ref_today
+    if is_today:
+        display = f"Hoy · {d.day:02d} {mo}"
+    elif d == ref_today + timedelta(days=1):
+        display = f"Mañana · {d.day:02d} {mo}"
+    else:
+        display = f"{wd} {d.day:02d} {mo}"
+    return {
+        "weekday_short": wd,
+        "day_num": f"{d.day:02d}",
+        "month_short": mo,
+        "short_label": f"{d.day:02d} {mo}",
+        "display_label": display,
+    }
 
 
 def _load_rag_doc_count() -> int:
@@ -240,6 +300,7 @@ def collect_dashboard_data(
             Event.away_id,
             League.code.label("league_code"),
             League.name.label("league_name"),
+            League.country.label("league_country"),
             home_p.canonical_name.label("home_name"),
             away_p.canonical_name.label("away_name"),
         )
@@ -251,7 +312,7 @@ def collect_dashboard_data(
             Event.event_date >= ref_today,
             Event.event_date <= ref_today + timedelta(days=days_ahead),
         )
-        .order_by(Event.event_date, League.name, Event.id)
+        .order_by(Event.event_date, Event.event_datetime_utc, League.name, Event.id)
     ).mappings().all()
 
     event_ids = [int(r["id"]) for r in upcoming_rows]
@@ -390,6 +451,7 @@ def collect_dashboard_data(
                     "edge": pk.edge,
                     "ev": pk.ev,
                     "stake_kelly": pk.stake_kelly,
+                    "stake_bars": _stake_bars(float(pk.stake_kelly)),
                     "stake_flat": pk.stake_flat,
                     "context_multiplier": float(pk.context_multiplier if pk.context_multiplier is not None else 1.0),
                     "context_note": pk.context_note,
@@ -515,23 +577,67 @@ def collect_dashboard_data(
             ]
         ).lower()
 
-        kickoff_utc = (
-            r["event_datetime_utc"].strftime("%H:%M UTC")
-            if r["event_datetime_utc"] is not None
-            else "Hora TBD"
+        kickoff_dt = r["event_datetime_utc"]
+        if kickoff_dt is not None:
+            ko_utc_dt = kickoff_dt.replace(tzinfo=timezone.utc) if kickoff_dt.tzinfo is None else kickoff_dt.astimezone(timezone.utc)
+            kickoff_utc = ko_utc_dt.strftime("%H:%M UTC")
+            kickoff_cot = (ko_utc_dt - timedelta(hours=5)).strftime("%H:%M")
+        else:
+            kickoff_utc = "Hora TBD"
+            kickoff_cot = "TBD"
+
+        date_meta = _format_date_es(r["event_date"], ref_today)
+        home_name_str = str(r["home_name"])
+        away_name_str = str(r["away_name"])
+        lg_code_str = str(r["league_code"])
+        lg_country_str = str(r["league_country"] or "")
+        total_med_players = sum(len(grp.get("players", [])) for grp in medical_home) + sum(
+            len(grp.get("players", [])) for grp in medical_away
         )
+
+        p1x2_raw = m_preds.get("1x2") or {}
+        vt_1x2_rows = value_tables.get("1x2", {}).get("rows", [])
+        quick_1x2 = {
+            "home_pct": round(float(p1x2_raw["home"]) * 100, 1) if "home" in p1x2_raw else None,
+            "draw_pct": round(float(p1x2_raw["draw"]) * 100, 1) if "draw" in p1x2_raw else None,
+            "away_pct": round(float(p1x2_raw["away"]) * 100, 1) if "away" in p1x2_raw else None,
+            "home_odds": vt_1x2_rows[0].get("market_odds") if len(vt_1x2_rows) >= 3 else None,
+            "draw_odds": vt_1x2_rows[1].get("market_odds") if len(vt_1x2_rows) >= 3 else None,
+            "away_odds": vt_1x2_rows[2].get("market_odds") if len(vt_1x2_rows) >= 3 else None,
+        }
+        expected_goals = {
+            "total": value_tables.get("total_goals", {}).get("expected"),
+            "home": value_tables.get("home_goals", {}).get("expected"),
+            "away": value_tables.get("away_goals", {}).get("expected"),
+        }
 
         ev_picks = picks_by_event.get(eid, [])
         ev_kelly_exposure = round(sum(float(pk["stake_kelly"]) for pk in ev_picks), 2)
         ev_flat_exposure = round(sum(float(pk["stake_flat"]) for pk in ev_picks), 2)
+        lg_badge_str = _league_badge_code(lg_code_str, lg_country_str, lg_name)
+        lg_hue_val = _name_hue(lg_name)
+        h_mono = _team_monogram(home_name_str)
+        a_mono = _team_monogram(away_name_str)
+        h_hue = _name_hue(home_name_str)
+        a_hue = _name_hue(away_name_str)
         for pk in ev_picks:
             all_active_picks.append(
                 {
                     "event_id": eid,
                     "event_date": ev_date_str,
+                    "date_short_es": date_meta["short_label"],
+                    "kickoff_cot": kickoff_cot,
                     "is_today": is_today,
-                    "league_name": str(r["league_name"]),
-                    "match": f"{r['home_name']} vs {r['away_name']}",
+                    "league_name": lg_name,
+                    "league_badge": lg_badge_str,
+                    "league_hue": lg_hue_val,
+                    "home_name": home_name_str,
+                    "away_name": away_name_str,
+                    "home_monogram": h_mono,
+                    "away_monogram": a_mono,
+                    "home_hue": h_hue,
+                    "away_hue": a_hue,
+                    "match": f"{home_name_str} vs {away_name_str}",
                     **pk,
                 }
             )
@@ -555,17 +661,30 @@ def collect_dashboard_data(
             {
                 "event_id": eid,
                 "event_date": ev_date_str,
+                "date_short_es": date_meta["short_label"],
+                "date_display_es": date_meta["display_label"],
                 "is_today": is_today,
                 "kickoff_utc": kickoff_utc,
+                "kickoff_cot": kickoff_cot,
                 "status": str(r["status"]),
-                "league_code": str(r["league_code"]),
-                "league_name": str(r["league_name"]),
-                "home_name": str(r["home_name"]),
-                "away_name": str(r["away_name"]),
+                "league_code": lg_code_str,
+                "league_name": lg_name,
+                "league_country": lg_country_str,
+                "league_badge": _league_badge_code(lg_code_str, lg_country_str, lg_name),
+                "league_hue": _name_hue(lg_name),
+                "home_name": home_name_str,
+                "away_name": away_name_str,
+                "home_monogram": _team_monogram(home_name_str),
+                "away_monogram": _team_monogram(away_name_str),
+                "home_hue": _name_hue(home_name_str),
+                "away_hue": _name_hue(away_name_str),
                 "home_score": r["home_score"],
                 "away_score": r["away_score"],
                 "elo_home": m_elo.get("home"),
                 "elo_away": m_elo.get("away"),
+                "quick_1x2": quick_1x2,
+                "expected_goals": expected_goals,
+                "total_med_players": total_med_players,
                 "predictions": m_preds,
                 "value_tables": value_tables,
                 "value_hits": sorted(match_value_hits, key=lambda x: -(x["ev"] or 0.0)),
@@ -587,6 +706,45 @@ def collect_dashboard_data(
             }
         )
 
+    # Agrupación determinista por fecha y por competición para el shell tipo Sofascore
+    dates_bucket: dict[str, dict[str, Any]] = {}
+    leagues_bucket: dict[str, dict[str, Any]] = {}
+    for m in matches:
+        d_key = m["event_date"]
+        if d_key not in dates_bucket:
+            d_obj = date.fromisoformat(d_key)
+            d_fmt = _format_date_es(d_obj, ref_today)
+            dates_bucket[d_key] = {
+                "date": d_key,
+                "is_today": m["is_today"],
+                **d_fmt,
+                "count": 0,
+                "picks_count": 0,
+            }
+        dates_bucket[d_key]["count"] += 1
+        if m["has_picks"]:
+            dates_bucket[d_key]["picks_count"] += 1
+
+        lg_key = m["league_name"]
+        if lg_key not in leagues_bucket:
+            leagues_bucket[lg_key] = {
+                "name": lg_key,
+                "code": m["league_code"],
+                "country": m["league_country"],
+                "badge": m["league_badge"],
+                "hue": _name_hue(lg_key),
+                "count": 0,
+                "picks_count": 0,
+                "matches": [],
+            }
+        leagues_bucket[lg_key]["count"] += 1
+        if m["has_picks"]:
+            leagues_bucket[lg_key]["picks_count"] += 1
+        leagues_bucket[lg_key]["matches"].append(m)
+
+    dates_summary = [dates_bucket[k] for k in sorted(dates_bucket.keys())]
+    leagues_meta = [leagues_bucket[k] for k in sorted(leagues_bucket.keys())]
+
     all_value_signals.sort(key=lambda x: (not x["is_today"], -(x["ev"] or 0.0)))
     today_value_signals = [v for v in all_value_signals if v["is_today"]]
     all_active_picks.sort(
@@ -599,12 +757,69 @@ def collect_dashboard_data(
     )
     today_active_picks = [p for p in all_active_picks if p["is_today"]]
 
+    # Resumen lateral para la pestaña Picks y Stake (distribución por liga y nivel de confianza)
+    total_active_stake = round(sum(float(p["stake_kelly"]) for p in all_active_picks), 2)
+    principal_active_picks = [p for p in all_active_picks if p["is_principal"]]
+    secondary_active_picks = [p for p in all_active_picks if not p["is_principal"]]
+    principal_active_stake = round(sum(float(p["stake_kelly"]) for p in principal_active_picks), 2)
+    secondary_active_stake = round(sum(float(p["stake_kelly"]) for p in secondary_active_picks), 2)
+
+    league_stake_map: dict[str, dict[str, Any]] = {}
+    conf_stake_map: dict[str, dict[str, Any]] = {
+        "Alta": {"label": "Alta (Stake 4 – 5)", "count": 0, "stake": 0.0, "color": "var(--green)"},
+        "Media": {"label": "Media (Stake 2 – 3)", "count": 0, "stake": 0.0, "color": "var(--brand)"},
+        "Base": {"label": "Base (Stake 1)", "count": 0, "stake": 0.0, "color": "var(--amber)"},
+    }
+    for p in all_active_picks:
+        lg_n = p["league_name"]
+        if lg_n not in league_stake_map:
+            league_stake_map[lg_n] = {
+                "name": lg_n,
+                "badge": p["league_badge"],
+                "hue": p["league_hue"],
+                "count": 0,
+                "stake": 0.0,
+            }
+        league_stake_map[lg_n]["count"] += 1
+        league_stake_map[lg_n]["stake"] = round(league_stake_map[lg_n]["stake"] + float(p["stake_kelly"]), 2)
+        c_lbl = p.get("confidence_label") or "Base"
+        if c_lbl not in conf_stake_map:
+            c_lbl = "Base"
+        conf_stake_map[c_lbl]["count"] += 1
+        conf_stake_map[c_lbl]["stake"] = round(conf_stake_map[c_lbl]["stake"] + float(p["stake_kelly"]), 2)
+
+    by_league_active = sorted(league_stake_map.values(), key=lambda x: -x["stake"])
+    max_lg_stake = max((x["stake"] for x in by_league_active), default=1.0) or 1.0
+    for item in by_league_active:
+        item["bar_pct"] = round((item["stake"] / max_lg_stake) * 100, 1)
+        item["share_pct"] = round((item["stake"] / total_active_stake) * 100, 1) if total_active_stake > 0 else 0.0
+
+    by_conf_active = []
+    for k_c in ("Alta", "Media", "Base"):
+        it = conf_stake_map[k_c]
+        it["share_pct"] = round((it["count"] / len(all_active_picks)) * 100, 1) if all_active_picks else 0.0
+        by_conf_active.append(it)
+
+    picks_sidebar_summary = {
+        "total_picks": len(all_active_picks),
+        "total_stake": total_active_stake,
+        "principal_count": len(principal_active_picks),
+        "principal_stake": principal_active_stake,
+        "secondary_count": len(secondary_active_picks),
+        "secondary_stake": secondary_active_stake,
+        "principal_share_pct": round((principal_active_stake / total_active_stake) * 100, 1) if total_active_stake > 0 else 0.0,
+        "avg_odds": round(sum(float(p["market_odds"]) for p in all_active_picks) / len(all_active_picks), 2) if all_active_picks else None,
+        "avg_ev_pct": round((sum(float(p["ev"]) for p in all_active_picks) / len(all_active_picks)) * 100, 1) if all_active_picks else None,
+        "by_league": by_league_active,
+        "by_confidence": by_conf_active,
+    }
+
     # Resumen Paper Trading + Curva SVG determinista
     paper_summary = summarize_paper_trading(session, sport_code=sport_code)
     staking_cfg = get_staking_config()
 
     def _build_svg_curve(points: list[dict[str, Any]]) -> dict[str, Any]:
-        w, h, pad_x, pad_y = 640, 175, 56, 20
+        w, h, pad_x, pad_y = 640, 200, 56, 20
         if len(points) < 2:
             return {"has_data": False, "width": w, "height": h, "pad_x": pad_x, "pad_y": pad_y}
         vals = (
@@ -615,31 +830,52 @@ def collect_dashboard_data(
         y_min = min(vals)
         y_max = max(vals)
         span = max(y_max - y_min, 5.0)
-        y_lo = y_min - span * 0.12
-        y_hi = y_max + span * 0.12
+        y_lo = y_min - span * 0.14
+        y_hi = y_max + span * 0.14
         n = len(points) - 1
+        right_pad = 22
+
+        def _x(idx: int) -> float:
+            return pad_x + (idx / n) * (w - pad_x - right_pad)
+
+        def _y(v: float) -> float:
+            return h - pad_y - ((v - y_lo) / (y_hi - y_lo)) * (h - 2 * pad_y)
 
         def _xy(idx: int, v: float) -> str:
-            x = pad_x + (idx / n) * (w - pad_x - 18)
-            y = h - pad_y - ((v - y_lo) / (y_hi - y_lo)) * (h - 2 * pad_y)
-            return f"{x:.1f},{y:.1f}"
+            return f"{_x(idx):.1f},{_y(v):.1f}"
 
-        base_y = h - pad_y - ((staking_cfg["initial_bankroll_units"] - y_lo) / (y_hi - y_lo)) * (h - 2 * pad_y)
+        kelly_pts = [_xy(i, p["kelly"]) for i, p in enumerate(points)]
+        kelly_area = (
+            f"{_x(0):.1f},{h - pad_y:.1f} "
+            + " ".join(kelly_pts)
+            + f" {_x(n):.1f},{h - pad_y:.1f}"
+        )
+        base_y = _y(staking_cfg["initial_bankroll_units"])
+        y_mid_val = (y_hi + y_lo) / 2.0
+        last_pt = points[-1]
         return {
             "has_data": True,
             "width": w,
             "height": h,
             "pad_x": pad_x,
             "pad_y": pad_y,
-            "label_x": pad_x - 6,
+            "right_x": w - right_pad,
+            "label_x": pad_x - 8,
             "base_y": round(base_y, 1),
+            "mid_y": round(_y(y_mid_val), 1),
             "y_max_label": f"{y_hi:.1f} u",
+            "y_mid_label": f"{y_mid_val:.1f} u",
             "y_min_label": f"{y_lo:.1f} u",
-            "kelly_poly": " ".join(_xy(i, p["kelly"]) for i, p in enumerate(points)),
+            "kelly_poly": " ".join(kelly_pts),
+            "kelly_area": kelly_area,
             "kelly_principal_poly": " ".join(
                 _xy(i, p.get("kelly_principal", p["kelly"])) for i, p in enumerate(points)
             ),
             "flat_poly": " ".join(_xy(i, p["flat"]) for i, p in enumerate(points)),
+            "end_x": round(_x(n), 1),
+            "end_y": round(_y(last_pt["kelly"]), 1),
+            "end_prin_y": round(_y(last_pt.get("kelly_principal", last_pt["kelly"])), 1),
+            "end_flat_y": round(_y(last_pt["flat"]), 1),
         }
 
     svg_curve = _build_svg_curve(paper_summary.get("equity_curve", []))
@@ -935,10 +1171,13 @@ def collect_dashboard_data(
         "svg_curve": svg_curve,
         "active_picks": all_active_picks,
         "today_active_picks": today_active_picks,
+        "picks_sidebar": picks_sidebar_summary,
         "market_validation_mode": val_mode,
         "market_validation_rows": market_validation_rows,
         "leagues": sorted(leagues_present),
         "league_counts": league_match_counts,
+        "leagues_meta": leagues_meta,
+        "dates_summary": dates_summary,
         "matches": matches,
         "value_signals": all_value_signals,
         "today_value_signals": today_value_signals,
@@ -968,6 +1207,8 @@ def render_dashboard_html(
     env = Environment(
         loader=FileSystemLoader(str(TEMPLATES_DIR)),
         autoescape=select_autoescape(["html", "xml", "j2"]),
+        trim_blocks=True,
+        lstrip_blocks=True,
     )
     template = env.get_template("dashboard.html.j2")
     html_content = template.render(**data)

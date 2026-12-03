@@ -406,13 +406,13 @@ def test_pick_eligibility_kelly_cap_and_anti_longshot_filter():
     assert ev3 is not None and abs(ev3 - 0.155) < 1e-4
     assert edge3 is not None and edge3 > 0.09
 
-    # Kelly Fraccional 0.25x: f* = (0.55*1.1 - 0.45)/1.1 = 0.1409 -> 0.25*f* = 3.52% -> 3.52 u sobre 100 u
+    # Unidades absolutas enteras (Stake 1 = 1% del bank): f* = 0.1409 -> 0.25*f* = 3.52% -> Stake 4 (sin decimales)
     stake = compute_kelly_stake(0.55, 2.10, 100.0, kelly_fraction=0.25, max_stake_pct=0.05)
-    assert 3.4 <= stake <= 3.6
+    assert stake == 4.0 and stake.is_integer()
 
-    # Tope estricto 5%: con p=0.80, cuota=2.0 -> f*=0.60, 0.25*f*=15% -> acotado a 5.00 u
-    stake_capped = compute_kelly_stake(0.80, 2.0, 100.0, kelly_fraction=0.25, max_stake_pct=0.05)
-    assert stake_capped == 5.0
+    # Tope estricto 5%: con p=0.80, cuota=2.0 -> f*=0.60, 0.25*f*=15% -> acotado a Stake 5 (5% del bank)
+    stake_capped = compute_kelly_stake(0.80, 2.0, 120.0, kelly_fraction=0.25, max_stake_pct=0.05)
+    assert stake_capped == 5.0 and stake_capped.is_integer()
 
 
 def test_paper_picks_seal_settlement_leakage_and_bankroll_summary():
@@ -629,9 +629,9 @@ def test_kelly_floor_fair_prob_guard_and_value_overround_guards():
     from src.core.evals.picks import compute_kelly_stake, evaluate_pick_eligibility
     from src.core.evals.value import remove_vig_proportional
 
-    # Kelly debajo de min_stake_units (0.25) debe retornar 0.0 sin inflar stake
-    assert compute_kelly_stake(0.505, 2.00, 100.0, kelly_fraction=0.25, min_stake_units=0.25) == 0.25
-    assert compute_kelly_stake(0.501, 2.00, 100.0, kelly_fraction=0.25, min_stake_units=0.25) == 0.0
+    # Stake entero mínimo (1 u = 1% del bank): 1.0% -> Stake 1; 0.25% (< 0.5%) -> 0 sin inflar
+    assert compute_kelly_stake(0.52, 2.00, 100.0, kelly_fraction=0.25, min_stake_units=1.0) == 1.0
+    assert compute_kelly_stake(0.505, 2.00, 100.0, kelly_fraction=0.25, min_stake_units=1.0) == 0.0
 
     # Sin market_fair_prob se rechaza pick
     ok, reason, _, _ = evaluate_pick_eligibility(0.60, 2.00, None)

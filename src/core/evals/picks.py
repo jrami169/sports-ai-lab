@@ -15,6 +15,7 @@ Reglas cuantitativas implementadas:
 
 from __future__ import annotations
 
+import math
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
@@ -53,11 +54,11 @@ MARKET_LABELS: dict[str, str] = {
 
 
 def classify_confidence_label(stake_kelly: float) -> str:
-    """Traduce las unidades Kelly en una etiqueta legible de nivel de confianza."""
+    """Traduce el stake entero (1..5 u, donde 1 u = 1% del bank) en nivel de confianza."""
     sk = float(stake_kelly or 0.0)
-    if sk >= 3.5:
+    if sk >= 4.0:
         return "Alta"
-    if sk >= 1.5:
+    if sk >= 2.0:
         return "Media"
     return "Base"
 
@@ -97,7 +98,7 @@ def get_staking_config() -> dict[str, Any]:
         "initial_bankroll_units": float(cfg.get("initial_bankroll_units", 100.0)),
         "kelly_fraction": float(cfg.get("kelly_fraction", 0.25)),
         "max_stake_pct": float(cfg.get("max_stake_pct", 0.05)),
-        "min_stake_units": float(cfg.get("min_stake_units", 0.25)),
+        "min_stake_units": float(cfg.get("min_stake_units", 1.0)),
         "flat_stake_units": float(cfg.get("flat_stake_units", 1.0)),
         "min_ev": float(cfg.get("min_ev", 0.03)),
         "min_edge": float(cfg.get("min_edge", 0.02)),
@@ -261,9 +262,9 @@ def compute_kelly_stake(
     *,
     kelly_fraction: float = 0.25,
     max_stake_pct: float = 0.05,
-    min_stake_units: float = 0.25,
+    min_stake_units: float = 1.0,
 ) -> float:
-    """Calcula el stake en unidades abstractas con Kelly Fraccional acotado."""
+    """Calcula el stake en unidades enteras absolutas (Stake 1 = 1% del bankroll, tope 5 u)."""
     if bankroll <= 0 or market_odds <= 1.0 or not (0.0 < model_prob < 1.0):
         return 0.0
     b = market_odds - 1.0
@@ -272,10 +273,34 @@ def compute_kelly_stake(
     if f_star <= 0:
         return 0.0
     pct = min(max_stake_pct, kelly_fraction * f_star)
-    stake = round(bankroll * pct, 2)
-    if stake < min_stake_units:
+    # 1 unidad absoluta = 1% del bankroll (redondeo estándar sin decimales)
+    raw_units = pct * 100.0
+    max_units = max(1, int(math.floor(max_stake_pct * 100.0 + 0.5)))
+    min_units = max(1, int(math.floor(min_stake_units + 0.5)))
+    stake_int = int(math.floor(raw_units + 0.5))
+    if stake_int < min_units:
         return 0.0
-    return min(stake, round(bankroll, 2))
+    stake_int = min(stake_int, max_units, int(math.floor(bankroll)))
+    return float(stake_int) if stake_int >= min_units else 0.0
+
+
+def apply_integer_context_stake(
+    raw_stake: float,
+    ctx_mult: float,
+    *,
+    min_stake_units: float = 1.0,
+) -> float:
+    """Aplica el multiplicador contextual manteniendo unidades enteras (1..5 u)."""
+    raw_int = int(math.floor(float(raw_stake) + 0.5))
+    if raw_int <= 0:
+        return 0.0
+    if ctx_mult >= 0.999:
+        return float(raw_int)
+    min_u = max(1, int(math.floor(min_stake_units + 0.5)))
+    adj = int(math.floor(raw_int * ctx_mult + 0.5))
+    if raw_int > min_u and ctx_mult <= 0.85 and adj >= raw_int:
+        adj = raw_int - 1
+    return float(max(min_u, adj))
 
 
 def evaluate_pick_eligibility(
@@ -651,10 +676,8 @@ def generate_and_seal_paper_picks(
                         min_stake_units=cfg["min_stake_units"],
                     )
                     if raw_k > 0:
-                        adj_k = (
-                            max(cfg["min_stake_units"], round(raw_k * ctx_mult, 2))
-                            if ctx_mult < 1.0
-                            else raw_k
+                        adj_k = apply_integer_context_stake(
+                            raw_k, ctx_mult, min_stake_units=cfg["min_stake_units"]
                         )
                         ex.stake_kelly = adj_k
                     ex.context_multiplier = ctx_mult
@@ -709,10 +732,8 @@ def generate_and_seal_paper_picks(
             ctx_mult, ctx_note = compute_context_stake_adjustment(
                 cand["market"], cand["selection"], ev_risk, cfg
             )
-            stake_k = (
-                max(cfg["min_stake_units"], round(raw_stake_k * ctx_mult, 2))
-                if ctx_mult < 1.0
-                else raw_stake_k
+            stake_k = apply_integer_context_stake(
+                raw_stake_k, ctx_mult, min_stake_units=cfg["min_stake_units"]
             )
             if ctx_mult < 1.0:
                 context_adjusted += 1
@@ -1139,9 +1160,9 @@ def summarize_paper_trading(
         return {"Alta": "1_high", "Media": "2_mid", "Base": "3_base"}[lbl]
 
     conf_band_labels = {
-        "1_high": "Confianza Alta (≥ 3.5 u)",
-        "2_mid": "Confianza Media (1.5 – 3.49 u)",
-        "3_base": "Confianza Base (< 1.5 u)",
+        "1_high": "Confianza Alta (Stake 4 – 5)",
+        "2_mid": "Confianza Media (Stake 2 – 3)",
+        "3_base": "Confianza Base (Stake 1)",
     }
     by_confidence_list = sorted(
         _group_settled(_conf_band, lambda k: conf_band_labels.get(k, k)),
