@@ -45,6 +45,7 @@ ODDS_SOURCE_PRIORITY: dict[str, int] = {
 
 MARKET_LABELS: dict[str, str] = {
     "1x2": "Resultado 1X2",
+    "double_chance": "Doble Oportunidad (1X/X2)",
     "dnb": "Sin Empate (DNB)",
     "btts": "Ambos Anotan (BTTS)",
     "total_goals": "Goles Totales",
@@ -128,6 +129,12 @@ def _relevant_sides_for_pick(market: str, selection: str) -> set[str]:
         if selection == "home":
             return {"home", "match"}
         if selection == "away":
+            return {"away", "match"}
+        return {"home", "away", "match"}
+    if market == "double_chance":
+        if selection == "1x":
+            return {"home", "match"}
+        if selection == "2x":
             return {"away", "match"}
         return {"home", "away", "match"}
     if market == "btts":
@@ -395,6 +402,8 @@ def _extract_football_candidates(
     def _process_group(
         market: str,
         items: list[tuple[str, str, float, str]],
+        *,
+        target_sum: float = 1.0,
     ) -> None:
         # Seleccionar la fuente de mayor prioridad que tenga TODOS los lados del mercado y vig válido
         chosen_src = "unknown"
@@ -405,7 +414,7 @@ def _extract_football_candidates(
         pin_map = ev_odds_by_src.get("oddspapi_pinnacle", {})
         if all(ok in pin_map for _, _, _, ok in items):
             pin_raw = [pin_map[ok] for _, _, _, ok in items]
-            pin_fp, _ = remove_vig_proportional(pin_raw)
+            pin_fp, _ = remove_vig_proportional(pin_raw, target_sum=target_sum)
             if all(fp is not None for fp in pin_fp):
                 for (_, _, _, ok), po, pfp in zip(items, pin_raw, pin_fp):
                     pinnacle_quote[ok] = (float(po), float(pfp))  # type: ignore[arg-type]
@@ -414,7 +423,7 @@ def _extract_football_candidates(
             src_map = ev_odds_by_src[src]
             if all(ok in src_map for _, _, _, ok in items):
                 raw_o = [src_map[ok] for _, _, _, ok in items]
-                fps, _ = remove_vig_proportional(raw_o)
+                fps, _ = remove_vig_proportional(raw_o, target_sum=target_sum)
                 if all(fp is not None for fp in fps):
                     chosen_src = src
                     chosen_odds = [float(o) for o in raw_o]
@@ -450,6 +459,24 @@ def _extract_football_candidates(
                 ("draw", "Empate", p["draw"], "odds_1x2_draw"),
                 ("away", f"Gana {away_name}", p["away"], "odds_1x2_away"),
             ],
+        )
+    if "double_chance" in m_preds or "1x2" in m_preds:
+        dc = m_preds.get("double_chance")
+        if dc is None:
+            p1 = m_preds["1x2"]
+            dc = {
+                "1x": min(float(p1["home"]) + float(p1["draw"]), 0.9999),
+                "12": min(float(p1["home"]) + float(p1["away"]), 0.9999),
+                "2x": min(float(p1["draw"]) + float(p1["away"]), 0.9999),
+            }
+        _process_group(
+            "double_chance",
+            [
+                ("1x", f"{home_name} o Empate (1X)", float(dc["1x"]), "odds_dc_1x"),
+                ("12", f"{home_name} o {away_name} (12)", float(dc["12"]), "odds_dc_12"),
+                ("2x", f"Empate o {away_name} (X2)", float(dc["2x"]), "odds_dc_2x"),
+            ],
+            target_sum=2.0,
         )
     if "dnb" in m_preds:
         p = m_preds["dnb"]
@@ -791,6 +818,189 @@ def generate_and_seal_paper_picks(
     }
 
 
+def _closing_group_for_pick(market: str, selection: str) -> tuple[str, list[str]] | None:
+    """Devuelve `(odds_key_objetivo, lista_completa_odds_keys_del_mercado)` para no-vig exacto."""
+    if market == "1x2" and selection in ("home", "draw", "away"):
+        return f"odds_1x2_{selection}", ["odds_1x2_home", "odds_1x2_draw", "odds_1x2_away"]
+    if market == "double_chance" and selection in ("1x", "12", "2x"):
+        return f"odds_dc_{selection}", ["odds_dc_1x", "odds_dc_12", "odds_dc_2x"]
+    if market == "dnb" and selection in ("home", "away"):
+        return f"odds_dnb_{selection}", ["odds_dnb_home", "odds_dnb_away"]
+    if market == "btts" and selection in ("yes", "no"):
+        return f"odds_btts_{selection}", ["odds_btts_yes", "odds_btts_no"]
+    if market == "total_goals" and (selection.startswith("over_") or selection.startswith("under_")):
+        suf = selection.split("_", 1)[1]
+        return f"odds_total_{selection}", [f"odds_total_over_{suf}", f"odds_total_under_{suf}"]
+    if market == "home_goals" and (selection.startswith("over_") or selection.startswith("under_")):
+        suf = selection.split("_", 1)[1]
+        return f"odds_home_{selection}", [f"odds_home_over_{suf}", f"odds_home_under_{suf}"]
+    if market == "away_goals" and (selection.startswith("over_") or selection.startswith("under_")):
+        suf = selection.split("_", 1)[1]
+        return f"odds_away_{selection}", [f"odds_away_over_{suf}", f"odds_away_under_{suf}"]
+    return None
+
+
+def find_imminent_pending_pick_events(
+    session: Session,
+    *,
+    sport_code: str = "football",
+    window_minutes: int | None = 180,
+    now_utc: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Lista eventos `scheduled` con picks `pending` cuyo inicio es futuro (y dentro de `window_minutes`)."""
+    sport = session.scalar(select(Sport).where(Sport.code == sport_code))
+    if sport is None:
+        return []
+    now = now_utc or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    max_ko = now + timedelta(minutes=window_minutes) if window_minutes is not None else None
+
+    rows = session.execute(
+        select(
+            Event.id,
+            Event.event_date,
+            Event.event_datetime_utc,
+            League.code.label("league_code"),
+        )
+        .join(League, League.id == Event.league_id)
+        .join(PaperPick, PaperPick.event_id == Event.id)
+        .where(
+            Event.sport_id == sport.id,
+            Event.status == "scheduled",
+            PaperPick.status == "pending",
+        )
+        .distinct()
+        .order_by(Event.event_datetime_utc, Event.id)
+    ).mappings().all()
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        ko = r["event_datetime_utc"]
+        if ko is None:
+            continue
+        ko_u = ko.replace(tzinfo=timezone.utc) if ko.tzinfo is None else ko.astimezone(timezone.utc)
+        if ko_u <= now:
+            continue
+        if max_ko is not None and ko_u > max_ko:
+            continue
+        out.append(
+            {
+                "event_id": int(r["id"]),
+                "event_date": r["event_date"],
+                "event_datetime_utc": ko_u,
+                "league_code": str(r["league_code"]),
+                "minutes_to_kickoff": round((ko_u - now).total_seconds() / 60.0, 1),
+            }
+        )
+    return out
+
+
+def refresh_closing_odds_for_pending_picks(
+    session: Session,
+    *,
+    sport_code: str = "football",
+    window_minutes: int | None = 180,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Actualiza únicamente `closing_odds`, `closing_fair_prob` y `closing_odds_source` en picks pendientes pre-kickoff.
+
+    Garantías:
+    - Cero fuga temporal: omite eventos ya iniciados (`now_utc >= kickoff`) y cuotas con `recorded_at_utc > kickoff`.
+    - Inmutabilidad del pick sellado: nunca modifica `market_odds`, `stake_kelly`, ni crea picks nuevos.
+    - Prioridad de cierre: `oddspapi_pinnacle` -> `pick.odds_source` -> mayor prioridad disponible.
+    """
+    now = now_utc or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+
+    imminent = find_imminent_pending_pick_events(
+        session,
+        sport_code=sport_code,
+        window_minutes=window_minutes,
+        now_utc=now,
+    )
+    if not imminent:
+        return {
+            "status": "no_imminent_pending_picks",
+            "events_checked": 0,
+            "picks_checked": 0,
+            "closing_updated": 0,
+        }
+
+    ev_ids = [ev["event_id"] for ev in imminent]
+    kickoffs = {ev["event_id"]: ev["event_datetime_utc"] for ev in imminent}
+    odds_by_ev = _load_odds_by_source_for_events(session, kickoffs)
+
+    pending_picks = list(
+        session.scalars(
+            select(PaperPick).where(
+                PaperPick.event_id.in_(ev_ids),
+                PaperPick.status == "pending",
+            )
+        ).all()
+    )
+
+    closing_updated = 0
+    for pk in pending_picks:
+        ev_odds = odds_by_ev.get(int(pk.event_id))
+        if not ev_odds:
+            continue
+        grp = _closing_group_for_pick(pk.market, pk.selection)
+        if grp is None:
+            continue
+        target_key, group_keys = grp
+
+        # Orden de preferencia: Pinnacle -> misma casa del pick -> resto por ODDS_SOURCE_PRIORITY
+        ordered_all = sorted(
+            ev_odds.keys(),
+            key=lambda s: ODDS_SOURCE_PRIORITY.get(s, 0),
+            reverse=True,
+        )
+        preferred: list[str] = []
+        for cand_src in ("oddspapi_pinnacle", pk.odds_source, *ordered_all):
+            if cand_src and cand_src in ev_odds and cand_src not in preferred:
+                preferred.append(cand_src)
+
+        chosen_pair: tuple[float, float, str] | None = None
+        target_sum = 2.0 if pk.market == "double_chance" else 1.0
+        for src in preferred:
+            s_map = ev_odds[src]
+            if all(k in s_map for k in group_keys):
+                raw_vals = [float(s_map[k]) for k in group_keys]
+                fps, _ = remove_vig_proportional(raw_vals, target_sum=target_sum)
+                if all(fp is not None for fp in fps):
+                    idx = group_keys.index(target_key)
+                    chosen_pair = (float(raw_vals[idx]), float(fps[idx]), src)  # type: ignore[arg-type]
+                    break
+
+        if chosen_pair is None:
+            continue
+
+        c_odd, c_fp, c_src = chosen_pair
+        r_odd = round(c_odd, 4)
+        r_fp = round(c_fp, 5)
+        if (
+            pk.closing_odds != r_odd
+            or pk.closing_fair_prob != r_fp
+            or pk.closing_odds_source != c_src
+        ):
+            pk.closing_odds = r_odd
+            pk.closing_fair_prob = r_fp
+            pk.closing_odds_source = c_src
+            closing_updated += 1
+
+    if closing_updated > 0:
+        session.commit()
+
+    return {
+        "status": "ok",
+        "events_checked": len(imminent),
+        "picks_checked": len(pending_picks),
+        "closing_updated": closing_updated,
+    }
+
+
 def settle_outcome_football(market: str, selection: str, home_score: int, away_score: int) -> str:
     """Liquida un pick de fútbol dado el marcador final: 'won', 'lost' o 'void'."""
     total = home_score + away_score
@@ -801,6 +1011,13 @@ def settle_outcome_football(market: str, selection: str, home_score: int, away_s
             return "won" if home_score == away_score else "lost"
         if selection == "away":
             return "won" if away_score > home_score else "lost"
+    elif market == "double_chance":
+        if selection == "1x":
+            return "won" if home_score >= away_score else "lost"
+        if selection == "2x":
+            return "won" if away_score >= home_score else "lost"
+        if selection == "12":
+            return "won" if home_score != away_score else "lost"
     elif market == "dnb":
         if home_score == away_score:
             return "void"

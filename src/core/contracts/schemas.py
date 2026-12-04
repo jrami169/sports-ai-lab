@@ -369,6 +369,38 @@ _GRAMMAR_DROP_KEYS = {
 }
 
 
+class PickAnalysisCard(BaseModel):
+    """Tarjeta editorial opcional de análisis de un pick, anclada al Fact-Sheet determinista."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    momento_local: str = Field(..., min_length=12, max_length=320)
+    momento_visitante: str = Field(..., min_length=12, max_length=320)
+    tesis_del_pick: str = Field(..., min_length=12, max_length=360)
+    riesgo_principal: str = Field(..., min_length=10, max_length=280)
+    veredicto_resumido: str = Field(..., min_length=6, max_length=160)
+
+    @field_validator("momento_local", "momento_visitante", mode="before")
+    @classmethod
+    def cap_momento(cls, value: Any) -> Any:
+        return _truncate_text(value, 320)
+
+    @field_validator("tesis_del_pick", mode="before")
+    @classmethod
+    def cap_tesis(cls, value: Any) -> Any:
+        return _truncate_text(value, 360)
+
+    @field_validator("riesgo_principal", mode="before")
+    @classmethod
+    def cap_riesgo(cls, value: Any) -> Any:
+        return _truncate_text(value, 280)
+
+    @field_validator("veredicto_resumido", mode="before")
+    @classmethod
+    def cap_veredicto(cls, value: Any) -> Any:
+        return _truncate_text(value, 160)
+
+
 def _resolve_refs(node: Any, defs: dict[str, Any]) -> Any:
     """Despliega $ref y simplifica restricciones que saturan compiladores de gramática LLM.
 

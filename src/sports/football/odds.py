@@ -50,6 +50,7 @@ ODDSPAPI_ID_TO_LEAGUE: dict[int, str] = {v: k for k, v in ODDSPAPI_TOURNAMENT_ID
 # Cada tupla define: (market_id, [(outcome_id, metric_name, side), ...])
 ODDSPAPI_MARKET_GROUPS: list[tuple[str, list[tuple[str, str, str]]]] = [
     ("101", [("101", "odds_1x2_home", "home"), ("102", "odds_1x2_draw", "match"), ("103", "odds_1x2_away", "away")]),
+    ("101902", [("101902", "odds_dc_1x", "home"), ("101903", "odds_dc_12", "match"), ("101904", "odds_dc_2x", "away")]),
     ("10214", [("10214", "odds_dnb_home", "home"), ("10215", "odds_dnb_away", "away")]),
     ("104", [("104", "odds_btts_yes", "match"), ("105", "odds_btts_no", "match")]),
     ("108", [("108", "odds_total_over_15", "match"), ("109", "odds_total_under_15", "match")]),

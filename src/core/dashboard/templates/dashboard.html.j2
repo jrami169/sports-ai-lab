@@ -2507,6 +2507,283 @@
       .mini-1x2-strip { grid-template-columns: repeat(3, 37px); }
       .row-team-elo { display: none; }
     }
+
+    /* ==================== COMBINADOR (BET BUILDER + PARLAY) ==================== */
+    .mobile-bottom-nav { grid-template-columns: repeat(5, 1fr) !important; }
+    .combo-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(320px, 0.95fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 980px) {
+      .combo-grid { grid-template-columns: 1fr; }
+    }
+    .combo-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg, 14px);
+      padding: 18px;
+      box-shadow: var(--shadow-sm, 0 1px 2px rgba(0,0,0,0.04));
+    }
+    .combo-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .combo-head h3 {
+      margin: 0;
+      font-size: 1.02rem;
+      font-weight: 700;
+    }
+    .combo-select {
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2, var(--bg));
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .combo-suggest-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .combo-suggest-chip {
+      border: 1px solid var(--border);
+      background: var(--surface-2, var(--bg));
+      color: var(--text);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 0.77rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .combo-suggest-chip:hover {
+      border-color: var(--brand);
+      background: color-mix(in srgb, var(--brand) 10%, transparent);
+    }
+    .combo-group {
+      margin-bottom: 12px;
+    }
+    .combo-group-title {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .combo-legs-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .leg-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2, var(--bg));
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+    .leg-btn:hover { border-color: var(--brand); }
+    .leg-btn.active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #fff;
+    }
+    .leg-btn .leg-p {
+      font-size: 0.7rem;
+      opacity: 0.78;
+      font-variant-numeric: tabular-nums;
+    }
+    .combo-result-box {
+      margin-top: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-2, var(--bg));
+      padding: 14px;
+    }
+    .combo-metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .combo-metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .combo-metric-lbl { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+    .combo-metric-val { font-size: 1.12rem; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .combo-scores-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+      margin-bottom: 10px;
+    }
+    .score-chip {
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-variant-numeric: tabular-nums;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .score-chip.win { border-color: color-mix(in srgb, var(--green) 50%, var(--border)); color: var(--green); }
+    .score-chip.risk { border-color: color-mix(in srgb, var(--amber) 55%, var(--border)); color: var(--amber); }
+    .combo-eval-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+    }
+    .combo-odds-inp {
+      width: 92px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .combo-alert {
+      padding: 8px 11px;
+      border-radius: 8px;
+      font-size: 0.79rem;
+      margin-bottom: 10px;
+      border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--border));
+      background: color-mix(in srgb, var(--amber) 12%, transparent);
+    }
+    .combo-alert.danger {
+      border-color: color-mix(in srgb, var(--red, #ef4444) 55%, var(--border));
+      background: color-mix(in srgb, var(--red, #ef4444) 12%, transparent);
+    }
+    .slip-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: var(--surface-2, var(--bg));
+      margin-bottom: 8px;
+    }
+    .slip-item-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .slip-item-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .slip-remove-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 0.9rem;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .slip-remove-btn:hover { color: var(--red, #ef4444); background: color-mix(in srgb, var(--red, #ef4444) 10%, transparent); }
+    .top-scores-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2, var(--bg));
+      font-size: 0.76rem;
+    }
+    .pick-analysis-drawer {
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface-2, var(--bg));
+      overflow: hidden;
+    }
+    .pick-analysis-drawer summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 9px 12px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+    .pick-analysis-drawer summary::-webkit-details-marker { display: none; }
+    .pick-analysis-drawer[open] summary {
+      border-bottom: 1px solid var(--border);
+      background: color-mix(in srgb, var(--brand) 7%, transparent);
+    }
+    .pick-analysis-body {
+      padding: 12px 14px;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      display: grid;
+      gap: 8px;
+    }
+    .pick-analysis-body p { margin: 0; }
+    .pick-analysis-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+    }
+    .copy-share-btn {
+      border: 1px solid var(--brand);
+      background: color-mix(in srgb, var(--brand) 12%, transparent);
+      color: var(--brand);
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .copy-share-btn:hover { background: var(--brand); color: #fff; }
   </style>
 </head>
 <body>
@@ -2606,6 +2883,9 @@
           </button>
           <button type="button" class="tab-btn" data-tab="radar" role="tab" aria-selected="false">
             Picks y Stake <span class="tab-count">{{ active_picks|length }}</span>
+          </button>
+          <button type="button" class="tab-btn" data-tab="combos" role="tab" aria-selected="false">
+            Combinador <span class="tab-count" id="combo-slip-badge">0</span>
           </button>
           <button type="button" class="tab-btn" data-tab="audit" role="tab" aria-selected="false">
             Rendimiento y Validación
@@ -2874,6 +3154,19 @@
                 </div>
               </div>
               {% endif %}
+              {% if m.top_scores %}
+              <div class="top-scores-strip">
+                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                  <span style="color:var(--muted); font-weight:700;">Marcadores probables:</span>
+                  {% for ts in m.top_scores %}
+                  <span class="score-chip">{{ ts.score }} ({{ "%.0f"|format(ts.prob * 100) }}%)</span>
+                  {% endfor %}
+                </div>
+                <button type="button" class="pill-btn open-combo-match-btn" data-combo-event="{{ m.event_id }}" style="padding:4px 10px; font-size:0.74rem;">
+                  Combinar partido →
+                </button>
+              </div>
+              {% endif %}
             </div>
 
             <!-- Sub-pestañas internas del partido -->
@@ -2882,7 +3175,7 @@
                 Resumen{% if m.picks %} <span class="dtab-badge">{{ m.picks|length }}</span>{% endif %}
               </button>
               <button type="button" class="detail-tab-btn" data-dtab="markets" role="tab">
-                5 Mercados{% if m.value_hits %} <span class="dtab-badge">{{ m.value_hits|length }}</span>{% endif %}
+                6 Mercados{% if m.value_hits %} <span class="dtab-badge">{{ m.value_hits|length }}</span>{% endif %}
               </button>
               <button type="button" class="detail-tab-btn" data-dtab="context" role="tab">
                 Novedades{% if m.total_med_players > 0 or m.llm_alerts %} <span class="dtab-badge">{{ m.total_med_players + (m.llm_alerts|length) }}</span>{% endif %}
@@ -2928,6 +3221,38 @@
                       <span class="stake-hero-sub">{{ pp.stake_kelly|round(0)|int }} u ({{ pp.stake_kelly|round(0)|int }}% bank) <button type="button" class="help-tip" data-tip-key="stake">?</button></span>
                     </div>
                   </div>
+
+                  {% if m.principal_analysis %}
+                  {% set pa = m.principal_analysis %}
+                  <details class="pick-analysis-drawer">
+                    <summary>
+                      <span>📝 Ver análisis del pick (opcional)</span>
+                      <span class="badge muted" style="font-size:0.68rem;">
+                        {{ 'Editorial IA + Datos' if pa.source_tier and pa.source_tier.startswith('B_llm') else 'Análisis Estadístico SQLite' }}
+                      </span>
+                    </summary>
+                    <div class="pick-analysis-body">
+                      <p><strong>{{ m.home_name }}:</strong> {{ pa.momento_local }}</p>
+                      <p><strong>{{ m.away_name }}:</strong> {{ pa.momento_visitante }}</p>
+                      <p><strong>Lectura del pick:</strong> {{ pa.tesis_del_pick }}</p>
+                      {% if pa.win_scores %}
+                      <div class="combo-scores-row" style="margin:2px 0;">
+                        <span style="font-size:0.74rem; color:var(--muted); font-weight:700; align-self:center;">Marcadores lógicos:</span>
+                        {% for ws in pa.win_scores %}
+                        <span class="score-chip win">{{ ws.score }} ({{ "%.0f"|format(ws.prob * 100) }}%)</span>
+                        {% endfor %}
+                      </div>
+                      {% endif %}
+                      <p><strong>Riesgo principal:</strong> {{ pa.riesgo_principal }}</p>
+                      <div class="pick-analysis-foot">
+                        <span><strong>Predicción:</strong> {{ pa.veredicto_resumido }}</span>
+                        <button type="button" class="copy-share-btn" data-copy-text="{{ pa.share_text }}">
+                          Copiar para Telegram / WhatsApp
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                  {% endif %}
 
                   {% if m.secondary_picks %}
                   <div>
@@ -3065,8 +3390,9 @@
                 </div>
 
                 <div class="market-filter-pills" role="group" aria-label="Filtrar mercado en detalle">
-                  <button type="button" class="mk-pill active" data-mk-filter="all">Todos (5)</button>
+                  <button type="button" class="mk-pill active" data-mk-filter="all">Todos (6)</button>
                   <button type="button" class="mk-pill" data-mk-filter="1x2">1X2</button>
+                  <button type="button" class="mk-pill" data-mk-filter="double_chance">1X / X2</button>
                   <button type="button" class="mk-pill" data-mk-filter="dnb">DNB</button>
                   <button type="button" class="mk-pill" data-mk-filter="btts">BTTS</button>
                   <button type="button" class="mk-pill" data-mk-filter="total_goals">Goles Tot.</button>
@@ -3086,6 +3412,24 @@
                     <table class="val-table" data-group-vig="1">
                       {{ table_head('Selección') }}
                       <tbody>{{ render_val_rows(vt['1x2'].rows) }}</tbody>
+                    </table>
+                  </div>
+                </div>
+                {% endif %}
+
+                <!-- 1B. Doble Oportunidad (1X / 12 / X2) -->
+                {% if vt.get('double_chance') %}
+                <div class="market-panel" data-mk-block="double_chance">
+                  <div class="market-panel-head">
+                    <span class="market-panel-title">2. Doble Oportunidad (1X / 12 / X2) <button type="button" class="help-tip" data-tip="Gana o Empata: 1X cubre victoria local o empate; X2 cubre empate o visita; 12 cubre cualquier ganador sin empate.">?</button></span>
+                    <span class="market-panel-sub">
+                      {% if vt['double_chance'].vig is not none %}Margen: {{ "%.1f"|format(vt['double_chance'].vig * 100) }}%{% else %}Editable{% endif %}
+                    </span>
+                  </div>
+                  <div class="mini-table-wrap">
+                    <table class="val-table" data-group-vig="2">
+                      {{ table_head('Selección') }}
+                      <tbody>{{ render_val_rows(vt['double_chance'].rows) }}</tbody>
                     </table>
                   </div>
                 </div>
@@ -3532,6 +3876,144 @@
             </div>
           </div>
         </aside>
+      </div>
+    </section>
+
+    <!-- ==================== VISTA 2B: COMBINADOR DINÁMICO (BET BUILDER SGP + PARLAY) ==================== -->
+    <section id="tab-combos" class="tab-panel">
+      <div class="combo-grid">
+        <!-- Panel Izquierdo: Bet Builder Mismo Partido (Correlación Exacta 7x7 IPF) -->
+        <div class="combo-card">
+          <div class="combo-head">
+            <div>
+              <h3>Bet Builder Dinámico (Mismo Partido · Matriz 7×7 IPF)</h3>
+              <div style="font-size:0.78rem; color:var(--muted); margin-top:2px;">
+                Combina libremente cualquier mercado del mismo juego con correlación exacta (sin multiplicar probabilidades independientes).
+              </div>
+            </div>
+            <button type="button" class="pill-btn" id="combo-clear-legs">Limpiar legs</button>
+          </div>
+
+          <select id="combo-match-select" class="combo-select" aria-label="Seleccionar partido para Bet Builder"></select>
+
+          <div id="combo-suggestions-box" style="margin-bottom:10px;">
+            <div class="combo-group-title">Sugerencias dinámicas para este partido (1 clic)</div>
+            <div class="combo-suggest-wrap" id="combo-suggestions-list"></div>
+          </div>
+
+          <div id="combo-legs-builder">
+            <div class="combo-group">
+              <div class="combo-group-title">Resultado y Doble Oportunidad</div>
+              <div class="combo-legs-row" data-combo-group="result"></div>
+            </div>
+            <div class="combo-group">
+              <div class="combo-group-title">Ambos Anotan (BTTS)</div>
+              <div class="combo-legs-row" data-combo-group="btts"></div>
+            </div>
+            <div class="combo-group">
+              <div class="combo-group-title">Goles Totales del Partido</div>
+              <div class="combo-legs-row" data-combo-group="total_goals"></div>
+            </div>
+            <div class="combo-group">
+              <div class="combo-group-title" id="combo-home-goals-title">Goles Local</div>
+              <div class="combo-legs-row" data-combo-group="home_goals"></div>
+            </div>
+            <div class="combo-group">
+              <div class="combo-group-title" id="combo-away-goals-title">Goles Visitante</div>
+              <div class="combo-legs-row" data-combo-group="away_goals"></div>
+            </div>
+          </div>
+
+          <div class="combo-result-box" id="combo-sgp-result">
+            <div id="combo-sgp-alerts"></div>
+            <div class="combo-metrics-grid">
+              <div class="combo-metric">
+                <div class="combo-metric-lbl">Prob. Exacta (IPF)</div>
+                <div class="combo-metric-val" id="sgp-prob-val">—</div>
+                <div style="font-size:0.68rem; color:var(--muted);" id="sgp-corr-note">Selecciona 1+ mercados</div>
+              </div>
+              <div class="combo-metric">
+                <div class="combo-metric-lbl">Cuota Justa (Sin Vig)</div>
+                <div class="combo-metric-val" id="sgp-fair-odds">—</div>
+                <div style="font-size:0.68rem; color:var(--muted);" id="sgp-indep-note">Indep.: —</div>
+              </div>
+              <div class="combo-metric">
+                <div class="combo-metric-lbl">EV vs Tu Casa</div>
+                <div class="combo-metric-val" id="sgp-ev-val">—</div>
+                <div style="font-size:0.68rem; color:var(--muted);" id="sgp-stake-note">Stake Kelly: —</div>
+              </div>
+            </div>
+
+            <div style="font-size:0.74rem; color:var(--muted); font-weight:700;">Marcadores lógicos que cumplen la combinada:</div>
+            <div class="combo-scores-row" id="sgp-win-scores"><span class="score-chip">—</span></div>
+
+            <div style="font-size:0.74rem; color:var(--muted); font-weight:700;">Principales marcadores de riesgo (pierden la combinada):</div>
+            <div class="combo-scores-row" id="sgp-lose-scores"><span class="score-chip">—</span></div>
+
+            <div class="combo-eval-bar">
+              <label for="sgp-bookie-odds" style="font-size:0.8rem; font-weight:600;">Cuota de tu casa:</label>
+              <input type="number" step="0.01" min="1.01" id="sgp-bookie-odds" class="combo-odds-inp" placeholder="ej. 1.75" />
+              <span id="sgp-verdict-badge"><span class="badge muted">SIN CUOTA</span></span>
+              <button type="button" class="pill-btn active" id="sgp-add-to-slip" style="margin-left:auto;">
+                + Añadir al Boleto Parlay
+              </button>
+            </div>
+
+            <details class="pick-analysis-drawer" id="sgp-analysis-drawer" style="margin-top:12px;">
+              <summary>
+                <span>📝 Ver análisis editorial de esta combinada (opcional)</span>
+                <span class="badge muted" style="font-size:0.68rem;">Datos reales SQLite + Matriz 7×7</span>
+              </summary>
+              <div class="pick-analysis-body" id="sgp-analysis-body">
+                <p style="color:var(--muted);">Selecciona 1 o más mercados arriba para generar el análisis de tu jugada.</p>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <!-- Panel Derecho: Boleto Parlay Multi-Partido -->
+        <div class="combo-card">
+          <div class="combo-head">
+            <div>
+              <h3>Boleto Parlay Multi-Partido</h3>
+              <div style="font-size:0.78rem; color:var(--muted); margin-top:2px;">
+                Partidos distintos se multiplican como independientes; legs del mismo juego se agrupan automáticamente como SGP correlacionado.
+              </div>
+            </div>
+            <button type="button" class="pill-btn" id="slip-clear-all">Vaciar</button>
+          </div>
+
+          <div id="parlay-slip-items">
+            <div style="padding:18px; text-align:center; color:var(--muted); font-size:0.84rem; border:1px dashed var(--border); border-radius:10px;">
+              Aún no has añadido selecciones. Arma una jugada a la izquierda y pulsa <strong>+ Añadir al Boleto Parlay</strong>.
+            </div>
+          </div>
+
+          <div class="combo-result-box" id="parlay-summary-box" style="margin-top:12px;">
+            <div class="combo-metrics-grid">
+              <div class="combo-metric">
+                <div class="combo-metric-lbl">Prob. Parlay</div>
+                <div class="combo-metric-val" id="parlay-prob">—</div>
+              </div>
+              <div class="combo-metric">
+                <div class="combo-metric-lbl">Cuota Justa</div>
+                <div class="combo-metric-val" id="parlay-fair">—</div>
+              </div>
+              <div class="combo-metric">
+                <div class="combo-metric-lbl">EV / Stake</div>
+                <div class="combo-metric-val" id="parlay-ev">—</div>
+                <div style="font-size:0.68rem; color:var(--muted);" id="parlay-stake">Kelly: —</div>
+              </div>
+            </div>
+
+            <div class="combo-eval-bar">
+              <label for="parlay-custom-odds" style="font-size:0.79rem; font-weight:600;">Cuota total boleto:</label>
+              <input type="number" step="0.01" min="1.01" id="parlay-custom-odds" class="combo-odds-inp" placeholder="auto" />
+              <span id="parlay-verdict"><span class="badge muted">—</span></span>
+            </div>
+            <div id="parlay-variance-note" style="font-size:0.73rem; color:var(--muted); margin-top:8px;"></div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -4027,6 +4509,10 @@
     <button type="button" class="mnav-btn" data-tab="radar">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
       <span>Picks</span>
+    </button>
+    <button type="button" class="mnav-btn" data-tab="combos">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg>
+      <span>Combinar</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="audit">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
@@ -4546,7 +5032,8 @@
 
       function recalcTable(table) {
         const rows = Array.from(table.querySelectorAll('tr.val-row'));
-        const isGroupVig = table.dataset.groupVig === '1';
+        const groupVigVal = parseFloat(table.dataset.groupVig || '0');
+        const isGroupVig = groupVigVal > 0;
         const oddsVals = rows.map((r) => {
           const inp = r.querySelector('.odds-input');
           const v = inp ? parseFloat(inp.value) : NaN;
@@ -4556,7 +5043,7 @@
         const fairProbs = new Array(rows.length).fill(null);
         if (isGroupVig && oddsVals.every((o) => o !== null)) {
           const sumImp = oddsVals.reduce((acc, o) => acc + 1 / o, 0);
-          oddsVals.forEach((o, i) => { fairProbs[i] = (1 / o) / sumImp; });
+          oddsVals.forEach((o, i) => { fairProbs[i] = (groupVigVal * (1 / o)) / sumImp; });
         } else if (!isGroupVig) {
           for (let i = 0; i < rows.length; i += 2) {
             if (i + 1 < rows.length && oddsVals[i] !== null && oddsVals[i + 1] !== null) {
@@ -4642,6 +5129,600 @@
           });
         });
       });
+
+      // ==================== COMBINADOR DINÁMICO (BET BUILDER 7x7 IPF + PARLAY) ====================
+      const COMBO_MATCHES = {{ combo_matches_json|safe }};
+      const COMBO_BY_ID = new Map(COMBO_MATCHES.map((m) => [String(m.event_id), m]));
+      const KELLY_FRAC = {{ staking_cfg.kelly_fraction|default(0.25) }};
+      const MAX_STAKE_PCT = {{ staking_cfg.max_stake_pct|default(0.05) }};
+
+      let currentComboEventId = COMBO_MATCHES.length ? String(COMBO_MATCHES[0].event_id) : null;
+      let selectedSgpLegs = [];
+      let parlaySlip = [];
+
+      function checkCellCondition(i, j, market, sel) {
+        const tot = i + j;
+        if (market === '1x2') {
+          if (sel === 'home') return i > j;
+          if (sel === 'draw') return i === j;
+          if (sel === 'away') return i < j;
+        } else if (market === 'double_chance') {
+          if (sel === '1x') return i >= j;
+          if (sel === '2x') return j >= i;
+          if (sel === '12') return i !== j;
+        } else if (market === 'btts') {
+          return sel === 'yes' ? (i >= 1 && j >= 1) : (i === 0 || j === 0);
+        } else if (market === 'total_goals' || market === 'home_goals' || market === 'away_goals') {
+          const val = market === 'total_goals' ? tot : (market === 'home_goals' ? i : j);
+          const parts = sel.split('_');
+          const line = parseFloat(parts[1][0] + '.' + parts[1][1]);
+          return parts[0] === 'over' ? val > line : val < line;
+        }
+        return false;
+      }
+
+      function legOddsKey(market, sel) {
+        if (market === '1x2') return 'odds_1x2_' + sel;
+        if (market === 'double_chance') return 'odds_dc_' + sel;
+        if (market === 'btts') return 'odds_btts_' + sel;
+        if (market === 'total_goals') return 'odds_total_' + sel;
+        if (market === 'home_goals') return 'odds_home_' + sel;
+        if (market === 'away_goals') return 'odds_away_' + sel;
+        return '';
+      }
+
+      function formatLegName(m, market, sel) {
+        if (market === '1x2') return sel === 'home' ? `Gana ${m.home_name}` : (sel === 'draw' ? 'Empate' : `Gana ${m.away_name}`);
+        if (market === 'double_chance') return sel === '1x' ? `${m.home_name} o Empate (1X)` : (sel === '2x' ? `Empate o ${m.away_name} (X2)` : 'Sin Empate (12)');
+        if (market === 'btts') return sel === 'yes' ? 'BTTS Sí' : 'BTTS No';
+        const parts = sel.split('_');
+        const line = parts[1][0] + '.' + parts[1][1];
+        const sign = parts[0] === 'over' ? '+' : '-';
+        if (market === 'total_goals') return `Total ${sign}${line} g`;
+        if (market === 'home_goals') return `${m.home_name} ${sign}${line} g`;
+        if (market === 'away_goals') return `${m.away_name} ${sign}${line} g`;
+        return `${market}:${sel}`;
+      }
+
+      function evalMatrixLegs(mat, legs) {
+        if (!mat || !legs.length) return { jointProb: 0, naiveProb: 0, fairOdds: null, contradictory: true, redundant: false, winScores: [], loseScores: [] };
+        const n = mat.length;
+        let joint = 0;
+        const winScores = [];
+        const loseScores = [];
+        const legMasks = legs.map((lg) => {
+          let p = 0;
+          const mask = [];
+          for (let i = 0; i < n; i++) {
+            mask[i] = [];
+            for (let j = 0; j < n; j++) {
+              const ok = checkCellCondition(i, j, lg.market, lg.selection);
+              mask[i][j] = ok;
+              if (ok) p += mat[i][j];
+            }
+          }
+          return { mask, p };
+        });
+        const combMask = [];
+        let anyTrue = false;
+        for (let i = 0; i < n; i++) {
+          combMask[i] = [];
+          for (let j = 0; j < n; j++) {
+            const ok = legMasks.every((lm) => lm.mask[i][j]);
+            combMask[i][j] = ok;
+            if (ok) {
+              anyTrue = true;
+              joint += mat[i][j];
+              if (mat[i][j] > 1e-5) winScores.push({ score: `${i}-${j}`, prob: mat[i][j] });
+            } else if (mat[i][j] > 1e-5) {
+              loseScores.push({ score: `${i}-${j}`, prob: mat[i][j] });
+            }
+          }
+        }
+        const naiveProb = legMasks.reduce((acc, lm) => acc * lm.p, 1.0);
+        const contradictory = !anyTrue || joint < 1e-4;
+        let redundant = false;
+        if (legs.length >= 2 && !contradictory) {
+          redundant = legMasks.some((lm) => {
+            for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (lm.mask[i][j] !== combMask[i][j]) return false;
+            return true;
+          });
+        }
+        winScores.sort((a, b) => b.prob - a.prob);
+        loseScores.sort((a, b) => b.prob - a.prob);
+        return {
+          jointProb: joint,
+          naiveProb,
+          fairOdds: contradictory ? null : (1.0 / joint),
+          contradictory,
+          redundant,
+          winScores: winScores.slice(0, 4),
+          loseScores: loseScores.slice(0, 3),
+        };
+      }
+
+      function computeKellyUnitsJS(prob, odds, fracMult = 1.0) {
+        if (!prob || !odds || odds <= 1.0 || prob <= 0 || prob >= 1) return 0;
+        const b = odds - 1.0;
+        const fStar = (prob * b - (1.0 - prob)) / b;
+        if (fStar <= 0) return 0;
+        const pct = Math.min(MAX_STAKE_PCT, KELLY_FRAC * fracMult * fStar);
+        return Math.max(0, Math.round(pct * 100));
+      }
+
+      function renderComboBuilder() {
+        const selEl = document.getElementById('combo-match-select');
+        if (!selEl || !COMBO_MATCHES.length) return;
+        const m = COMBO_BY_ID.get(String(currentComboEventId)) || COMBO_MATCHES[0];
+        currentComboEventId = String(m.event_id);
+        selEl.value = currentComboEventId;
+
+        const hTitle = document.getElementById('combo-home-goals-title');
+        const aTitle = document.getElementById('combo-away-goals-title');
+        if (hTitle) hTitle.textContent = `Goles de ${m.home_name}`;
+        if (aTitle) aTitle.textContent = `Goles de ${m.away_name}`;
+
+        const sugList = document.getElementById('combo-suggestions-list');
+        if (sugList) {
+          sugList.innerHTML = '';
+          (m.suggested_combos || []).forEach((sc) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'combo-suggest-chip';
+            btn.innerHTML = `<span class="badge accent" style="font-size:0.65rem;">${sc.profile}</span> <span>${sc.label}</span> <strong class="num">${(sc.joint_prob * 100).toFixed(0)}% · @${sc.fair_odds.toFixed(2)}</strong>`;
+            btn.addEventListener('click', () => {
+              selectedSgpLegs = sc.legs.map(([mk, sl]) => ({ market: mk, selection: sl }));
+              renderComboBuilder();
+            });
+            sugList.appendChild(btn);
+          });
+        }
+
+        const groupsDef = {
+          result: [
+            ['1x2', 'home', `1 · ${m.home_name}`],
+            ['1x2', 'draw', 'X · Empate'],
+            ['1x2', 'away', `2 · ${m.away_name}`],
+            ['double_chance', '1x', `1X · ${m.home_name}/Emp`],
+            ['double_chance', '12', '12 · Sin Empate'],
+            ['double_chance', '2x', `X2 · Emp/${m.away_name}`],
+          ],
+          btts: [
+            ['btts', 'yes', 'BTTS Sí'],
+            ['btts', 'no', 'BTTS No'],
+          ],
+          total_goals: [
+            ['total_goals', 'over_15', '+1.5 goles'],
+            ['total_goals', 'under_15', '-1.5 goles'],
+            ['total_goals', 'over_25', '+2.5 goles'],
+            ['total_goals', 'under_25', '-2.5 goles'],
+            ['total_goals', 'over_35', '+3.5 goles'],
+            ['total_goals', 'under_35', '-3.5 goles'],
+          ],
+          home_goals: [
+            ['home_goals', 'over_05', '+0.5'],
+            ['home_goals', 'under_05', '-0.5'],
+            ['home_goals', 'over_15', '+1.5'],
+            ['home_goals', 'under_15', '-1.5'],
+            ['home_goals', 'over_25', '+2.5'],
+            ['home_goals', 'under_25', '-2.5'],
+          ],
+          away_goals: [
+            ['away_goals', 'over_05', '+0.5'],
+            ['away_goals', 'under_05', '-0.5'],
+            ['away_goals', 'over_15', '+1.5'],
+            ['away_goals', 'under_15', '-1.5'],
+            ['away_goals', 'over_25', '+2.5'],
+            ['away_goals', 'under_25', '-2.5'],
+          ],
+        };
+
+        Object.entries(groupsDef).forEach(([gKey, items]) => {
+          const box = document.querySelector(`[data-combo-group="${gKey}"]`);
+          if (!box) return;
+          box.innerHTML = '';
+          items.forEach(([mk, sl, lbl]) => {
+            const single = evalMatrixLegs(m.matrix, [{ market: mk, selection: sl }]);
+            const isActive = selectedSgpLegs.some((x) => x.market === mk && x.selection === sl);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'leg-btn' + (isActive ? ' active' : '');
+            btn.innerHTML = `<span>${lbl}</span><span class="leg-p">${(single.jointProb * 100).toFixed(0)}%</span>`;
+            btn.addEventListener('click', () => {
+              const idx = selectedSgpLegs.findIndex((x) => x.market === mk && x.selection === sl);
+              if (idx >= 0) {
+                selectedSgpLegs.splice(idx, 1);
+              } else {
+                selectedSgpLegs.push({ market: mk, selection: sl });
+              }
+              const oddsInp = document.getElementById('sgp-bookie-odds');
+              if (oddsInp && selectedSgpLegs.length === 1) {
+                const ok = legOddsKey(selectedSgpLegs[0].market, selectedSgpLegs[0].selection);
+                oddsInp.value = m.odds && m.odds[ok] ? m.odds[ok].toFixed(2) : '';
+              } else if (oddsInp && selectedSgpLegs.length !== 1) {
+                oddsInp.value = '';
+              }
+              renderComboBuilder();
+            });
+            box.appendChild(btn);
+          });
+        });
+
+        updateSgpResultUI();
+      }
+
+      function updateSgpResultUI() {
+        const m = COMBO_BY_ID.get(String(currentComboEventId));
+        const alertsEl = document.getElementById('combo-sgp-alerts');
+        const probEl = document.getElementById('sgp-prob-val');
+        const corrEl = document.getElementById('sgp-corr-note');
+        const fairEl = document.getElementById('sgp-fair-odds');
+        const indepEl = document.getElementById('sgp-indep-note');
+        const evEl = document.getElementById('sgp-ev-val');
+        const stakeEl = document.getElementById('sgp-stake-note');
+        const winEl = document.getElementById('sgp-win-scores');
+        const loseEl = document.getElementById('sgp-lose-scores');
+        const badgeEl = document.getElementById('sgp-verdict-badge');
+        const oddsInp = document.getElementById('sgp-bookie-odds');
+
+        if (!m || !selectedSgpLegs.length) {
+          if (alertsEl) alertsEl.innerHTML = '';
+          if (probEl) probEl.textContent = '—';
+          if (corrEl) corrEl.textContent = 'Selecciona 1 o más mercados arriba';
+          if (fairEl) fairEl.textContent = '—';
+          if (indepEl) indepEl.textContent = 'Indep.: —';
+          if (evEl) evEl.textContent = '—';
+          if (stakeEl) stakeEl.textContent = 'Stake Kelly: —';
+          if (winEl) winEl.innerHTML = '<span class="score-chip">—</span>';
+          if (loseEl) loseEl.innerHTML = '<span class="score-chip">—</span>';
+          if (badgeEl) badgeEl.innerHTML = '<span class="badge muted">SIN SELECCIÓN</span>';
+          return;
+        }
+
+        const res = evalMatrixLegs(m.matrix, selectedSgpLegs);
+        let alertHtml = '';
+        if (res.contradictory) {
+          alertHtml = '<div class="combo-alert danger"><strong>Combinación imposible (0%):</strong> las selecciones elegidas se contradicen entre sí (no existe ningún marcador que las cumpla a la vez).</div>';
+        } else if (res.redundant) {
+          alertHtml = '<div class="combo-alert"><strong>Selección redundante detectada:</strong> una de tus condiciones ya está 100% contenida dentro de otra (por ejemplo, BTTS Sí ya garantiza +1.5 goles).</div>';
+        }
+        if (alertsEl) alertsEl.innerHTML = alertHtml;
+
+        if (probEl) probEl.textContent = (res.jointProb * 100).toFixed(1) + '%';
+        if (fairEl) fairEl.textContent = res.fairOdds ? '@' + res.fairOdds.toFixed(2) : '∞';
+        if (indepEl) indepEl.textContent = selectedSgpLegs.length > 1 ? `Sin correl.: ${(res.naiveProb * 100).toFixed(1)}%` : 'Mercado simple';
+        if (corrEl) {
+          if (selectedSgpLegs.length > 1 && res.naiveProb > 1e-6 && !res.contradictory) {
+            const ratio = res.jointProb / res.naiveProb;
+            corrEl.textContent = `Factor correlación: ×${ratio.toFixed(2)}`;
+          } else {
+            corrEl.textContent = `${selectedSgpLegs.length} leg seleccionada`;
+          }
+        }
+
+        if (winEl) {
+          winEl.innerHTML = res.winScores.length
+            ? res.winScores.map((s) => `<span class="score-chip win">${s.score} (${(s.prob * 100).toFixed(1)}%)</span>`).join('')
+            : '<span class="score-chip">Ninguno</span>';
+        }
+        if (loseEl) {
+          loseEl.innerHTML = res.loseScores.length
+            ? res.loseScores.map((s) => `<span class="score-chip risk">${s.score} (${(s.prob * 100).toFixed(1)}%)</span>`).join('')
+            : '<span class="score-chip">Ninguno</span>';
+        }
+
+        const oddVal = oddsInp ? parseFloat(oddsInp.value) : NaN;
+        if (!res.contradictory && !isNaN(oddVal) && oddVal > 1.0) {
+          const ev = res.jointProb * oddVal - 1.0;
+          const edge = res.jointProb - (1.0 / oddVal);
+          const stakeU = computeKellyUnitsJS(res.jointProb, oddVal, selectedSgpLegs.length > 1 ? 0.75 : 1.0);
+          if (evEl) {
+            evEl.textContent = fmtSignedPct(ev);
+            evEl.style.color = ev >= MIN_EV ? 'var(--green)' : (ev > 0 ? 'var(--amber)' : 'var(--muted)');
+          }
+          if (stakeEl) stakeEl.textContent = `Edge ${fmtSignedPct(edge)} · Kelly ${stakeU} u`;
+          if (badgeEl) {
+            if (ev >= MIN_EV && edge >= MIN_EDGE) badgeEl.innerHTML = '<span class="badge ok">VALOR</span>';
+            else if (ev > 0) badgeEl.innerHTML = '<span class="badge warn">OBSER.</span>';
+            else badgeEl.innerHTML = '<span class="badge muted">SIN VALOR</span>';
+          }
+        } else {
+          if (evEl) { evEl.textContent = '—'; evEl.style.color = ''; }
+          if (stakeEl) stakeEl.textContent = 'Ingresa la cuota de tu casa';
+          if (badgeEl) badgeEl.innerHTML = '<span class="badge muted">SIN CUOTA</span>';
+        }
+
+        // Análisis editorial dinámico en vivo para la combinada seleccionada (cero alucinaciones)
+        const anaBody = document.getElementById('sgp-analysis-body');
+        if (anaBody) {
+          if (res.contradictory) {
+            anaBody.innerHTML = '<p style="color:var(--muted);">Combinación contradictoria (0%): ajusta tus selecciones para generar el análisis.</p>';
+          } else {
+            const comboTitle = selectedSgpLegs.map((l) => formatLegName(m, l.market, l.selection)).join(' + ');
+            const probPct = (res.jointProb * 100).toFixed(1);
+            const fairStr = res.fairOdds ? '@' + res.fairOdds.toFixed(2) : '—';
+            const winTxt = res.winScores.map((s) => `${s.score} (${(s.prob * 100).toFixed(0)}%)`).join(', ');
+            const loseTxt = res.loseScores.map((s) => `${s.score} (${(s.prob * 100).toFixed(0)}%)`).join(', ');
+            const loseSum = (res.loseScores.reduce((a, b) => a + b.prob, 0) * 100).toFixed(0);
+            let tesisTxt = `La combinación "${comboTitle}" tiene una probabilidad conjunta exacta de ${probPct}% (cuota justa ${fairStr} sobre la matriz 7×7 IPF).`;
+            let stakeStr = '';
+            if (!isNaN(oddVal) && oddVal > 1.0) {
+              const evPct = ((res.jointProb * oddVal - 1.0) * 100).toFixed(1);
+              const su = computeKellyUnitsJS(res.jointProb, oddVal, selectedSgpLegs.length > 1 ? 0.75 : 1.0);
+              tesisTxt += ` Frente a la cuota @${oddVal.toFixed(2)} de tu casa proyecta EV ${evPct >= 0 ? '+' : ''}${evPct}%.`;
+              if (su > 0) stakeStr = ` | Stake sugerido: ${su} u`;
+            }
+            let riesgoTxt = `Los marcadores adversos más probables son ${loseTxt} (${loseSum}% acumulado).`;
+            if (m.injuries_short && m.injuries_short.length) {
+              riesgoTxt += ` Atención a novedades: ${m.injuries_short.join('; ')}.`;
+            }
+            const shareLines = [
+              `${(m.league_name || '').toUpperCase()} ${m.league_flag || '⚽'}`,
+              `${m.home_name.toUpperCase()} - ${m.away_name.toUpperCase()}`,
+              '',
+              m.home_form_text || '',
+              '',
+              m.away_form_text || '',
+              '',
+              tesisTxt,
+              winTxt ? `Resultados más lógicos: ${winTxt}.` : '',
+              '',
+              `Riesgo principal: ${riesgoTxt}`,
+              '',
+              `Predicción: ${comboTitle}`,
+              `(Prob. exacta: ${probPct}% | Cuota justa: ${fairStr}${!isNaN(oddVal) && oddVal > 1.0 ? ' | Cuota casa: @' + oddVal.toFixed(2) : ''}${stakeStr})`,
+            ].filter((x) => x !== null).join('\n');
+
+            anaBody.innerHTML = `
+              <p><strong>${m.home_name}:</strong> ${m.home_form_text || 'Sin historial reciente.'}</p>
+              <p><strong>${m.away_name}:</strong> ${m.away_form_text || 'Sin historial reciente.'}</p>
+              <p><strong>Lectura de la combinada:</strong> ${tesisTxt}</p>
+              <p><strong>Riesgo principal:</strong> ${riesgoTxt}</p>
+              <div class="pick-analysis-foot">
+                <span><strong>Predicción:</strong> ${comboTitle}</span>
+                <button type="button" class="copy-share-btn" id="sgp-copy-analysis-btn">Copiar para Telegram / WhatsApp</button>
+              </div>
+            `;
+            const cBtn = document.getElementById('sgp-copy-analysis-btn');
+            if (cBtn) cBtn.dataset.copyText = shareLines;
+          }
+        }
+      }
+
+      function renderParlaySlip() {
+        const container = document.getElementById('parlay-slip-items');
+        const badge = document.getElementById('combo-slip-badge');
+        const probEl = document.getElementById('parlay-prob');
+        const fairEl = document.getElementById('parlay-fair');
+        const evEl = document.getElementById('parlay-ev');
+        const stakeEl = document.getElementById('parlay-stake');
+        const verdictEl = document.getElementById('parlay-verdict');
+        const varNoteEl = document.getElementById('parlay-variance-note');
+
+        if (badge) badge.textContent = String(parlaySlip.length);
+        if (!container) return;
+
+        if (!parlaySlip.length) {
+          container.innerHTML = '<div style="padding:18px; text-align:center; color:var(--muted); font-size:0.84rem; border:1px dashed var(--border); border-radius:10px;">Aún no has añadido selecciones. Arma una jugada a la izquierda y pulsa <strong>+ Añadir al Boleto Parlay</strong>.</div>';
+          if (probEl) probEl.textContent = '—';
+          if (fairEl) fairEl.textContent = '—';
+          if (evEl) { evEl.textContent = '—'; evEl.style.color = ''; }
+          if (stakeEl) stakeEl.textContent = 'Kelly: —';
+          if (verdictEl) verdictEl.innerHTML = '<span class="badge muted">—</span>';
+          if (varNoteEl) varNoteEl.textContent = '';
+          return;
+        }
+
+        container.innerHTML = '';
+        parlaySlip.forEach((item, idx) => {
+          const m = COMBO_BY_ID.get(String(item.eventId));
+          if (!m) return;
+          const ev = evalMatrixLegs(m.matrix, item.legs);
+          const legDesc = item.legs.map((l) => formatLegName(m, l.market, l.selection)).join(' + ');
+          const oddNum = item.customOdd && item.customOdd > 1.0 ? item.customOdd : null;
+
+          const div = document.createElement('div');
+          div.className = 'slip-item';
+          div.innerHTML = `
+            <div class="slip-item-head">
+              <span>${m.home_name} vs ${m.away_name} ${item.legs.length > 1 ? '<span class="badge accent" style="font-size:0.65rem;">SGP</span>' : ''}</span>
+              <button type="button" class="slip-remove-btn" data-remove-idx="${idx}" title="Quitar">✕</button>
+            </div>
+            <div style="font-size:0.8rem; margin-top:4px; color:var(--text);">${legDesc}</div>
+            <div class="slip-item-meta">
+              <span>Prob. exacta: <strong>${(ev.jointProb * 100).toFixed(1)}%</strong> (Justa ${ev.fairOdds ? '@' + ev.fairOdds.toFixed(2) : '∞'})</span>
+              <span style="display:inline-flex; align-items:center; gap:5px;">
+                Cuota: <input type="number" step="0.01" min="1.01" class="combo-odds-inp slip-leg-odd" data-odd-idx="${idx}" style="width:68px; padding:3px 6px; font-size:0.78rem;" value="${oddNum ? oddNum.toFixed(2) : ''}" placeholder="${ev.fairOdds ? ev.fairOdds.toFixed(2) : ''}" />
+              </span>
+            </div>
+          `;
+          container.appendChild(div);
+        });
+
+        container.querySelectorAll('.slip-remove-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            parlaySlip.splice(parseInt(btn.dataset.removeIdx, 10), 1);
+            renderParlaySlip();
+          });
+        });
+        container.querySelectorAll('.slip-leg-odd').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const idx = parseInt(inp.dataset.oddIdx, 10);
+            const v = parseFloat(inp.value);
+            parlaySlip[idx].customOdd = (!isNaN(v) && v > 1.0) ? v : null;
+            updateParlaySummaryOnly();
+          });
+        });
+
+        updateParlaySummaryOnly();
+      }
+
+      function updateParlaySummaryOnly() {
+        const probEl = document.getElementById('parlay-prob');
+        const fairEl = document.getElementById('parlay-fair');
+        const evEl = document.getElementById('parlay-ev');
+        const stakeEl = document.getElementById('parlay-stake');
+        const verdictEl = document.getElementById('parlay-verdict');
+        const varNoteEl = document.getElementById('parlay-variance-note');
+        const customTotInp = document.getElementById('parlay-custom-odds');
+
+        if (!parlaySlip.length) return;
+        let totalProb = 1.0;
+        let autoOdds = 1.0;
+        let allHave = true;
+        let impossible = false;
+        parlaySlip.forEach((item) => {
+          const m = COMBO_BY_ID.get(String(item.eventId));
+          if (!m) return;
+          const ev = evalMatrixLegs(m.matrix, item.legs);
+          if (ev.contradictory) impossible = true;
+          totalProb *= ev.jointProb;
+          if (item.customOdd && item.customOdd > 1.0) autoOdds *= item.customOdd;
+          else allHave = false;
+        });
+
+        if (probEl) probEl.textContent = (totalProb * 100).toFixed(1) + '%';
+        if (fairEl) fairEl.textContent = (!impossible && totalProb > 1e-4) ? '@' + (1.0 / totalProb).toFixed(2) : '∞';
+        if (customTotInp && !customTotInp.dataset.userEdited) {
+          customTotInp.placeholder = allHave ? autoOdds.toFixed(2) : 'auto';
+        }
+        const manualTot = customTotInp ? parseFloat(customTotInp.value) : NaN;
+        const effectiveOdds = (!isNaN(manualTot) && manualTot > 1.0) ? manualTot : (allHave ? autoOdds : NaN);
+
+        if (!impossible && !isNaN(effectiveOdds) && effectiveOdds > 1.0) {
+          const ev = totalProb * effectiveOdds - 1.0;
+          const edge = totalProb - (1.0 / effectiveOdds);
+          const stakeU = computeKellyUnitsJS(totalProb, effectiveOdds, parlaySlip.length > 1 ? 0.5 : 0.75);
+          if (evEl) {
+            evEl.textContent = fmtSignedPct(ev);
+            evEl.style.color = ev >= MIN_EV ? 'var(--green)' : (ev > 0 ? 'var(--amber)' : 'var(--muted)');
+          }
+          if (stakeEl) stakeEl.textContent = `@${effectiveOdds.toFixed(2)} · Kelly ${stakeU} u`;
+          if (verdictEl) {
+            if (ev >= MIN_EV && edge >= MIN_EDGE) verdictEl.innerHTML = '<span class="badge ok">VALOR</span>';
+            else if (ev > 0) verdictEl.innerHTML = '<span class="badge warn">OBSER.</span>';
+            else verdictEl.innerHTML = '<span class="badge muted">SIN VALOR</span>';
+          }
+        } else {
+          if (evEl) { evEl.textContent = '—'; evEl.style.color = ''; }
+          if (stakeEl) stakeEl.textContent = 'Completa las cuotas';
+          if (verdictEl) verdictEl.innerHTML = '<span class="badge muted">SIN CUOTA</span>';
+        }
+
+        if (varNoteEl) {
+          varNoteEl.textContent = parlaySlip.length >= 3
+            ? 'Nota de riesgo: a partir de 3+ partidos en parlay la varianza crece rápido y el margen de la casa se compone multiplicativamente; usa stake reducido.'
+            : 'Tip: puedes mezclar selecciones simples y SGP de partidos distintos, o ingresar la cuota total final ofrecida por tu casa.';
+        }
+      }
+
+      (function initCombinador() {
+        const selEl = document.getElementById('combo-match-select');
+        if (!selEl) return;
+        COMBO_MATCHES.forEach((m) => {
+          const opt = document.createElement('option');
+          opt.value = String(m.event_id);
+          opt.textContent = `${m.is_today ? 'HOY · ' : m.date_short_es + ' · '}[${m.league_badge}] ${m.home_name} vs ${m.away_name} (${m.kickoff_cot})`;
+          selEl.appendChild(opt);
+        });
+        selEl.addEventListener('change', () => {
+          currentComboEventId = selEl.value;
+          selectedSgpLegs = [];
+          const oi = document.getElementById('sgp-bookie-odds');
+          if (oi) oi.value = '';
+          renderComboBuilder();
+        });
+        const clearBtn = document.getElementById('combo-clear-legs');
+        if (clearBtn) {
+          clearBtn.addEventListener('click', () => {
+            selectedSgpLegs = [];
+            const oi = document.getElementById('sgp-bookie-odds');
+            if (oi) oi.value = '';
+            renderComboBuilder();
+          });
+        }
+        const oddsInp = document.getElementById('sgp-bookie-odds');
+        if (oddsInp) oddsInp.addEventListener('input', updateSgpResultUI);
+
+        const addBtn = document.getElementById('sgp-add-to-slip');
+        if (addBtn) {
+          addBtn.addEventListener('click', () => {
+            if (!currentComboEventId || !selectedSgpLegs.length) return;
+            const m = COMBO_BY_ID.get(String(currentComboEventId));
+            if (!m) return;
+            const ev = evalMatrixLegs(m.matrix, selectedSgpLegs);
+            if (ev.contradictory) return;
+            const oddVal = oddsInp ? parseFloat(oddsInp.value) : NaN;
+            const customOdd = (!isNaN(oddVal) && oddVal > 1.0) ? oddVal : null;
+            const existingIdx = parlaySlip.findIndex((it) => String(it.eventId) === String(currentComboEventId));
+            if (existingIdx >= 0) {
+              const merged = [...parlaySlip[existingIdx].legs];
+              selectedSgpLegs.forEach((nl) => {
+                if (!merged.some((el) => el.market === nl.market && el.selection === nl.selection)) merged.push(nl);
+              });
+              parlaySlip[existingIdx] = { eventId: currentComboEventId, legs: merged, customOdd: customOdd || parlaySlip[existingIdx].customOdd };
+            } else {
+              parlaySlip.push({ eventId: currentComboEventId, legs: selectedSgpLegs.map((x) => ({ ...x })), customOdd });
+            }
+            renderParlaySlip();
+          });
+        }
+
+        const clearSlipBtn = document.getElementById('slip-clear-all');
+        if (clearSlipBtn) {
+          clearSlipBtn.addEventListener('click', () => {
+            parlaySlip = [];
+            const ct = document.getElementById('parlay-custom-odds');
+            if (ct) { ct.value = ''; delete ct.dataset.userEdited; }
+            renderParlaySlip();
+          });
+        }
+        const customTotInp = document.getElementById('parlay-custom-odds');
+        if (customTotInp) {
+          customTotInp.addEventListener('input', () => {
+            customTotInp.dataset.userEdited = customTotInp.value ? '1' : '';
+            updateParlaySummaryOnly();
+          });
+        }
+
+        document.addEventListener('click', (e) => {
+          const copyBtn = e.target.closest('.copy-share-btn');
+          if (copyBtn && copyBtn.dataset.copyText) {
+            const txt = copyBtn.dataset.copyText;
+            const prev = copyBtn.textContent;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(txt).then(() => {
+                copyBtn.textContent = '✓ ¡Copiado!';
+                setTimeout(() => { copyBtn.textContent = prev; }, 1800);
+              }).catch(() => {});
+            } else {
+              const ta = document.createElement('textarea');
+              ta.value = txt;
+              document.body.appendChild(ta);
+              ta.select();
+              try { document.execCommand('copy'); } catch (_) {}
+              document.body.removeChild(ta);
+              copyBtn.textContent = '✓ ¡Copiado!';
+              setTimeout(() => { copyBtn.textContent = prev; }, 1800);
+            }
+            return;
+          }
+          const btn = e.target.closest('.open-combo-match-btn');
+          if (!btn) return;
+          const evId = btn.dataset.comboEvent;
+          if (!evId || !COMBO_BY_ID.has(String(evId))) return;
+          currentComboEventId = String(evId);
+          selectedSgpLegs = [];
+          const oi = document.getElementById('sgp-bookie-odds');
+          if (oi) oi.value = '';
+          renderComboBuilder();
+          const tabBtn = document.querySelector('.tab-btn[data-tab="combos"]');
+          if (tabBtn) tabBtn.click();
+        });
+
+        renderComboBuilder();
+        renderParlaySlip();
+      })();
 
       // Initial render
       applyFilters();

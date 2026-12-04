@@ -86,13 +86,10 @@ def main() -> None:
             )
         )
     if not args.skip_predict:
-        stages.append(
-            (
-                "predict_football",
-                [py, "scripts/predict_football.py", "--days-ahead", str(args.days_ahead)],
-                True,
-            )
-        )
+        pred_cmd = [py, "scripts/predict_football.py", "--days-ahead", str(args.days_ahead)]
+        if not args.skip_fixtures:
+            pred_cmd.append("--skip-fixtures")
+        stages.append(("predict_football", pred_cmd, True))
     if not args.skip_context:
         ctx_cmd = [
             py,
@@ -113,6 +110,16 @@ def main() -> None:
                 True,
             )
         )
+        if not args.skip_context:
+            ana_cmd = [
+                py,
+                "scripts/generate_pick_analyses.py",
+                "--days-ahead",
+                str(args.context_days_ahead),
+            ]
+            if args.no_llm:
+                ana_cmd.append("--no-llm")
+            stages.append(("pick_analyses", ana_cmd, False))
     if not args.skip_dashboard:
         stages.append(
             (

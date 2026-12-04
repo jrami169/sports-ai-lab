@@ -891,6 +891,230 @@ def test_context_stake_modulator_option_a_adjusts_stake_and_directionality():
         assert pk_home.stake_kelly < pk_btts_no.stake_kelly
 
 
+def test_refresh_closing_odds_pre_kickoff_and_clv_settlement(tmp_path: Path):
+    """Verifica captura pura de cierre pre-kickoff (CLV real), ventana temporal y cero fuga."""
+    import pytest
+    from src.core.db.models import Base, Event, EventStat, League, ModelRun, PaperPick, Participant, Sport
+    from src.core.evals.picks import (
+        find_imminent_pending_pick_events,
+        refresh_closing_odds_for_pending_picks,
+        settle_paper_picks,
+    )
+
+    db_file = tmp_path / "clv_test.db"
+    engine = create_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+
+    now_utc = datetime(2026, 12, 5, 13, 45, tzinfo=timezone.utc)
+    ko_imminent = now_utc + timedelta(minutes=45)   # dentro de ventana 180 min
+    ko_later = now_utc + timedelta(hours=8)         # fuera de ventana 180 min
+    ko_started = now_utc - timedelta(minutes=15)    # ya iniciado (prohibido tocar)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ENG-Premier League", name="Premier League", country="England")
+        t1 = Participant(sport=sp, canonical_name="Liverpool")
+        t2 = Participant(sport=sp, canonical_name="Chelsea")
+        t3 = Participant(sport=sp, canonical_name="Arsenal")
+        t4 = Participant(sport=sp, canonical_name="Tottenham")
+        s.add_all([sp, lg, t1, t2, t3, t4])
+        s.flush()
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        s.add(run)
+        s.flush()
+
+        ev_imm = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_imminent.date(), event_datetime_utc=ko_imminent,
+            home_id=t1.id, away_id=t2.id, status="scheduled",
+        )
+        ev_lat = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_later.date(), event_datetime_utc=ko_later,
+            home_id=t3.id, away_id=t4.id, status="scheduled",
+        )
+        ev_sta = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_started.date(), event_datetime_utc=ko_started,
+            home_id=t2.id, away_id=t3.id, status="scheduled",
+        )
+        s.add_all([ev_imm, ev_lat, ev_sta])
+        s.flush()
+
+        # Picks sellados temprano (cuota apertura 2.15)
+        pk_imm = PaperPick(
+            event_id=ev_imm.id, model_run_id=run.id, market="1x2", selection="home",
+            selection_label="Gana Liverpool", odds_key="odds_1x2_home", odds_source="oddspapi_bet365",
+            model_prob=0.55, market_odds=2.15, market_fair_prob=0.455, edge=0.095, ev=0.1825,
+            stake_kelly=3.0, stake_flat=1.0, bankroll_at_pick=100.0,
+            closing_odds=2.15, closing_fair_prob=0.455, closing_odds_source="oddspapi_bet365",
+            status="pending", created_at_utc=now_utc - timedelta(hours=4),
+        )
+        pk_lat = PaperPick(
+            event_id=ev_lat.id, model_run_id=run.id, market="1x2", selection="home",
+            selection_label="Gana Arsenal", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+            model_prob=0.55, market_odds=2.05, market_fair_prob=0.48, edge=0.07, ev=0.1275,
+            stake_kelly=2.0, stake_flat=1.0, bankroll_at_pick=100.0,
+            closing_odds=2.05, closing_fair_prob=0.48, closing_odds_source="oddspapi_pinnacle",
+            status="pending", created_at_utc=now_utc - timedelta(hours=4),
+        )
+        pk_sta = PaperPick(
+            event_id=ev_sta.id, model_run_id=run.id, market="1x2", selection="home",
+            selection_label="Gana Chelsea", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+            model_prob=0.52, market_odds=2.10, market_fair_prob=0.465, edge=0.055, ev=0.092,
+            stake_kelly=2.0, stake_flat=1.0, bankroll_at_pick=100.0,
+            closing_odds=2.10, closing_fair_prob=0.465, closing_odds_source="oddspapi_pinnacle",
+            status="pending", created_at_utc=ko_started - timedelta(hours=2),
+        )
+        s.add_all([pk_imm, pk_lat, pk_sta])
+
+        # Cuotas nuevas de cierre Pinnacle (Liverpool bajó fuerte a 1.85 -> gran CLV positivo)
+        s.add_all(
+            [
+                EventStat(event_id=ev_imm.id, side="match", category="odds", metric_name="odds_1x2_home", metric_value=1.85, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_imm.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.70, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_imm.id, side="match", category="odds", metric_name="odds_1x2_away", metric_value=4.50, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                # Cuotas nuevas para el partido lejano y el ya iniciado
+                EventStat(event_id=ev_lat.id, side="match", category="odds", metric_name="odds_1x2_home", metric_value=1.90, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_lat.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.60, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_lat.id, side="match", category="odds", metric_name="odds_1x2_away", metric_value=4.20, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_sta.id, side="match", category="odds", metric_name="odds_1x2_home", metric_value=1.50, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_sta.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=4.20, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+                EventStat(event_id=ev_sta.id, side="match", category="odds", metric_name="odds_1x2_away", metric_value=6.50, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=2)),
+            ]
+        )
+        s.commit()
+
+        # 1. Solo ev_imm debe aparecer como inminente en ventana 180 min
+        imm_list = find_imminent_pending_pick_events(s, sport_code="football", window_minutes=180, now_utc=now_utc)
+        assert [x["event_id"] for x in imm_list] == [ev_imm.id]
+
+        # 2. Refrescar cierre: solo actualiza pk_imm, preserva market_odds y respeta zero-leakage
+        res = refresh_closing_odds_for_pending_picks(s, sport_code="football", window_minutes=180, now_utc=now_utc)
+        assert res["status"] == "ok"
+        assert res["events_checked"] == 1
+        assert res["closing_updated"] == 1
+
+        s.refresh(pk_imm)
+        s.refresh(pk_lat)
+        s.refresh(pk_sta)
+
+        assert pk_imm.market_odds == pytest.approx(2.15)  # apertura inmutable
+        assert pk_imm.closing_odds == pytest.approx(1.85)
+        assert pk_imm.closing_odds_source == "oddspapi_pinnacle"
+        assert pk_imm.closing_fair_prob is not None and pk_imm.closing_fair_prob > 0.51
+        # Fuera de ventana y partido ya iniciado quedan intactos
+        assert pk_lat.closing_odds == pytest.approx(2.05)
+        assert pk_sta.closing_odds == pytest.approx(2.10)
+
+        # 3. Liquidar ev_imm y comprobar CLV real positivo (> +10%)
+        ev_imm.status = "finished"
+        ev_imm.home_score = 2
+        ev_imm.away_score = 0
+        s.commit()
+
+        settle_res = settle_paper_picks(s, sport_code="football")
+        assert settle_res["settled"] == 1
+        s.refresh(pk_imm)
+        assert pk_imm.status == "won"
+        assert pk_imm.clv_pct is not None and pk_imm.clv_pct > 0.10
+
+
+def test_double_chance_no_vig_picks_and_settlement(tmp_path: Path):
+    """Verifica Doble Oportunidad (1X/12/X2): no-vig suma 2.0, sellado de pick, CLV y liquidación."""
+    import pytest
+    from src.core.db.models import Base, Event, EventStat, League, ModelRun, PaperPick, Participant, Prediction, Sport
+    from src.core.evals.picks import (
+        generate_and_seal_paper_picks,
+        refresh_closing_odds_for_pending_picks,
+        settle_outcome_football,
+        settle_paper_picks,
+    )
+    from src.core.evals.value import remove_vig_proportional
+
+    # 1. No-vig proporcional con target_sum=2.0 (ejemplo exacto 50%/25%/25% con 5% vig -> 1X=75%, 12=75%, 2X=50%)
+    fps, vig = remove_vig_proportional([1 / (0.75 * 1.05), 1 / (0.75 * 1.05), 1 / (0.50 * 1.05)], target_sum=2.0)
+    assert vig == pytest.approx(0.05, abs=1e-4)
+    assert fps[0] == pytest.approx(0.75, abs=1e-4)
+    assert fps[1] == pytest.approx(0.75, abs=1e-4)
+    assert fps[2] == pytest.approx(0.50, abs=1e-4)
+
+    # 2. Reglas de liquidación exactas
+    assert settle_outcome_football("double_chance", "1x", 1, 1) == "won"
+    assert settle_outcome_football("double_chance", "1x", 2, 0) == "won"
+    assert settle_outcome_football("double_chance", "1x", 0, 1) == "lost"
+    assert settle_outcome_football("double_chance", "2x", 1, 1) == "won"
+    assert settle_outcome_football("double_chance", "2x", 0, 2) == "won"
+    assert settle_outcome_football("double_chance", "2x", 1, 0) == "lost"
+    assert settle_outcome_football("double_chance", "12", 2, 1) == "won"
+    assert settle_outcome_football("double_chance", "12", 1, 1) == "lost"
+
+    # 3. End-to-end: predicción + cuotas DC Pinnacle -> sellado pick 1X -> cierre -> liquidación en empate 1-1
+    db_file = tmp_path / "dc_test.db"
+    engine = create_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    now_utc = datetime.now(timezone.utc)
+    ko = now_utc + timedelta(hours=1)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ESP-La Liga", name="LaLiga", country="Spain")
+        h = Participant(sport=sp, canonical_name="Alaves")
+        a = Participant(sport=sp, canonical_name="Espanyol")
+        s.add_all([sp, lg, h, a])
+        s.flush()
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        ev = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko.date(), event_datetime_utc=ko,
+            home_id=h.id, away_id=a.id, status="scheduled",
+        )
+        s.add_all([run, ev])
+        s.flush()
+        s.add_all(
+            [
+                Prediction(
+                    event_id=ev.id, model_run_id=run.id, market="double_chance",
+                    prediction_json={"1x": 0.78, "12": 0.72, "2x": 0.50},
+                    created_at_utc=now_utc - timedelta(minutes=30),
+                ),
+                # Cuotas Pinnacle con valor claro en 1X (1.42 * 0.78 - 1 = +10.76% EV)
+                EventStat(event_id=ev.id, side="home", category="odds", metric_name="odds_dc_1x", metric_value=1.42, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=15)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_dc_12", metric_value=1.35, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=15)),
+                EventStat(event_id=ev.id, side="away", category="odds", metric_name="odds_dc_2x", metric_value=1.70, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=15)),
+            ]
+        )
+        s.commit()
+
+        res = generate_and_seal_paper_picks(s, sport_code="football", days_ahead=2, today=ko.date())
+        assert res["picks_created"] >= 1
+        pk = s.scalar(select(PaperPick).where(PaperPick.market == "double_chance", PaperPick.selection == "1x"))
+        assert pk is not None
+        assert pk.market_odds == pytest.approx(1.42)
+
+        # Movimiento de cierre a 1.32 en 1X -> refresh_closing_odds debe capturar cierre
+        st_1x = s.scalar(select(EventStat).where(EventStat.event_id == ev.id, EventStat.metric_name == "odds_dc_1x"))
+        st_1x.metric_value = 1.32
+        s.commit()
+        ref = refresh_closing_odds_for_pending_picks(s, sport_code="football", window_minutes=180, now_utc=now_utc)
+        assert ref["closing_updated"] == 1
+
+        # Empate 1-1 -> 1X gana y CLV > 0
+        ev.status = "finished"
+        ev.home_score = 1
+        ev.away_score = 1
+        s.commit()
+        st = settle_paper_picks(s, sport_code="football")
+        assert st["won"] >= 1
+        s.refresh(pk)
+        assert pk.status == "won"
+        assert pk.clv_pct is not None and pk.clv_pct > 0.0
+
+
+
+
 
 
 

@@ -56,6 +56,28 @@ def _score_event_bundle(bundle: list[tuple[Event, dict[str, dict[str, Any]]]]) -
         if "1x2" in res:
             out["1x2"] = res["1x2"]
 
+    b_dc = [(ev, m) for ev, m in bundle if "double_chance" in m]
+    if b_dc:
+        from src.core.evals.metrics import binary_metrics
+
+        yh = np.array([int(ev.home_score) for ev, _ in b_dc], dtype=int)
+        ya = np.array([int(ev.away_score) for ev, _ in b_dc], dtype=int)
+        dc_block: dict[str, float] = {"n": float(len(b_dc))}
+        for key, y_bin in (
+            ("1x", (yh >= ya).astype(int)),
+            ("12", (yh != ya).astype(int)),
+            ("2x", (ya >= yh).astype(int)),
+        ):
+            if all(key in m["double_chance"] for _, m in b_dc):
+                bm = binary_metrics(
+                    np.array([m["double_chance"][key] for _, m in b_dc], dtype=float),
+                    y_bin,
+                )
+                dc_block[f"{key}_log_loss"] = bm["log_loss"]
+                dc_block[f"{key}_brier"] = bm["brier"]
+                dc_block[f"{key}_accuracy"] = bm["accuracy"]
+        out["double_chance"] = dc_block
+
     b_dnb = [(ev, m) for ev, m in bundle if "dnb" in m]
     if b_dnb:
         yh = np.array([int(ev.home_score) for ev, _ in b_dnb], dtype=int)

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from src.core.db import ModelRun, Prediction, Sport
 from src.core.evals import clip_probs, derive_dnb_from_1x2
+from src.core.evals.score_matrix import calibrate_score_matrix_ipf, top_scores_from_matrix
 from src.sports.football.features import build_feature_matrix, load_football_matches
 from src.sports.football.models import (
     STAT_MODEL_CLASSES,
@@ -28,8 +29,11 @@ from src.sports.football.models import (
     predict_ml_suite,
 )
 
-# Pesos óptimos validados en el Hito 1.2 (aprendidos en 2022-23, verificados en 2023-24..2025-26)
-# Renormalizados sobre los 7 miembros rápidos de producción (sin Weibull-Copula para <45s total).
+# Pesos óptimos validados:
+# - 1X2 y BTTS: validados en Hito 1.2 y confirmados en walk-forward 2025-26..2026-27 + Pinnacle.
+# - Goles (over_under, total_goals, home_goals, away_goals): re-optimizados en 2023-24..2024-25 (N=2892)
+#   y verificados out-of-sample en 2025-26..2026-27 (N=1944) + cuotas fair Pinnacle/Bet365 (N=45),
+#   reduciendo el sobre-peso estadístico de 41-52% a 16-31%.
 PRODUCTION_ENSEMBLE_WEIGHTS: dict[str, dict[str, float]] = {
     "1x2": {
         "stat_bivariate_poisson": 0.047,
@@ -44,26 +48,36 @@ PRODUCTION_ENSEMBLE_WEIGHTS: dict[str, dict[str, float]] = {
         "lightgbm_blend": 0.232,
     },
     "over_under": {
-        "stat_bivariate_poisson": 0.244,
-        "stat_dixon_coles": 0.171,
-        "lightgbm_global": 0.113,
-        "catboost_global": 0.201,
-        "xgboost_global": 0.255,
-        "lightgbm_blend": 0.016,
+        "stat_bivariate_poisson": 0.162,
+        "stat_dixon_coles": 0.153,
+        "lightgbm_global": 0.209,
+        "lightgbm_blend": 0.082,
+        "xgboost_global": 0.216,
+        "catboost_global": 0.178,
     },
     "total_goals": {
-        "stat_bivariate_poisson": 0.518,
-        "catboost_global": 0.196,
-        "catboost_blend": 0.196,
-        "lightgbm_blend": 0.090,
+        "stat_bivariate_poisson": 0.177,
+        "stat_dixon_coles": 0.107,
+        "lightgbm_global": 0.187,
+        "lightgbm_blend": 0.058,
+        "xgboost_global": 0.195,
+        "catboost_global": 0.276,
     },
     "home_goals": {
-        "stat_bivariate_poisson": 0.442,
-        "lightgbm_global": 0.558,
+        "stat_bivariate_poisson": 0.127,
+        "stat_dixon_coles": 0.076,
+        "lightgbm_global": 0.105,
+        "lightgbm_blend": 0.147,
+        "xgboost_global": 0.088,
+        "catboost_global": 0.274,
+        "catboost_blend": 0.183,
     },
     "away_goals": {
-        "stat_bivariate_poisson": 0.373,
-        "lightgbm_blend": 0.627,
+        "stat_bivariate_poisson": 0.119,
+        "stat_dixon_coles": 0.046,
+        "lightgbm_global": 0.397,
+        "catboost_global": 0.108,
+        "catboost_blend": 0.330,
     },
 }
 
@@ -72,10 +86,16 @@ def _fit_predict_stat_production(
     finished_meta: pd.DataFrame,
     upcoming_meta: pd.DataFrame,
     model_key: str,
-    xi: float = 0.0018,
-    max_history_days: int = 1095,
+    xi: float = 0.0010,
+    max_history_days: int = 1460,
+    min_team_matches: int = 20,
 ) -> dict[str, np.ndarray]:
-    """Ajusta un modelo estadístico por liga sobre los últimos 3 años y predice próximos partidos."""
+    """Ajusta un modelo estadístico por liga sobre los últimos 4 años (xi=0.0010, validado OOS).
+
+    Aplica shrinkage lineal hacia el promedio reciente de la liga (últimos 120 partidos) cuando
+    alguno de los equipos tiene menos de `min_team_matches` en la ventana (ej. recién ascendidos),
+    evitando extremos no regularizados de máxima verosimilitud en penaltyblog.
+    """
     cls = STAT_MODEL_CLASSES[model_key]
     ref_date = pd.Timestamp(datetime.now(timezone.utc).date())
     min_hist = ref_date - pd.Timedelta(days=max_history_days)
@@ -85,9 +105,11 @@ def _fit_predict_stat_production(
         hist = finished_meta[
             (finished_meta["league"] == league_name) & (finished_meta["event_date"] >= min_hist)
         ].sort_values("event_date")
-        avg_h = float(hist["home_score"].mean()) if len(hist) else 1.5
-        avg_a = float(hist["away_score"].mean()) if len(hist) else 1.2
-        known = set(hist["home_team"]).union(set(hist["away_team"]))
+        recent_lg = hist.tail(120)
+        avg_h = float(recent_lg["home_score"].mean()) if len(recent_lg) else 1.5
+        avg_a = float(recent_lg["away_score"].mean()) if len(recent_lg) else 1.2
+        team_counts = pd.concat([hist["home_team"], hist["away_team"]]).value_counts().to_dict()
+        known = set(team_counts.keys())
 
         fitted = None
         try:
@@ -106,9 +128,19 @@ def _fit_predict_stat_production(
 
         for idx, row in lg_up.iterrows():
             ht, at = str(row["home_team"]), str(row["away_team"])
+            nh, na = int(team_counts.get(ht, 0)), int(team_counts.get(at, 0))
             if fitted is not None and ht in known and at in known:
                 try:
-                    preds_by_idx[idx] = _grid_to_single_pred(fitted.predict(ht, at))
+                    raw_pred = _grid_to_single_pred(fitted.predict(ht, at))
+                    alpha = 1.0 if min_team_matches <= 0 else min(1.0, min(nh, na) / float(min_team_matches))
+                    if alpha < 1.0:
+                        prior_pred = _fallback_poisson_pred(avg_h, avg_a)
+                        preds_by_idx[idx] = {
+                            k: alpha * raw_pred[k] + (1.0 - alpha) * prior_pred[k]
+                            for k in raw_pred
+                        }
+                    else:
+                        preds_by_idx[idx] = raw_pred
                     continue
                 except Exception:
                     pass
@@ -189,11 +221,11 @@ def generate_upcoming_predictions(
     # 2. Bloque B: Entrenar SOLO los pares (algo, scope, mercado) con peso > 0 y reutilizar global en blend
     raw_global_cache: dict[str, dict[str, np.ndarray]] = {}
     ml_jobs: tuple[tuple[str, str, set[str]], ...] = (
-        ("lightgbm", "global", {"1x2", "btts", "over_under", "home_goals"}),
-        ("lightgbm", "blend", {"btts", "over_under", "total_goals", "away_goals"}),
-        ("catboost", "global", {"1x2", "over_under", "total_goals"}),
-        ("catboost", "blend", {"1x2", "total_goals"}),
-        ("xgboost", "global", {"1x2", "over_under"}),
+        ("lightgbm", "global", {"1x2", "btts", "over_under", "total_goals", "home_goals", "away_goals"}),
+        ("lightgbm", "blend", {"btts", "over_under", "total_goals", "home_goals"}),
+        ("catboost", "global", {"1x2", "over_under", "total_goals", "home_goals", "away_goals"}),
+        ("catboost", "blend", {"1x2", "home_goals", "away_goals"}),
+        ("xgboost", "global", {"1x2", "over_under", "total_goals", "home_goals"}),
     )
     for algo, scope, m_filter in ml_jobs:
         key = f"{algo}_{scope}"
@@ -282,11 +314,25 @@ def generate_upcoming_predictions(
         h_r = round(float(p_1x2[i, 0]), 4)
         d_r = round(float(p_1x2[i, 1]), 4)
         a_r = round(max(1.0 - h_r - d_r, 0.0001), 4)
+        sm_arr = calibrate_score_matrix_ipf(
+            exp_home=float(exp_hg[i]),
+            exp_away=float(exp_ag[i]),
+            p_1x2=(h_r, d_r, a_r),
+            p_btts=float(p_btts[i]),
+            p_over_15=float(p_o15[i]),
+            p_over_25=float(p_o25[i]),
+            p_over_35=float(p_o35[i]),
+        )
         markets_payload = {
             "1x2": {
                 "home": h_r,
                 "draw": d_r,
                 "away": a_r,
+            },
+            "double_chance": {
+                "1x": round(min(h_r + d_r, 0.9999), 4),
+                "12": round(min(h_r + a_r, 0.9999), 4),
+                "2x": round(min(d_r + a_r, 0.9999), 4),
             },
             "dnb": {
                 "home": round(float(p_dnb_h[i]), 4),
@@ -313,6 +359,11 @@ def generate_upcoming_predictions(
                 "over_05": round(float(p_a_o05[i]), 4),
                 "over_15": round(float(p_a_o15[i]), 4),
                 "over_25": round(float(p_a_o25[i]), 4),
+            },
+            "score_matrix": {
+                "max_goals": int(sm_arr.shape[0] - 1),
+                "matrix": [[round(float(x), 5) for x in r_row] for r_row in sm_arr],
+                "top_scores": top_scores_from_matrix(sm_arr, top_k=5),
             },
         }
         for m_name, payload in markets_payload.items():

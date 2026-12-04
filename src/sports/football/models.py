@@ -141,9 +141,9 @@ def predict_statistical_walk_forward(
     train_mask: pd.Series,
     test_mask: pd.Series,
     model_key: str = "dixon_coles",
-    xi: float = 0.0018,
+    xi: float = 0.0010,
     refit_interval_days: int = 35,
-    max_history_days: int = 1095,
+    max_history_days: int = 1460,
 ) -> dict[str, np.ndarray]:
     """Entrena un modelo de conteo POR LIGA con re-ajuste cronológico estricto (cero fuga).
 
@@ -248,23 +248,233 @@ def _poisson_over_probs(lam: np.ndarray, line: float) -> np.ndarray:
     return clip_probs(1.0 - sp_poisson.cdf(k_max, np.clip(lam, 0.05, 8.0)))
 
 
-def _make_ml_estimator(algo: str, task: str, n_samples: int, seed: int = 42) -> Any:
-    """Crea un estimador regularizado adaptado al tamaño de muestra (global vs. por liga)."""
+# Hiperparámetros optimizados con Optuna TPE + Early Stopping (CV walk-forward 2022-23..2023-24)
+# y promovidos únicamente tras validar mejora en el holdout intocable 2025-26..2026-27 (N=1944)
+# y reducción de MAE frente a cuotas fair de Pinnacle/Bet365 (N=45).
+# Los pares (algo, mercado) que no superaron al baseline en holdout se omiten a propósito
+# para conservar el fallback regularizado (ej. catboost/btts, catboost/home_goals, xgboost/home_goals).
+TUNED_ML_PARAMS: dict[str, dict[str, dict[str, Any]]] = {
+    "lightgbm": {
+        "1x2": {
+            "n_estimators": 214,
+            "learning_rate": 0.0148,
+            "max_depth": 4,
+            "num_leaves": 14,
+            "min_child_samples": 126,
+            "subsample": 0.601,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.524,
+            "reg_alpha": 0.227,
+            "reg_lambda": 2.860,
+            "min_split_gain": 0.165,
+        },
+        "btts": {
+            "n_estimators": 284,
+            "learning_rate": 0.0275,
+            "max_depth": 4,
+            "num_leaves": 4,
+            "min_child_samples": 119,
+            "subsample": 0.660,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.479,
+            "reg_alpha": 11.207,
+            "reg_lambda": 34.968,
+            "min_split_gain": 0.202,
+        },
+        "over_25": {
+            "n_estimators": 254,
+            "learning_rate": 0.0397,
+            "max_depth": 2,
+            "num_leaves": 4,
+            "min_child_samples": 137,
+            "subsample": 0.624,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.507,
+            "reg_alpha": 0.061,
+            "reg_lambda": 36.996,
+            "min_split_gain": 0.112,
+        },
+        "total_goals": {
+            "n_estimators": 666,
+            "learning_rate": 0.0183,
+            "max_depth": 3,
+            "num_leaves": 6,
+            "min_child_samples": 45,
+            "subsample": 0.813,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.496,
+            "reg_alpha": 4.230,
+            "reg_lambda": 8.891,
+            "min_split_gain": 0.248,
+        },
+        "home_goals": {
+            "n_estimators": 454,
+            "learning_rate": 0.0170,
+            "max_depth": 4,
+            "num_leaves": 10,
+            "min_child_samples": 110,
+            "subsample": 0.665,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.886,
+            "reg_alpha": 4.160,
+            "reg_lambda": 31.570,
+            "min_split_gain": 0.224,
+        },
+        "away_goals": {
+            "n_estimators": 558,
+            "learning_rate": 0.0104,
+            "max_depth": 4,
+            "num_leaves": 16,
+            "min_child_samples": 154,
+            "subsample": 0.674,
+            "subsample_freq": 1,
+            "colsample_bytree": 0.532,
+            "reg_alpha": 0.142,
+            "reg_lambda": 2.630,
+            "min_split_gain": 0.131,
+        },
+    },
+    "xgboost": {
+        "1x2": {
+            "n_estimators": 253,
+            "learning_rate": 0.0159,
+            "max_depth": 5,
+            "min_child_weight": 31.4,
+            "subsample": 0.824,
+            "colsample_bytree": 0.500,
+            "reg_alpha": 0.116,
+            "reg_lambda": 1.278,
+            "gamma": 0.552,
+            "tree_method": "hist",
+        },
+        "btts": {
+            "n_estimators": 152,
+            "learning_rate": 0.0189,
+            "max_depth": 5,
+            "min_child_weight": 58.1,
+            "subsample": 0.810,
+            "colsample_bytree": 0.520,
+            "reg_alpha": 0.122,
+            "reg_lambda": 1.004,
+            "gamma": 1.732,
+            "tree_method": "hist",
+        },
+        "over_25": {
+            "n_estimators": 293,
+            "learning_rate": 0.0365,
+            "max_depth": 2,
+            "min_child_weight": 10.6,
+            "subsample": 0.628,
+            "colsample_bytree": 0.880,
+            "reg_alpha": 8.707,
+            "reg_lambda": 14.432,
+            "gamma": 0.205,
+            "tree_method": "hist",
+        },
+        "total_goals": {
+            "n_estimators": 454,
+            "learning_rate": 0.0168,
+            "max_depth": 4,
+            "min_child_weight": 25.8,
+            "subsample": 0.702,
+            "colsample_bytree": 0.725,
+            "reg_alpha": 0.111,
+            "reg_lambda": 2.509,
+            "gamma": 0.733,
+            "tree_method": "hist",
+        },
+        "away_goals": {
+            "n_estimators": 526,
+            "learning_rate": 0.0121,
+            "max_depth": 4,
+            "min_child_weight": 22.4,
+            "subsample": 0.801,
+            "colsample_bytree": 0.616,
+            "reg_alpha": 14.487,
+            "reg_lambda": 12.450,
+            "gamma": 0.410,
+            "tree_method": "hist",
+        },
+    },
+    "catboost": {
+        "1x2": {
+            "iterations": 464,
+            "learning_rate": 0.0163,
+            "depth": 6,
+            "l2_leaf_reg": 12.997,
+            "random_strength": 3.686,
+            "bootstrap_type": "Bernoulli",
+            "subsample": 0.607,
+            "rsm": 0.936,
+        },
+        "over_25": {
+            "iterations": 410,
+            "learning_rate": 0.0366,
+            "depth": 3,
+            "l2_leaf_reg": 2.449,
+            "random_strength": 4.770,
+            "bootstrap_type": "Bernoulli",
+            "subsample": 0.938,
+            "rsm": 0.864,
+        },
+        "total_goals": {
+            "iterations": 424,
+            "learning_rate": 0.0283,
+            "depth": 4,
+            "l2_leaf_reg": 13.439,
+            "random_strength": 1.128,
+            "bootstrap_type": "Bernoulli",
+            "subsample": 0.702,
+            "rsm": 0.665,
+        },
+        "away_goals": {
+            "iterations": 190,
+            "learning_rate": 0.0293,
+            "depth": 6,
+            "l2_leaf_reg": 3.724,
+            "random_strength": 2.814,
+            "bootstrap_type": "Bernoulli",
+            "subsample": 0.807,
+            "rsm": 0.521,
+        },
+    },
+}
+
+
+def _make_ml_estimator(
+    algo: str,
+    task: str,
+    n_samples: int,
+    seed: int = 42,
+    market: str | None = None,
+) -> Any:
+    """Crea un estimador regularizado (tuneado por mercado si fue verificado OOS, o fallback)."""
     is_small = n_samples < 3500
+    tuned = TUNED_ML_PARAMS.get(algo, {}).get(market or "")
+
     if algo == "lightgbm":
-        common = dict(
-            n_estimators=180 if is_small else 260,
-            max_depth=3 if is_small else 4,
-            num_leaves=8 if is_small else 15,
-            learning_rate=0.03,
-            subsample=0.8,
-            colsample_bytree=0.7,
-            min_child_samples=35 if is_small else 60,
-            reg_lambda=8.0 if is_small else 5.0,
-            reg_alpha=1.0,
-            random_state=seed,
-            verbose=-1,
-        )
+        if tuned is not None:
+            common = dict(tuned)
+            if is_small:
+                common["n_estimators"] = max(80, int(round(common["n_estimators"] * 0.72)))
+                common["min_child_samples"] = max(20, int(round(common["min_child_samples"] * 0.65)))
+                common["reg_lambda"] = round(float(common["reg_lambda"]) * 1.4, 3)
+            common.update({"random_state": seed, "n_jobs": -1, "verbose": -1})
+        else:
+            common = dict(
+                n_estimators=180 if is_small else 260,
+                max_depth=3 if is_small else 4,
+                num_leaves=8 if is_small else 15,
+                learning_rate=0.03,
+                subsample=0.8,
+                colsample_bytree=0.7,
+                min_child_samples=35 if is_small else 60,
+                reg_lambda=8.0 if is_small else 5.0,
+                reg_alpha=1.0,
+                random_state=seed,
+                n_jobs=-1,
+                verbose=-1,
+            )
         if task == "multiclass":
             return lgb.LGBMClassifier(objective="multiclass", num_class=3, **common)
         if task == "binary":
@@ -272,15 +482,23 @@ def _make_ml_estimator(algo: str, task: str, n_samples: int, seed: int = 42) -> 
         return lgb.LGBMRegressor(objective="poisson", **common)
 
     if algo == "catboost":
-        common = dict(
-            iterations=320 if is_small else 450,
-            depth=4 if is_small else 5,
-            learning_rate=0.03,
-            l2_leaf_reg=10.0 if is_small else 6.0,
-            random_seed=seed,
-            allow_writing_files=False,
-            verbose=0,
-        )
+        if tuned is not None:
+            common = dict(tuned)
+            if is_small:
+                common["iterations"] = max(120, int(round(common["iterations"] * 0.72)))
+                common["l2_leaf_reg"] = round(float(common["l2_leaf_reg"]) * 1.4, 3)
+            common.update({"random_seed": seed, "thread_count": -1, "allow_writing_files": False, "verbose": 0})
+        else:
+            common = dict(
+                iterations=320 if is_small else 450,
+                depth=4 if is_small else 5,
+                learning_rate=0.03,
+                l2_leaf_reg=10.0 if is_small else 6.0,
+                random_seed=seed,
+                thread_count=-1,
+                allow_writing_files=False,
+                verbose=0,
+            )
         if task == "multiclass":
             return CatBoostClassifier(loss_function="MultiClass", **common)
         if task == "binary":
@@ -288,19 +506,28 @@ def _make_ml_estimator(algo: str, task: str, n_samples: int, seed: int = 42) -> 
         return CatBoostRegressor(loss_function="Poisson", **common)
 
     if algo == "xgboost":
-        common = dict(
-            n_estimators=180 if is_small else 260,
-            max_depth=3 if is_small else 4,
-            learning_rate=0.03,
-            subsample=0.8,
-            colsample_bytree=0.7,
-            min_child_weight=15 if is_small else 25,
-            reg_lambda=8.0 if is_small else 5.0,
-            reg_alpha=1.0,
-            random_state=seed,
-            n_jobs=-1,
-            verbosity=0,
-        )
+        if tuned is not None:
+            common = dict(tuned)
+            if is_small:
+                common["n_estimators"] = max(80, int(round(common["n_estimators"] * 0.72)))
+                common["min_child_weight"] = round(max(5.0, float(common["min_child_weight"]) * 0.65), 2)
+                common["reg_lambda"] = round(float(common["reg_lambda"]) * 1.4, 3)
+            common.update({"random_state": seed, "n_jobs": -1, "verbosity": 0})
+        else:
+            common = dict(
+                n_estimators=180 if is_small else 260,
+                max_depth=3 if is_small else 4,
+                learning_rate=0.03,
+                subsample=0.8,
+                colsample_bytree=0.7,
+                min_child_weight=15 if is_small else 25,
+                reg_lambda=8.0 if is_small else 5.0,
+                reg_alpha=1.0,
+                tree_method="hist",
+                random_state=seed,
+                n_jobs=-1,
+                verbosity=0,
+            )
         if task == "multiclass":
             return xgb.XGBClassifier(objective="multi:softprob", num_class=3, eval_metric="mlogloss", **common)
         if task == "binary":
@@ -332,7 +559,7 @@ def _fit_predict_ml_subset(
     # 1. Mercado 1X2 (+ DNB)
     if want_all or "1x2" in markets_filter or "dnb" in markets_filter:
         cols_1x2 = [c for c in MARKET_FEATURE_SETS["1x2"] if c in train_X.columns]
-        m_1x2 = _make_ml_estimator(algo, "multiclass", n_tr)
+        m_1x2 = _make_ml_estimator(algo, "multiclass", n_tr, market="1x2")
         m_1x2.fit(train_X[cols_1x2], train_meta["result_1x2"].values, **_fit_kw(m_1x2, w))
         p_1x2 = clip_probs(m_1x2.predict_proba(test_X[cols_1x2]))
         out["p_1x2"] = p_1x2
@@ -341,7 +568,7 @@ def _fit_predict_ml_subset(
             mask_nd = train_meta["result_1x2"].values != 1
             y_dnb = (train_meta["result_1x2"].values[mask_nd] == 0).astype(int)
             w_nd = w[mask_nd] if w is not None else None
-            m_dnb = _make_ml_estimator(algo, "binary", int(mask_nd.sum()))
+            m_dnb = _make_ml_estimator(algo, "binary", int(mask_nd.sum()), market="1x2")
             m_dnb.fit(train_X.iloc[mask_nd][cols_1x2], y_dnb, **_fit_kw(m_dnb, w_nd))
             out["p_dnb_h"] = clip_probs(m_dnb.predict_proba(test_X[cols_1x2])[:, 1])
         else:
@@ -350,28 +577,28 @@ def _fit_predict_ml_subset(
     # 3. Mercado BTTS
     if want_all or "btts" in markets_filter:
         cols_btts = [c for c in MARKET_FEATURE_SETS["btts"] if c in train_X.columns]
-        m_btts = _make_ml_estimator(algo, "binary", n_tr)
+        m_btts = _make_ml_estimator(algo, "binary", n_tr, market="btts")
         m_btts.fit(train_X[cols_btts], train_meta["btts"].values, **_fit_kw(m_btts, w))
         out["p_btts"] = clip_probs(m_btts.predict_proba(test_X[cols_btts])[:, 1])
 
     # 4. Mercado Goles Totales (conteo Poisson y/o clasificadores O/U 1.5, 2.5, 3.5)
     cols_tg = [c for c in MARKET_FEATURE_SETS["total_goals"] if c in train_X.columns]
     if want_all or "total_goals" in markets_filter:
-        m_tg = _make_ml_estimator(algo, "poisson", n_tr)
+        m_tg = _make_ml_estimator(algo, "poisson", n_tr, market="total_goals")
         m_tg.fit(train_X[cols_tg], train_meta["total_goals"].values, **_fit_kw(m_tg, w))
         exp_tg = np.clip(m_tg.predict(test_X[cols_tg]), 0.3, 6.5)
         out["exp_total_goals"] = exp_tg
 
     if want_all or "over_under" in markets_filter:
         for y_col, out_key in (("over_15", "p_over_15"), ("over_25", "p_over_25"), ("over_35", "p_over_35")):
-            m_ou = _make_ml_estimator(algo, "binary", n_tr)
+            m_ou = _make_ml_estimator(algo, "binary", n_tr, market="over_25")
             m_ou.fit(train_X[cols_tg], train_meta[y_col].values, **_fit_kw(m_ou, w))
             out[out_key] = clip_probs(m_ou.predict_proba(test_X[cols_tg])[:, 1])
 
     # 5. Mercado Goles Local (Poisson + líneas 0.5/1.5/2.5)
     if want_all or "home_goals" in markets_filter:
         cols_hg = [c for c in MARKET_FEATURE_SETS["home_goals"] if c in train_X.columns]
-        m_hg = _make_ml_estimator(algo, "poisson", n_tr)
+        m_hg = _make_ml_estimator(algo, "poisson", n_tr, market="home_goals")
         m_hg.fit(train_X[cols_hg], train_meta["home_score"].values, **_fit_kw(m_hg, w))
         exp_hg = np.clip(m_hg.predict(test_X[cols_hg]), 0.15, 4.5)
         out["exp_home_goals"] = exp_hg
@@ -382,7 +609,7 @@ def _fit_predict_ml_subset(
     # 6. Mercado Goles Visitante (Poisson + líneas 0.5/1.5/2.5)
     if want_all or "away_goals" in markets_filter:
         cols_ag = [c for c in MARKET_FEATURE_SETS["away_goals"] if c in train_X.columns]
-        m_ag = _make_ml_estimator(algo, "poisson", n_tr)
+        m_ag = _make_ml_estimator(algo, "poisson", n_tr, market="away_goals")
         m_ag.fit(train_X[cols_ag], train_meta["away_score"].values, **_fit_kw(m_ag, w))
         exp_ag = np.clip(m_ag.predict(test_X[cols_ag]), 0.15, 4.0)
         out["exp_away_goals"] = exp_ag

@@ -41,6 +41,18 @@ from src.core.evals.picks import (
     rank_event_picks,
     summarize_paper_trading,
 )
+from src.core.evals.pick_narrative import (
+    LEAGUE_FLAGS,
+    _describe_team_form,
+    build_deterministic_pick_analysis,
+    build_pick_factsheet,
+    build_team_recent_form,
+)
+from src.core.evals.score_matrix import (
+    matrix_from_predictions_dict,
+    suggest_dynamic_sgp_combos,
+    top_scores_from_matrix,
+)
 from src.core.evals.value import evaluate_selection_value, remove_vig_proportional
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -135,10 +147,12 @@ def _build_match_value_rows(
     def _eval_group(
         market_label: str,
         selections: list[tuple[str, float, str]],
+        *,
+        target_sum: float = 1.0,
     ) -> tuple[list[dict[str, Any]], float | None]:
         raw_odds = [m_odds[key][0] if key in m_odds else None for _, _, key in selections]
         sources = [m_odds[key][1] if key in m_odds else None for _, _, key in selections]
-        fair_probs, vig = remove_vig_proportional(raw_odds)
+        fair_probs, vig = remove_vig_proportional(raw_odds, target_sum=target_sum)
         rows: list[dict[str, Any]] = []
         for idx, (label, prob, okey) in enumerate(selections):
             ev_obj = evaluate_selection_value(
@@ -178,6 +192,39 @@ def _build_match_value_rows(
             ],
         )
         tables["1x2"] = {"rows": rows, "vig": vig}
+        _collect(rows)
+
+    # 1B. Doble Oportunidad (1X, 12, X2) — target_sum=2.0; deriva desde 1X2 si faltan cuotas directas
+    if "double_chance" in m_preds or "1x2" in m_preds:
+        dc = m_preds.get("double_chance")
+        if dc is None:
+            p1 = m_preds["1x2"]
+            dc = {
+                "1x": min(float(p1["home"]) + float(p1["draw"]), 0.9999),
+                "12": min(float(p1["home"]) + float(p1["away"]), 0.9999),
+                "2x": min(float(p1["draw"]) + float(p1["away"]), 0.9999),
+            }
+        rows, vig = _eval_group(
+            "Doble Oportunidad (1X/X2)",
+            [
+                (f"{home_name} o Empate (1X)", float(dc["1x"]), "odds_dc_1x"),
+                (f"{home_name} o {away_name} (12)", float(dc["12"]), "odds_dc_12"),
+                (f"Empate o {away_name} (X2)", float(dc["2x"]), "odds_dc_2x"),
+            ],
+            target_sum=2.0,
+        )
+        if vig is None and "1x2" in tables and tables["1x2"]["rows"][0]["market_fair_prob"] is not None:
+            r1x2 = tables["1x2"]["rows"]
+            ph_nv = float(r1x2[0]["market_fair_prob"])
+            pd_nv = float(r1x2[1]["market_fair_prob"])
+            pa_nv = float(r1x2[2]["market_fair_prob"])
+            dc_mkt_probs = [round(ph_nv + pd_nv, 5), round(ph_nv + pa_nv, 5), round(pd_nv + pa_nv, 5)]
+            for idx, sel_p in enumerate((float(dc["1x"]), float(dc["12"]), float(dc["2x"]))):
+                if rows[idx]["market_fair_prob"] is None:
+                    rows[idx]["market_fair_prob"] = dc_mkt_probs[idx]
+                    rows[idx]["edge"] = round(sel_p - dc_mkt_probs[idx], 5)
+                    rows[idx]["source"] = "espn_1x2_derived"
+        tables["double_chance"] = {"rows": rows, "vig": vig}
         _collect(rows)
 
     # 2. DNB (si falta cuota directa, deriva la probabilidad justa de mercado gratis desde 1X2)
@@ -510,6 +557,7 @@ def collect_dashboard_data(
             )
 
         brief_data: dict[str, Any] | None = None
+        pick_analysis_sig: dict[str, Any] | None = None
         medical_home: list[dict[str, Any]] = []
         medical_away: list[dict[str, Any]] = []
         llm_alerts: list[dict[str, Any]] = []
@@ -517,7 +565,10 @@ def collect_dashboard_data(
         for sig in signals_by_event.get(eid, []):
             raw = sig.raw_json or {}
             tier = raw.get("extraction_tier")
-            if sig.signal_type == "prematch_brief" and brief_data is None:
+            if sig.signal_type == "pick_analysis" and pick_analysis_sig is None:
+                if isinstance(raw, dict) and raw.get("momento_local") and raw.get("tesis_del_pick"):
+                    pick_analysis_sig = raw
+            elif sig.signal_type == "prematch_brief" and brief_data is None:
                 brief_data = {
                     "status": raw.get("context_status", "UNAVAILABLE"),
                     "headline": raw.get("headline") or sig.summary,
@@ -657,6 +708,67 @@ def collect_dashboard_data(
                         "market_odds": row_item.get("market_odds"),
                     }
 
+        score_mat = matrix_from_predictions_dict(m_preds)
+        top_scores = top_scores_from_matrix(score_mat, top_k=4) if score_mat is not None else []
+        suggested_combos = (
+            suggest_dynamic_sgp_combos(score_mat, home_name_str, away_name_str, top_k=3)
+            if score_mat is not None
+            else []
+        )
+        score_mat_list = (
+            [[round(float(x), 5) for x in r_row] for r_row in score_mat]
+            if score_mat is not None
+            else None
+        )
+
+        # Forma reciente verificada desde SQLite (Zero Data Leakage) para análisis opcional del pick y Combinador
+        h_form = build_team_recent_form(session, int(r["home_id"]), before_date=r["event_date"], last_n=5)
+        a_form = build_team_recent_form(session, int(r["away_id"]), before_date=r["event_date"], last_n=5)
+        h_vform = build_team_recent_form(session, int(r["home_id"]), before_date=r["event_date"], last_n=5, side_filter="home")
+        a_vform = build_team_recent_form(session, int(r["away_id"]), before_date=r["event_date"], last_n=5, side_filter="away")
+        home_form_text = _describe_team_form(home_name_str, h_form, h_vform, is_home=True)
+        away_form_text = _describe_team_form(away_name_str, a_form, a_vform, is_home=False)
+        injuries_short = [al["summary"] for al in llm_alerts[:2]]
+        if not injuries_short:
+            for grp in (medical_home + medical_away)[:2]:
+                pl_names = [p.get("player_name", "") for p in grp.get("players", [])[:2] if p.get("player_name")]
+                if pl_names:
+                    injuries_short.append(f"Bajas reportadas: {', '.join(pl_names)}")
+
+        principal_analysis: dict[str, Any] | None = None
+        if ev_picks:
+            pp0 = ev_picks[0]
+            if (
+                pick_analysis_sig is not None
+                and pick_analysis_sig.get("market") == pp0["market"]
+                and pick_analysis_sig.get("selection") == pp0["selection"]
+            ):
+                principal_analysis = pick_analysis_sig
+            else:
+                fs = build_pick_factsheet(
+                    league_code=lg_code_str,
+                    league_name=lg_name,
+                    home_name=home_name_str,
+                    away_name=away_name_str,
+                    event_date_str=ev_date_str,
+                    selection_label=str(pp0["selection_label"]),
+                    market=str(pp0["market"]),
+                    selection=str(pp0["selection"]),
+                    model_prob=float(pp0["model_prob"]),
+                    market_odds=float(pp0["market_odds"]),
+                    fair_odds=round(1.0 / max(float(pp0["model_prob"]), 1e-4), 2),
+                    ev=float(pp0["ev"]),
+                    edge=float(pp0["edge"]) if pp0.get("edge") is not None else None,
+                    stake_kelly=float(pp0["stake_kelly"]),
+                    home_form=h_form,
+                    away_form=a_form,
+                    home_venue_form=h_vform,
+                    away_venue_form=a_vform,
+                    score_matrix=score_mat,
+                    injuries_note=injuries_short,
+                )
+                principal_analysis = build_deterministic_pick_analysis(fs)
+
         matches.append(
             {
                 "event_id": eid,
@@ -670,6 +782,7 @@ def collect_dashboard_data(
                 "league_code": lg_code_str,
                 "league_name": lg_name,
                 "league_country": lg_country_str,
+                "league_flag": LEAGUE_FLAGS.get(lg_code_str, "⚽"),
                 "league_badge": _league_badge_code(lg_code_str, lg_country_str, lg_name),
                 "league_hue": _name_hue(lg_name),
                 "home_name": home_name_str,
@@ -691,12 +804,20 @@ def collect_dashboard_data(
                 "has_value": len(match_value_hits) > 0,
                 "picks": ev_picks,
                 "principal_pick": ev_picks[0] if ev_picks else None,
+                "principal_analysis": principal_analysis,
+                "home_form_text": home_form_text,
+                "away_form_text": away_form_text,
+                "injuries_short": injuries_short,
                 "secondary_picks": ev_picks[1:] if len(ev_picks) > 1 else [],
                 "has_picks": len(ev_picks) > 0,
                 "kelly_exposure": ev_kelly_exposure,
                 "flat_exposure": ev_flat_exposure,
                 "most_probable": most_probable,
                 "odds_count": len(m_odds),
+                "odds_map": {k: round(float(v[0]), 4) for k, v in m_odds.items()},
+                "score_matrix": score_mat_list,
+                "top_scores": top_scores,
+                "suggested_combos": suggested_combos,
                 "brief": brief_data,
                 "medical_home": medical_home,
                 "medical_away": medical_away,
@@ -1129,6 +1250,31 @@ def collect_dashboard_data(
         or 0
     )
 
+    combo_matches_payload = [
+        {
+            "event_id": m["event_id"],
+            "event_date": m["event_date"],
+            "date_short_es": m["date_short_es"],
+            "kickoff_cot": m["kickoff_cot"],
+            "is_today": m["is_today"],
+            "league_name": m["league_name"],
+            "league_flag": m["league_flag"],
+            "league_badge": m["league_badge"],
+            "home_name": m["home_name"],
+            "away_name": m["away_name"],
+            "home_form_text": m["home_form_text"],
+            "away_form_text": m["away_form_text"],
+            "injuries_short": m["injuries_short"],
+            "matrix": m["score_matrix"],
+            "top_scores": m["top_scores"],
+            "suggested_combos": m["suggested_combos"],
+            "odds": m["odds_map"],
+        }
+        for m in matches
+        if m["score_matrix"] is not None
+    ]
+    combo_matches_json = json.dumps(combo_matches_payload, ensure_ascii=False).replace("</", "<\\/")
+
     return {
         "sport_code": sport.code,
         "sport_name": sport.name,
@@ -1179,6 +1325,7 @@ def collect_dashboard_data(
         "leagues_meta": leagues_meta,
         "dates_summary": dates_summary,
         "matches": matches,
+        "combo_matches_json": combo_matches_json,
         "value_signals": all_value_signals,
         "today_value_signals": today_value_signals,
         "audit_leagues": ordered_audit_leagues,

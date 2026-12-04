@@ -47,22 +47,32 @@ def fair_decimal_odds(prob: float | None) -> float | None:
     return round(1.0 / min(float(prob), 1.0), 3)
 
 
-def remove_vig_proportional(decimal_odds: Sequence[float | None]) -> tuple[list[float | None], float | None]:
+def remove_vig_proportional(
+    decimal_odds: Sequence[float | None],
+    *,
+    target_sum: float = 1.0,
+) -> tuple[list[float | None], float | None]:
     """Elimina el margen (vig/overround) de un mercado completo de forma proporcional.
+
+    Args:
+        decimal_odds: cuotas decimales de todos los resultados del grupo.
+        target_sum: suma teórica justa de probabilidades (1.0 para mercados mutuamente
+            excluyentes como 1X2/BTTS/O-U; 2.0 para Doble Oportunidad 1X/12/2X).
 
     Retorna `(probabilidades_justas, overround_pct)`. Si falta alguna cuota del mercado,
     alguna cuota <= 1.0 o el overround está corrupto (< -1.5% o > +35%), retorna `(None..., None)`.
     """
-    if not decimal_odds or any(o is None or o <= 1.0 for o in decimal_odds):
+    if not decimal_odds or target_sum <= 0 or any(o is None or o <= 1.0 for o in decimal_odds):
         return [None for _ in decimal_odds], None
 
     raw_probs = [1.0 / float(o) for o in decimal_odds]  # type: ignore[arg-type]
     total_implied = sum(raw_probs)
-    if total_implied < 0.985 or total_implied > 1.35:
+    rel_sum = total_implied / float(target_sum)
+    if rel_sum < 0.985 or rel_sum > 1.35:
         return [None for _ in decimal_odds], None
 
-    fair_probs = [round(p / total_implied, 6) for p in raw_probs]
-    overround = round(total_implied - 1.0, 5)
+    fair_probs = [round(float(target_sum) * p / total_implied, 6) for p in raw_probs]
+    overround = round(rel_sum - 1.0, 5)
     return fair_probs, overround
 
 

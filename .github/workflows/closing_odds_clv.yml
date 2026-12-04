@@ -1,0 +1,98 @@
+name: Sports AI Lab — Closing Odds Capture (CLV $0)
+
+on:
+  schedule:
+    # Ventanas previas a los bloques reales de kickoff europeo (UTC):
+    # - 11:00 UTC -> partidos tempranos Serie A / Premier / LaLiga (11:30–13:30 UTC)
+    # - 13:45 UTC -> bloque principal europeo (14:00–16:30 UTC, >50% de la jornada)
+    # - 17:00 UTC -> bloque tarde (17:00–19:30 UTC)
+    # - 19:15 UTC -> bloque noche (19:30–20:15 UTC)
+    # FinOps guard: 0 requests a OddsPapi si no hay picks pendientes en los próximos 180 min.
+    - cron: "0 11 * * *"
+    - cron: "45 13 * * *"
+    - cron: "0 17 * * *"
+    - cron: "15 19 * * *"
+  workflow_dispatch:
+    inputs:
+      window_minutes:
+        description: "Ventana pre-kickoff en minutos (default: 180)"
+        required: false
+        default: "180"
+      force:
+        description: "Forzar captura aunque no haya picks inminentes en ventana"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+# Mismo grupo de concurrencia que daily_sports_ai.yml para evitar condiciones de carrera sobre db-latest
+concurrency:
+  group: daily-sports-ai-pipeline
+  cancel-in-progress: false
+
+jobs:
+  capture-closing-odds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore SQLite DB from rolling Release (db-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/cloud_state
+          if gh release view db-latest >/dev/null 2>&1; then
+            gh release download db-latest --dir output/cloud_state --pattern "sports_ai_lab.db.gz" --clobber
+            python scripts/db_state_sync.py unpack --state-dir output/cloud_state
+          else
+            echo "::warning::No existe el Release 'db-latest'; omitiendo captura CLV."
+            exit 0
+          fi
+
+      - name: Capture pre-kickoff closing odds (Pinnacle 1-req + ESPN)
+        id: clv
+        env:
+          DATABASE_URL: sqlite:///data/db/sports_ai_lab.db
+          ODDSPAPI_API_KEY: ${{ secrets.ODDSPAPI_API_KEY }}
+          WINDOW_MIN_INPUT: ${{ inputs.window_minutes }}
+          FORCE_INPUT: ${{ inputs.force }}
+        run: |
+          if [ ! -f data/db/sports_ai_lab.db ]; then
+            echo "db_changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          WIN="${WINDOW_MIN_INPUT:-180}"
+          if ! [[ "$WIN" =~ ^[0-9]+$ ]] || [ "$WIN" -lt 15 ] || [ "$WIN" -gt 1440 ]; then
+            echo "::error::window_minutes inválido: '$WIN' (15..1440)"
+            exit 1
+          fi
+          ARGS=("--window-minutes" "$WIN" "--github-output" "$GITHUB_OUTPUT")
+          if [ "$FORCE_INPUT" = "true" ]; then
+            ARGS+=("--force")
+          fi
+          python scripts/capture_closing_odds.py "${ARGS[@]}"
+
+      - name: Pack & Persist updated SQLite DB to db-latest (solo si hubo cambios)
+        if: steps.clv.outputs.db_changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/db_state_sync.py pack --state-dir output/cloud_state
+          gh release upload db-latest output/cloud_state/sports_ai_lab.db.gz --clobber
