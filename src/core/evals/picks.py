@@ -31,6 +31,7 @@ from src.core.db.models import (
     EventStat,
     League,
     ModelRun,
+    PaperCombo,
     PaperPick,
     Participant,
     Prediction,
@@ -54,7 +55,51 @@ MARKET_LABELS: dict[str, str] = {
     "total_goals": "Goles Totales",
     "home_goals": "Goles Local",
     "away_goals": "Goles Visitante",
+    "parlay_2": "Combinada (2 Part.)",
 }
+
+_MONTH_NAMES_ES = (
+    "",
+    "Enero",
+    "Febrero",
+    "Marzo",
+    "Abril",
+    "Mayo",
+    "Junio",
+    "Julio",
+    "Agosto",
+    "Septiembre",
+    "Octubre",
+    "Noviembre",
+    "Diciembre",
+)
+_MONTH_SHORT_ES = (
+    "",
+    "Ene",
+    "Feb",
+    "Mar",
+    "Abr",
+    "May",
+    "Jun",
+    "Jul",
+    "Ago",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dic",
+)
+
+
+def _format_month_es(ym: str) -> tuple[str, str]:
+    """Convierte 'YYYY-MM' a ('Diciembre 2026', 'Dic 2026')."""
+    try:
+        y_s, m_s = ym.split("-", 1)
+        m_i = int(m_s)
+        if 1 <= m_i <= 12:
+            return f"{_MONTH_NAMES_ES[m_i]} {y_s}", f"{_MONTH_SHORT_ES[m_i]} {y_s}"
+    except Exception:  # noqa: BLE001
+        pass
+    return ym, ym
 
 
 def classify_confidence_label(stake_kelly: float) -> str:
@@ -651,7 +696,13 @@ def _current_bankroll_kelly(session: Session, initial_bankroll: float) -> float:
             PaperPick.pnl_kelly.is_not(None),
         )
     ).all()
-    total_pnl = sum(float(x) for x in settled_pnls)
+    combo_pnls = session.scalars(
+        select(PaperCombo.pnl_kelly).where(
+            PaperCombo.status.in_(["won", "lost", "void"]),
+            PaperCombo.pnl_kelly.is_not(None),
+        )
+    ).all()
+    total_pnl = sum(float(x) for x in settled_pnls) + sum(float(x) for x in combo_pnls)
     return round(max(initial_bankroll + total_pnl, 0.0), 4)
 
 
@@ -927,6 +978,13 @@ def generate_and_seal_paper_picks(
             events_with_picks += 1
 
     session.commit()
+    combos_res = generate_and_seal_paper_combos(
+        session,
+        sport_code=sport_code,
+        days_ahead=days_ahead,
+        today=ref_today,
+        include_started=include_started,
+    )
     return {
         "status": "ok",
         "model_run_id": latest_prod.id,
@@ -934,9 +992,197 @@ def generate_and_seal_paper_picks(
         "events_checked": len(events),
         "events_with_picks": events_with_picks,
         "picks_created": picks_created,
+        "combos_created": int(combos_res.get("combos_created", 0)),
         "closing_updated": closing_updated,
         "context_adjusted": context_adjusted,
     }
+
+
+def generate_and_seal_paper_combos(
+    session: Session,
+    *,
+    sport_code: str = "football",
+    days_ahead: int = 7,
+    today: date | None = None,
+    max_combos_per_day: int = 3,
+    include_started: bool = False,
+) -> dict[str, Any]:
+    """Sella hasta `max_combos_per_day` combinadas dobles (2 partidos, cuotas reales) por día en `paper_combos`.
+
+    Garantías:
+    - Cero fuga temporal: solo combina eventos pre-kickoff (`now_utc < kickoff`) y guarda `earliest_kickoff_utc`.
+    - Deduplicación estricta por `combo_key` canónico (nunca duplica combinadas entre corridas diarias).
+    - Solo sella dobles con cuotas reales verificables de mercado (no inventa cuotas de Bet Builder SGP).
+    """
+    cfg = get_staking_config()
+    now_utc = datetime.now(timezone.utc)
+    ref_today = today or now_utc.date()
+
+    sport = session.scalar(select(Sport).where(Sport.code == sport_code))
+    if sport is None:
+        return {"status": "sport_not_found", "combos_created": 0}
+
+    latest_prod = session.scalar(
+        select(ModelRun)
+        .where(ModelRun.sport_id == sport.id, ModelRun.run_type == "production")
+        .order_by(ModelRun.id.desc())
+    )
+    if latest_prod is None:
+        return {"status": "no_production_run", "combos_created": 0}
+
+    home_p = aliased(Participant)
+    away_p = aliased(Participant)
+    rows = session.execute(
+        select(
+            PaperPick,
+            Event.event_date,
+            Event.event_datetime_utc,
+            Event.status.label("event_status"),
+            League.name.label("league_name"),
+            home_p.canonical_name.label("home_name"),
+            away_p.canonical_name.label("away_name"),
+        )
+        .join(Event, Event.id == PaperPick.event_id)
+        .join(League, League.id == Event.league_id)
+        .join(home_p, home_p.id == Event.home_id)
+        .join(away_p, away_p.id == Event.away_id)
+        .where(
+            Event.sport_id == sport.id,
+            PaperPick.status == "pending",
+            Event.event_date >= ref_today,
+            Event.event_date <= ref_today + timedelta(days=days_ahead),
+        )
+        .order_by(Event.event_date.asc(), Event.id.asc(), PaperPick.id.asc())
+    ).all()
+
+    if not rows:
+        return {"status": "no_pending_picks", "combos_created": 0}
+
+    by_day: dict[date, list[dict[str, Any]]] = {}
+    ko_by_event: dict[int, datetime | None] = {}
+    date_by_event: dict[int, date] = {}
+    for pk, ev_date, ev_dt, ev_status, lg_name, h_name, a_name in rows:
+        if not include_started and ev_status != "scheduled":
+            continue
+        ko_u: datetime | None = None
+        if ev_dt is not None:
+            ko_u = ev_dt.replace(tzinfo=timezone.utc) if ev_dt.tzinfo is None else ev_dt.astimezone(timezone.utc)
+            if not include_started and now_utc >= ko_u:
+                continue
+        elif not include_started and today is None and ev_date <= now_utc.date():
+            continue
+
+        eid = int(pk.event_id)
+        ko_by_event[eid] = ko_u
+        date_by_event[eid] = ev_date
+        by_day.setdefault(ev_date, []).append(
+            {
+                "event_id": eid,
+                "event_date": ev_date.isoformat(),
+                "league_name": str(lg_name),
+                "match": f"{h_name} vs {a_name}",
+                "market": pk.market,
+                "market_label": MARKET_LABELS.get(pk.market, pk.market),
+                "selection": pk.selection,
+                "selection_label": pk.selection_label,
+                "odds_source": pk.odds_source,
+                "model_prob": float(pk.model_prob),
+                "market_odds": float(pk.market_odds),
+                "ev": float(pk.ev),
+                "stake_kelly": float(pk.stake_kelly),
+                "context_multiplier": float(pk.context_multiplier if pk.context_multiplier is not None else 1.0),
+                "status": pk.status,
+            }
+        )
+
+    existing_keys = set(
+        session.scalars(
+            select(PaperCombo.combo_key).where(PaperCombo.sport_id == sport.id)
+        ).all()
+    )
+    current_bankroll = _current_bankroll_kelly(session, cfg["initial_bankroll_units"])
+    combos_created = 0
+
+    for day_date in sorted(by_day.keys()):
+        day_picks = by_day[day_date]
+        suggested = build_suggested_parlays(
+            day_picks,
+            max_combos=max_combos_per_day,
+            max_appearances_per_event=1,
+            kelly_fraction=cfg["kelly_fraction"],
+        )
+        if len(suggested) < min(2, max_combos_per_day):
+            suggested = build_suggested_parlays(
+                day_picks,
+                max_combos=max_combos_per_day,
+                max_appearances_per_event=2,
+                kelly_fraction=cfg["kelly_fraction"],
+            )
+
+        for cb in suggested[:max_combos_per_day]:
+            legs = cb.get("legs") or []
+            if len(legs) != 2:
+                continue
+            leg_keys = sorted(
+                f"{int(lg['event_id'])}:{lg['market']}:{lg['selection']}" for lg in legs
+            )
+            combo_key = "parlay_2:" + "|".join(leg_keys)
+            if combo_key in existing_keys:
+                continue
+
+            kos = [ko_by_event.get(int(lg["event_id"])) for lg in legs]
+            valid_kos = [k for k in kos if k is not None]
+            earliest_ko = min(valid_kos) if valid_kos else None
+            ev_dates = [date_by_event.get(int(lg["event_id"]), day_date) for lg in legs]
+            settle_date = max(ev_dates)
+
+            label = " + ".join(
+                f"{lg['match']} ({lg['selection_label']})" for lg in legs
+            )[:280]
+            legs_payload = [
+                {
+                    "event_id": int(lg["event_id"]),
+                    "event_date": str(lg.get("event_date") or day_date.isoformat()),
+                    "league_name": str(lg.get("league_name") or ""),
+                    "match": str(lg.get("match") or ""),
+                    "market": str(lg["market"]),
+                    "market_label": str(lg.get("market_label") or lg["market"]),
+                    "selection": str(lg["selection"]),
+                    "selection_label": str(lg.get("selection_label") or lg["selection"]),
+                    "model_prob": round(float(lg["model_prob"]), 4),
+                    "market_odds": round(float(lg["market_odds"]), 4),
+                }
+                for lg in legs
+            ]
+
+            combo_row = PaperCombo(
+                sport_id=sport.id,
+                model_run_id=latest_prod.id,
+                combo_type="parlay_2",
+                combo_key=combo_key,
+                event_date=settle_date,
+                earliest_kickoff_utc=earliest_ko,
+                profile=str(cb.get("profile") or "Doble Equilibrada"),
+                label=label,
+                legs_json=legs_payload,
+                joint_prob=round(float(cb["joint_prob"]), 5),
+                combined_odds=round(float(cb["combined_odds"]), 4),
+                fair_odds=round(float(cb["fair_odds"]), 3) if cb.get("fair_odds") else None,
+                ev=round(float(cb["ev"]), 4),
+                edge=round(float(cb["edge"]), 4) if cb.get("edge") is not None else None,
+                stake_kelly=float(max(int(cb.get("stake_units") or 1), 1)),
+                stake_flat=cfg["flat_stake_units"],
+                bankroll_at_pick=current_bankroll,
+                status="pending",
+                created_at_utc=now_utc,
+            )
+            session.add(combo_row)
+            existing_keys.add(combo_key)
+            combos_created += 1
+
+    if combos_created > 0:
+        session.commit()
+    return {"status": "ok", "combos_created": combos_created}
 
 
 def _closing_group_for_pick(market: str, selection: str) -> tuple[str, list[str]] | None:
@@ -1243,6 +1489,127 @@ def settle_paper_picks(session: Session, *, sport_code: str = "football") -> dic
         counts[outcome] += 1
 
     session.commit()
+    combo_counts = settle_paper_combos(session, sport_code=sport_code)
+    counts.update(
+        {
+            "combos_settled": combo_counts["settled"],
+            "combos_won": combo_counts["won"],
+            "combos_lost": combo_counts["lost"],
+            "combos_void": combo_counts["void"],
+            "combos_rejected_leakage": combo_counts["rejected_leakage"],
+        }
+    )
+    return counts
+
+
+def settle_paper_combos(session: Session, *, sport_code: str = "football") -> dict[str, Any]:
+    """Liquida combinadas `paper_combos` pendientes cuando todos sus partidos han finalizado.
+
+    Reglas exactas:
+    - Cero fuga temporal: si `created_at_utc > earliest_kickoff_utc` -> `void_leakage` (PnL 0).
+    - Cualquier leg perdida -> `lost` (`-stake`).
+    - Todas las legs nulas (ej. ambos DNB empatados) -> `void` (`0.0`).
+    - Sin legs perdidas -> `won` con cuota efectiva = producto de cuotas de legs ganadas (legs `void` = 1.00).
+    """
+    sport = session.scalar(select(Sport).where(Sport.code == sport_code))
+    if sport is None:
+        return {"settled": 0, "won": 0, "lost": 0, "void": 0, "rejected_leakage": 0}
+
+    pending_combos = list(
+        session.scalars(
+            select(PaperCombo).where(
+                PaperCombo.sport_id == sport.id,
+                PaperCombo.status == "pending",
+            )
+        ).all()
+    )
+    if not pending_combos:
+        return {"settled": 0, "won": 0, "lost": 0, "void": 0, "rejected_leakage": 0}
+
+    all_ev_ids: set[int] = set()
+    for cb in pending_combos:
+        for lg in (cb.legs_json or []):
+            if "event_id" in lg:
+                all_ev_ids.add(int(lg["event_id"]))
+    events_map = {
+        int(ev.id): ev
+        for ev in session.scalars(select(Event).where(Event.id.in_(all_ev_ids))).all()
+    }
+
+    now_utc = datetime.now(timezone.utc)
+    counts = {"settled": 0, "won": 0, "lost": 0, "void": 0, "rejected_leakage": 0}
+
+    for cb in pending_combos:
+        legs = list(cb.legs_json or [])
+        if not legs:
+            continue
+        ev_objs = [events_map.get(int(lg["event_id"])) for lg in legs]
+        if any(
+            ev is None or ev.status != "finished" or ev.home_score is None or ev.away_score is None
+            for ev in ev_objs
+        ):
+            continue
+
+        created = cb.created_at_utc
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        is_leaked = False
+        if cb.earliest_kickoff_utc is not None:
+            eko = cb.earliest_kickoff_utc
+            if eko.tzinfo is None:
+                eko = eko.replace(tzinfo=timezone.utc)
+            if created > eko:
+                is_leaked = True
+        else:
+            min_ev_date = min(ev.event_date for ev in ev_objs if ev is not None)
+            if created.date() > min_ev_date:
+                is_leaked = True
+
+        if is_leaked:
+            cb.status = "void_leakage"
+            cb.pnl_kelly = 0.0
+            cb.pnl_flat = 0.0
+            cb.settled_at_utc = now_utc
+            counts["rejected_leakage"] += 1
+            continue
+
+        outcomes: list[str] = []
+        eff_odds = 1.0
+        updated_legs: list[dict[str, Any]] = []
+        for lg, ev in zip(legs, ev_objs):
+            assert ev is not None
+            oc = settle_outcome_football(
+                str(lg["market"]), str(lg["selection"]), int(ev.home_score), int(ev.away_score)
+            )
+            outcomes.append(oc)
+            if oc == "won":
+                eff_odds *= float(lg["market_odds"])
+            lg_copy = dict(lg)
+            lg_copy["outcome"] = oc
+            lg_copy["score"] = f"{ev.home_score}-{ev.away_score}"
+            updated_legs.append(lg_copy)
+
+        cb.legs_json = updated_legs
+        if "lost" in outcomes:
+            final_status = "lost"
+            cb.pnl_kelly = round(-float(cb.stake_kelly), 4)
+            cb.pnl_flat = round(-float(cb.stake_flat), 4)
+        elif all(o == "void" for o in outcomes):
+            final_status = "void"
+            cb.pnl_kelly = 0.0
+            cb.pnl_flat = 0.0
+        else:
+            final_status = "won"
+            cb.pnl_kelly = round(float(cb.stake_kelly) * (eff_odds - 1.0), 4)
+            cb.pnl_flat = round(float(cb.stake_flat) * (eff_odds - 1.0), 4)
+
+        cb.status = final_status
+        cb.settled_at_utc = now_utc
+        counts["settled"] += 1
+        counts[final_status] += 1
+
+    if counts["settled"] > 0 or counts["rejected_leakage"] > 0:
+        session.commit()
     return counts
 
 
@@ -1266,13 +1633,13 @@ def summarize_paper_trading(
     *,
     sport_code: str = "football",
 ) -> dict[str, Any]:
-    """Genera el resumen completo de Paper Trading (Kelly 0.25x máx 5% vs Flat 1u), curva y desglose por mercado."""
+    """Genera el resumen completo de Paper Trading (Simples + Combinadas), totalizado y por mes."""
     cfg = get_staking_config()
     init_bk = cfg["initial_bankroll_units"]
 
     sport = session.scalar(select(Sport).where(Sport.code == sport_code))
     if sport is None:
-        return {"initial_bankroll": init_bk, "total_picks": 0}
+        return {"initial_bankroll": init_bk, "total_picks": 0, "available_months": [], "by_period": {}}
 
     home_p = aliased(Participant)
     away_p = aliased(Participant)
@@ -1285,6 +1652,7 @@ def summarize_paper_trading(
             League.name.label("league_name"),
             home_p.canonical_name.label("home_name"),
             away_p.canonical_name.label("away_name"),
+            Event.event_datetime_utc,
         )
         .join(Event, Event.id == PaperPick.event_id)
         .join(League, League.id == Event.league_id)
@@ -1301,264 +1669,381 @@ def summarize_paper_trading(
 
     pick_ranks = rank_event_picks([r[0] for r in rows])
 
-    pending_picks = 0
-    open_exp_k = 0.0
-    open_exp_f = 0.0
-    settled_rows: list[tuple[Any, ...]] = []
-    for row in rows:
-        if row[0].status == "pending":
-            pending_picks += 1
-            open_exp_k += float(row[0].stake_kelly)
-            open_exp_f += float(row[0].stake_flat)
-        else:
-            settled_rows.append(row)
+    combo_rows = list(
+        session.scalars(
+            select(PaperCombo)
+            .where(PaperCombo.sport_id == sport.id, PaperCombo.status != "void_leakage")
+            .order_by(
+                PaperCombo.event_date.asc(),
+                PaperCombo.settled_at_utc.asc(),
+                PaperCombo.id.asc(),
+            )
+        ).all()
+    )
 
-    won = sum(1 for r in settled_rows if r[0].status == "won")
-    lost = sum(1 for r in settled_rows if r[0].status == "lost")
-    void = sum(1 for r in settled_rows if r[0].status == "void")
-    decided = won + lost
-
-    staked_k = sum(float(r[0].stake_kelly) for r in settled_rows if r[0].status in ("won", "lost"))
-    staked_f = sum(float(r[0].stake_flat) for r in settled_rows if r[0].status in ("won", "lost"))
-    pnl_k = round(sum(float(r[0].pnl_kelly or 0.0) for r in settled_rows), 2)
-    pnl_f = round(sum(float(r[0].pnl_flat or 0.0) for r in settled_rows), 2)
-
-    bk_k = round(max(init_bk + pnl_k, 0.0), 2)
-    bk_f = round(max(init_bk + pnl_f, 0.0), 2)
-
-    def _agg_subset(subset_rows: list[tuple[Any, ...]], label: str) -> dict[str, Any]:
-        s_pend = [r for r in subset_rows if r[0].status == "pending"]
-        s_set = [r for r in subset_rows if r[0].status != "pending"]
-        s_won = sum(1 for r in s_set if r[0].status == "won")
-        s_lost = sum(1 for r in s_set if r[0].status == "lost")
-        s_void = sum(1 for r in s_set if r[0].status == "void")
-        s_dec = s_won + s_lost
-        s_stk_k = sum(float(r[0].stake_kelly) for r in s_set if r[0].status in ("won", "lost"))
-        s_stk_f = sum(float(r[0].stake_flat) for r in s_set if r[0].status in ("won", "lost"))
-        s_pnl_k = round(sum(float(r[0].pnl_kelly or 0.0) for r in s_set), 2)
-        s_pnl_f = round(sum(float(r[0].pnl_flat or 0.0) for r in s_set), 2)
-        s_open_k = round(sum(float(r[0].stake_kelly) for r in s_pend), 2)
-        s_open_f = round(sum(float(r[0].stake_flat) for r in s_pend), 2)
-        avg_o = (
-            round(sum(float(r[0].market_odds) for r in subset_rows) / len(subset_rows), 2)
-            if subset_rows
-            else None
+    entries: list[dict[str, Any]] = []
+    for r in rows:
+        pk = r[0]
+        ev_date = r[1]
+        ev_dt = r[7]
+        sort_dt = (
+            ev_dt.replace(tzinfo=timezone.utc)
+            if (ev_dt is not None and ev_dt.tzinfo is None)
+            else (ev_dt.astimezone(timezone.utc) if ev_dt is not None else datetime.combine(ev_date, datetime.min.time(), tzinfo=timezone.utc))
         )
-        avg_e = (
-            round(sum(float(r[0].ev) for r in subset_rows) / len(subset_rows), 4)
-            if subset_rows
-            else None
-        )
-        return {
-            "label": label,
-            "total_picks": len(subset_rows),
-            "pending_picks": len(s_pend),
-            "settled_picks": len(s_set),
-            "won": s_won,
-            "lost": s_lost,
-            "void": s_void,
-            "win_rate": round(s_won / s_dec, 4) if s_dec > 0 else None,
-            "staked_kelly": round(s_stk_k, 2),
-            "pnl_kelly": s_pnl_k,
-            "yield_kelly": round(s_pnl_k / s_stk_k, 4) if s_stk_k > 0 else None,
-            "staked_flat": round(s_stk_f, 2),
-            "pnl_flat": s_pnl_f,
-            "yield_flat": round(s_pnl_f / s_stk_f, 4) if s_stk_f > 0 else None,
-            "open_kelly": s_open_k,
-            "open_flat": s_open_f,
-            "avg_odds": avg_o,
-            "avg_ev": avg_e,
-        }
-
-    principal_rows = [r for r in rows if pick_ranks.get(int(r[0].id), 1) == 1]
-    secondary_rows = [r for r in rows if pick_ranks.get(int(r[0].id), 1) > 1]
-    by_tier = {
-        "global": _agg_subset(rows, "Global (Todos los picks)"),
-        "principal": _agg_subset(principal_rows, "Picks Principales (#1 por partido)"),
-        "secundario": _agg_subset(secondary_rows, "Picks Secundarios (#2+ por partido)"),
-    }
-
-    # Curva de bankroll (Global Kelly, Solo Principales Kelly y Flat 1.0 u)
-    curve_k = [init_bk]
-    curve_kp = [init_bk]
-    curve_f = [init_bk]
-    equity_points: list[dict[str, Any]] = [
-        {
-            "step": 0,
-            "date": "Inicio",
-            "kelly": init_bk,
-            "kelly_principal": init_bk,
-            "flat": init_bk,
-        }
-    ]
-    run_k = init_bk
-    run_kp = init_bk
-    run_f = init_bk
-    for idx, r in enumerate(settled_rows, 1):
-        p = r[0]
-        is_prin = pick_ranks.get(int(p.id), 1) == 1
-        run_k = round(max(run_k + float(p.pnl_kelly or 0.0), 0.0), 2)
-        if is_prin:
-            run_kp = round(max(run_kp + float(p.pnl_kelly or 0.0), 0.0), 2)
-        run_f = round(max(run_f + float(p.pnl_flat or 0.0), 0.0), 2)
-        curve_k.append(run_k)
-        curve_kp.append(run_kp)
-        curve_f.append(run_f)
-        equity_points.append(
+        is_prin = pick_ranks.get(int(pk.id), 1) == 1
+        entries.append(
             {
-                "step": idx,
-                "date": r[1].isoformat(),
-                "kelly": run_k,
-                "kelly_principal": run_kp,
-                "flat": run_f,
+                "id": int(pk.id),
+                "is_combo": False,
+                "tier": "principal" if is_prin else "secundario",
+                "event_date": ev_date,
+                "month_key": ev_date.strftime("%Y-%m"),
+                "sort_key": (ev_date, sort_dt, 0, int(pk.id)),
+                "league_name": str(r[4]),
+                "match_label": f"{r[5]} vs {r[6]}",
+                "score": f"{r[2]}-{r[3]}" if r[2] is not None else "—",
+                "market": pk.market,
+                "market_label": MARKET_LABELS.get(pk.market, pk.market),
+                "selection_label": pk.selection_label,
+                "model_prob": float(pk.model_prob),
+                "market_odds": float(pk.market_odds),
+                "ev": float(pk.ev),
+                "stake_kelly": float(pk.stake_kelly),
+                "stake_flat": float(pk.stake_flat),
+                "status": pk.status,
+                "pnl_kelly": float(pk.pnl_kelly or 0.0),
+                "pnl_flat": float(pk.pnl_flat or 0.0),
+                "clv_pct": float(pk.clv_pct) if pk.clv_pct is not None else None,
             }
         )
 
-    clvs = [float(r[0].clv_pct) for r in settled_rows if r[0].clv_pct is not None]
-    avg_clv = round(sum(clvs) / len(clvs), 4) if clvs else None
+    for cb in combo_rows:
+        legs = cb.legs_json or []
+        leg_leagues = {str(lg.get("league_name") or "") for lg in legs if lg.get("league_name")}
+        cb_league = next(iter(leg_leagues)) if len(leg_leagues) == 1 else "Combinadas Multi-Liga"
+        cb_scores = [str(lg.get("score")) for lg in legs if lg.get("score")]
+        cb_score = " / ".join(cb_scores) if cb_scores else f"{len(legs)} part."
+        cb_match = " + ".join(str(lg.get("match") or "") for lg in legs) if legs else cb.label
+        cb_sel = " + ".join(str(lg.get("selection_label") or "") for lg in legs) if legs else cb.label
+        eko = cb.earliest_kickoff_utc
+        sort_dt = (
+            eko.replace(tzinfo=timezone.utc)
+            if (eko is not None and eko.tzinfo is None)
+            else (eko.astimezone(timezone.utc) if eko is not None else datetime.combine(cb.event_date, datetime.max.time().replace(microsecond=0), tzinfo=timezone.utc))
+        )
+        entries.append(
+            {
+                "id": int(cb.id),
+                "is_combo": True,
+                "tier": "combinada",
+                "event_date": cb.event_date,
+                "month_key": cb.event_date.strftime("%Y-%m"),
+                "sort_key": (cb.event_date, sort_dt, 1, int(cb.id)),
+                "league_name": cb_league,
+                "match_label": cb_match,
+                "score": cb_score,
+                "market": cb.combo_type or "parlay_2",
+                "market_label": MARKET_LABELS.get(cb.combo_type or "parlay_2", "Combinada (2 Part.)"),
+                "selection_label": cb_sel,
+                "model_prob": float(cb.joint_prob),
+                "market_odds": float(cb.combined_odds),
+                "ev": float(cb.ev),
+                "stake_kelly": float(cb.stake_kelly),
+                "stake_flat": float(cb.stake_flat),
+                "status": cb.status,
+                "pnl_kelly": float(cb.pnl_kelly or 0.0),
+                "pnl_flat": float(cb.pnl_flat or 0.0),
+                "clv_pct": None,
+            }
+        )
 
-    def _group_settled(key_fn: Any, label_fn: Any) -> list[dict[str, Any]]:
-        buckets: dict[str, dict[str, Any]] = {}
-        for r in settled_rows:
-            p = r[0]
-            k = key_fn(r)
-            st = buckets.setdefault(
-                k,
-                {
-                    "key": k,
-                    "label": label_fn(k),
-                    "total": 0,
-                    "won": 0,
-                    "lost": 0,
-                    "void": 0,
-                    "staked_kelly": 0.0,
-                    "pnl_kelly": 0.0,
-                    "staked_flat": 0.0,
-                    "pnl_flat": 0.0,
-                },
-            )
-            st["total"] += 1
-            if p.status == "won":
-                st["won"] += 1
-            elif p.status == "lost":
-                st["lost"] += 1
-            else:
-                st["void"] += 1
-            if p.status in ("won", "lost"):
-                st["staked_kelly"] += float(p.stake_kelly)
-                st["staked_flat"] += float(p.stake_flat)
-            st["pnl_kelly"] += float(p.pnl_kelly or 0.0)
-            st["pnl_flat"] += float(p.pnl_flat or 0.0)
+    entries.sort(key=lambda e: e["sort_key"])
 
-        out_list: list[dict[str, Any]] = []
-        for st in buckets.values():
-            dec = st["won"] + st["lost"]
-            st["win_rate"] = round(st["won"] / dec, 4) if dec > 0 else None
-            st["staked_kelly"] = round(st["staked_kelly"], 2)
-            st["staked_flat"] = round(st["staked_flat"], 2)
-            st["pnl_kelly"] = round(st["pnl_kelly"], 2)
-            st["pnl_flat"] = round(st["pnl_flat"], 2)
-            st["yield_kelly"] = round(st["pnl_kelly"] / st["staked_kelly"], 4) if st["staked_kelly"] > 0 else None
-            st["yield_flat"] = round(st["pnl_flat"] / st["staked_flat"], 4) if st["staked_flat"] > 0 else None
-            out_list.append(st)
-        return out_list
+    def _aggregate_period(
+        subset_entries: list[dict[str, Any]],
+        period_key: str,
+        period_label: str,
+    ) -> dict[str, Any]:
+        pending_entries = [e for e in subset_entries if e["status"] == "pending"]
+        settled_entries = [e for e in subset_entries if e["status"] != "pending"]
 
-    by_market_list = sorted(
-        _group_settled(lambda r: r[0].market, lambda k: MARKET_LABELS.get(k, k)),
-        key=lambda x: -x["pnl_kelly"],
-    )
-    for bm in by_market_list:
-        bm["market"] = bm["key"]
+        pending_picks = len(pending_entries)
+        open_exp_k = sum(e["stake_kelly"] for e in pending_entries)
+        open_exp_f = sum(e["stake_flat"] for e in pending_entries)
 
-    by_league_list = sorted(
-        _group_settled(lambda r: str(r[4]), lambda k: k),
-        key=lambda x: -x["pnl_kelly"],
-    )
+        won = sum(1 for e in settled_entries if e["status"] == "won")
+        lost = sum(1 for e in settled_entries if e["status"] == "lost")
+        void = sum(1 for e in settled_entries if e["status"] == "void")
+        decided = won + lost
 
-    def _odds_band(r: tuple[Any, ...]) -> str:
-        odd = float(r[0].market_odds)
-        if odd <= 1.60:
-            return "1_low"
-        if odd <= 2.20:
-            return "2_mid"
-        return "3_high"
+        staked_k = sum(e["stake_kelly"] for e in settled_entries if e["status"] in ("won", "lost"))
+        staked_f = sum(e["stake_flat"] for e in settled_entries if e["status"] in ("won", "lost"))
+        pnl_k = round(sum(e["pnl_kelly"] for e in settled_entries), 2)
+        pnl_f = round(sum(e["pnl_flat"] for e in settled_entries), 2)
 
-    odds_band_labels = {
-        "1_low": "1.25 – 1.60 (Favoritos)",
-        "2_mid": "1.61 – 2.20 (Equilibrados)",
-        "3_high": "2.21 – 3.50 (Cuotas Altas)",
-    }
-    by_odds_band_list = sorted(
-        _group_settled(_odds_band, lambda k: odds_band_labels.get(k, k)),
-        key=lambda x: x["key"],
-    )
+        bk_k = round(max(init_bk + pnl_k, 0.0), 2)
+        bk_f = round(max(init_bk + pnl_f, 0.0), 2)
 
-    def _conf_band(r: tuple[Any, ...]) -> str:
-        lbl = classify_confidence_label(float(r[0].stake_kelly))
-        return {"Alta": "1_high", "Media": "2_mid", "Base": "3_base"}[lbl]
+        def _agg_subset(sub: list[dict[str, Any]], label: str) -> dict[str, Any]:
+            s_pend = [e for e in sub if e["status"] == "pending"]
+            s_set = [e for e in sub if e["status"] != "pending"]
+            s_won = sum(1 for e in s_set if e["status"] == "won")
+            s_lost = sum(1 for e in s_set if e["status"] == "lost")
+            s_void = sum(1 for e in s_set if e["status"] == "void")
+            s_dec = s_won + s_lost
+            s_stk_k = sum(e["stake_kelly"] for e in s_set if e["status"] in ("won", "lost"))
+            s_stk_f = sum(e["stake_flat"] for e in s_set if e["status"] in ("won", "lost"))
+            s_pnl_k = round(sum(e["pnl_kelly"] for e in s_set), 2)
+            s_pnl_f = round(sum(e["pnl_flat"] for e in s_set), 2)
+            s_open_k = round(sum(e["stake_kelly"] for e in s_pend), 2)
+            s_open_f = round(sum(e["stake_flat"] for e in s_pend), 2)
+            avg_o = round(sum(e["market_odds"] for e in sub) / len(sub), 2) if sub else None
+            avg_e = round(sum(e["ev"] for e in sub) / len(sub), 4) if sub else None
+            return {
+                "label": label,
+                "total_picks": len(sub),
+                "pending_picks": len(s_pend),
+                "settled_picks": len(s_set),
+                "won": s_won,
+                "lost": s_lost,
+                "void": s_void,
+                "win_rate": round(s_won / s_dec, 4) if s_dec > 0 else None,
+                "staked_kelly": round(s_stk_k, 2),
+                "pnl_kelly": s_pnl_k,
+                "yield_kelly": round(s_pnl_k / s_stk_k, 4) if s_stk_k > 0 else None,
+                "staked_flat": round(s_stk_f, 2),
+                "pnl_flat": s_pnl_f,
+                "yield_flat": round(s_pnl_f / s_stk_f, 4) if s_stk_f > 0 else None,
+                "open_kelly": s_open_k,
+                "open_flat": s_open_f,
+                "avg_odds": avg_o,
+                "avg_ev": avg_e,
+            }
 
-    conf_band_labels = {
-        "1_high": "Confianza Alta (Stake 4 – 5)",
-        "2_mid": "Confianza Media (Stake 2 – 3)",
-        "3_base": "Confianza Base (Stake 1)",
-    }
-    by_confidence_list = sorted(
-        _group_settled(_conf_band, lambda k: conf_band_labels.get(k, k)),
-        key=lambda x: x["key"],
-    )
-
-    recent_settled = [
-        {
-            "event_date": r[1].isoformat(),
-            "league_name": r[4],
-            "match_label": f"{r[5]} vs {r[6]}",
-            "score": f"{r[2]}-{r[3]}" if r[2] is not None else "—",
-            "market_label": MARKET_LABELS.get(r[0].market, r[0].market),
-            "selection_label": r[0].selection_label,
-            "tier": "principal" if pick_ranks.get(int(r[0].id), 1) == 1 else "secundario",
-            "model_prob": r[0].model_prob,
-            "market_odds": r[0].market_odds,
-            "ev": r[0].ev,
-            "stake_kelly": r[0].stake_kelly,
-            "stake_flat": r[0].stake_flat,
-            "status": r[0].status,
-            "pnl_kelly": round(float(r[0].pnl_kelly or 0.0), 2),
-            "pnl_flat": round(float(r[0].pnl_flat or 0.0), 2),
-            "clv_pct": r[0].clv_pct,
+        principal_entries = [e for e in subset_entries if e["tier"] == "principal"]
+        secondary_entries = [e for e in subset_entries if e["tier"] == "secundario"]
+        combo_entries = [e for e in subset_entries if e["tier"] == "combinada"]
+        by_tier = {
+            "global": _agg_subset(subset_entries, "Global (Simples + Combinadas)"),
+            "principal": _agg_subset(principal_entries, "Picks Principales (#1 por partido)"),
+            "secundario": _agg_subset(secondary_entries, "Picks Secundarios (#2+ por partido)"),
+            "combinada": _agg_subset(combo_entries, "Combinadas (Dobles 2 Partidos)"),
         }
-        for r in reversed(settled_rows[-30:])
-    ]
+
+        # Curva de bankroll (Global Kelly incluyendo combinadas, Solo Principales Kelly y Flat 1.0 u)
+        curve_k = [init_bk]
+        curve_kp = [init_bk]
+        curve_f = [init_bk]
+        equity_points: list[dict[str, Any]] = [
+            {
+                "step": 0,
+                "date": "Inicio",
+                "kelly": init_bk,
+                "kelly_principal": init_bk,
+                "flat": init_bk,
+            }
+        ]
+        run_k = init_bk
+        run_kp = init_bk
+        run_f = init_bk
+        for idx, e in enumerate(settled_entries, 1):
+            run_k = round(max(run_k + e["pnl_kelly"], 0.0), 2)
+            if e["tier"] == "principal":
+                run_kp = round(max(run_kp + e["pnl_kelly"], 0.0), 2)
+            run_f = round(max(run_f + e["pnl_flat"], 0.0), 2)
+            curve_k.append(run_k)
+            curve_kp.append(run_kp)
+            curve_f.append(run_f)
+            equity_points.append(
+                {
+                    "step": idx,
+                    "date": e["event_date"].isoformat(),
+                    "kelly": run_k,
+                    "kelly_principal": run_kp,
+                    "flat": run_f,
+                }
+            )
+
+        clvs = [e["clv_pct"] for e in settled_entries if e["clv_pct"] is not None]
+        avg_clv = round(sum(clvs) / len(clvs), 4) if clvs else None
+
+        def _group_settled(key_fn: Any, label_fn: Any) -> list[dict[str, Any]]:
+            buckets: dict[str, dict[str, Any]] = {}
+            for e in settled_entries:
+                k = key_fn(e)
+                st = buckets.setdefault(
+                    k,
+                    {
+                        "key": k,
+                        "label": label_fn(k),
+                        "total": 0,
+                        "won": 0,
+                        "lost": 0,
+                        "void": 0,
+                        "staked_kelly": 0.0,
+                        "pnl_kelly": 0.0,
+                        "staked_flat": 0.0,
+                        "pnl_flat": 0.0,
+                    },
+                )
+                st["total"] += 1
+                if e["status"] == "won":
+                    st["won"] += 1
+                elif e["status"] == "lost":
+                    st["lost"] += 1
+                else:
+                    st["void"] += 1
+                if e["status"] in ("won", "lost"):
+                    st["staked_kelly"] += e["stake_kelly"]
+                    st["staked_flat"] += e["stake_flat"]
+                st["pnl_kelly"] += e["pnl_kelly"]
+                st["pnl_flat"] += e["pnl_flat"]
+
+            out_list: list[dict[str, Any]] = []
+            for st in buckets.values():
+                dec = st["won"] + st["lost"]
+                st["win_rate"] = round(st["won"] / dec, 4) if dec > 0 else None
+                st["staked_kelly"] = round(st["staked_kelly"], 2)
+                st["staked_flat"] = round(st["staked_flat"], 2)
+                st["pnl_kelly"] = round(st["pnl_kelly"], 2)
+                st["pnl_flat"] = round(st["pnl_flat"], 2)
+                st["yield_kelly"] = round(st["pnl_kelly"] / st["staked_kelly"], 4) if st["staked_kelly"] > 0 else None
+                st["yield_flat"] = round(st["pnl_flat"] / st["staked_flat"], 4) if st["staked_flat"] > 0 else None
+                out_list.append(st)
+            return out_list
+
+        by_market_list = sorted(
+            _group_settled(lambda e: e["market"], lambda k: MARKET_LABELS.get(k, k)),
+            key=lambda x: -x["pnl_kelly"],
+        )
+        for bm in by_market_list:
+            bm["market"] = bm["key"]
+
+        by_league_list = sorted(
+            _group_settled(lambda e: e["league_name"], lambda k: k),
+            key=lambda x: -x["pnl_kelly"],
+        )
+
+        def _odds_band(e: dict[str, Any]) -> str:
+            odd = float(e["market_odds"])
+            if odd <= 1.60:
+                return "1_low"
+            if odd <= 2.20:
+                return "2_mid"
+            return "3_high"
+
+        odds_band_labels = {
+            "1_low": "1.25 – 1.60 (Favoritos)",
+            "2_mid": "1.61 – 2.20 (Equilibrados)",
+            "3_high": "2.21+ (Cuotas Altas / Dobles)",
+        }
+        by_odds_band_list = sorted(
+            _group_settled(_odds_band, lambda k: odds_band_labels.get(k, k)),
+            key=lambda x: x["key"],
+        )
+
+        def _conf_band(e: dict[str, Any]) -> str:
+            lbl = classify_confidence_label(float(e["stake_kelly"]))
+            return {"Alta": "1_high", "Media": "2_mid", "Base": "3_base"}[lbl]
+
+        conf_band_labels = {
+            "1_high": "Confianza Alta (Stake 4 – 5)",
+            "2_mid": "Confianza Media (Stake 2 – 3)",
+            "3_base": "Confianza Base (Stake 1)",
+        }
+        by_confidence_list = sorted(
+            _group_settled(_conf_band, lambda k: conf_band_labels.get(k, k)),
+            key=lambda x: x["key"],
+        )
+
+        recent_settled = [
+            {
+                "event_date": e["event_date"].isoformat(),
+                "month_key": e["month_key"],
+                "league_name": e["league_name"],
+                "match_label": e["match_label"],
+                "score": e["score"],
+                "market_label": e["market_label"],
+                "selection_label": e["selection_label"],
+                "tier": e["tier"],
+                "is_combo": e["is_combo"],
+                "model_prob": e["model_prob"],
+                "market_odds": e["market_odds"],
+                "ev": e["ev"],
+                "stake_kelly": e["stake_kelly"],
+                "stake_flat": e["stake_flat"],
+                "status": e["status"],
+                "pnl_kelly": round(e["pnl_kelly"], 2),
+                "pnl_flat": round(e["pnl_flat"], 2),
+                "clv_pct": e["clv_pct"],
+            }
+            for e in reversed(settled_entries[-40:])
+        ]
+
+        return {
+            "period_key": period_key,
+            "period_label": period_label,
+            "config": cfg,
+            "initial_bankroll": init_bk,
+            "total_picks": len(subset_entries),
+            "pending_picks": pending_picks,
+            "open_exposure_kelly": round(open_exp_k, 2),
+            "open_exposure_flat": round(open_exp_f, 2),
+            "settled_picks": len(settled_entries),
+            "won": won,
+            "lost": lost,
+            "void": void,
+            "win_rate": round(won / decided, 4) if decided > 0 else None,
+            "bankroll_kelly": bk_k,
+            "pnl_kelly": pnl_k,
+            "roi_kelly": round(pnl_k / init_bk, 4) if init_bk > 0 else 0.0,
+            "yield_kelly": round(pnl_k / staked_k, 4) if staked_k > 0 else None,
+            "max_drawdown_kelly": _max_drawdown(curve_k),
+            "bankroll_flat": bk_f,
+            "pnl_flat": pnl_f,
+            "roi_flat": round(pnl_f / init_bk, 4) if init_bk > 0 else 0.0,
+            "yield_flat": round(pnl_f / staked_f, 4) if staked_f > 0 else None,
+            "max_drawdown_flat": _max_drawdown(curve_f),
+            "avg_clv_pct": avg_clv,
+            "equity_curve": equity_points,
+            "by_tier": by_tier,
+            "by_market": by_market_list,
+            "by_league": by_league_list,
+            "by_odds_band": by_odds_band_list,
+            "by_confidence": by_confidence_list,
+            "recent_settled": recent_settled,
+        }
+
+    total_summary = _aggregate_period(entries, "all", "Totalizado")
+    by_period: dict[str, dict[str, Any]] = {"all": total_summary}
+
+    months_grouped: dict[str, list[dict[str, Any]]] = {}
+    for e in entries:
+        months_grouped.setdefault(e["month_key"], []).append(e)
+
+    available_months: list[dict[str, Any]] = []
+    for ym in sorted(months_grouped.keys(), reverse=True):
+        full_lbl, short_lbl = _format_month_es(ym)
+        m_sum = _aggregate_period(months_grouped[ym], ym, full_lbl)
+        by_period[ym] = m_sum
+        available_months.append(
+            {
+                "key": ym,
+                "label": full_lbl,
+                "short_label": short_lbl,
+                "total_picks": m_sum["total_picks"],
+                "settled_picks": m_sum["settled_picks"],
+                "pending_picks": m_sum["pending_picks"],
+                "pnl_kelly": m_sum["pnl_kelly"],
+                "yield_kelly": m_sum["yield_kelly"],
+            }
+        )
 
     return {
-        "config": cfg,
-        "initial_bankroll": init_bk,
-        "total_picks": len(rows),
-        "pending_picks": pending_picks,
-        "open_exposure_kelly": round(open_exp_k, 2),
-        "open_exposure_flat": round(open_exp_f, 2),
-        "settled_picks": len(settled_rows),
-        "won": won,
-        "lost": lost,
-        "void": void,
-        "win_rate": round(won / decided, 4) if decided > 0 else None,
-        "bankroll_kelly": bk_k,
-        "pnl_kelly": pnl_k,
-        "roi_kelly": round(pnl_k / init_bk, 4) if init_bk > 0 else 0.0,
-        "yield_kelly": round(pnl_k / staked_k, 4) if staked_k > 0 else None,
-        "max_drawdown_kelly": _max_drawdown(curve_k),
-        "bankroll_flat": bk_f,
-        "pnl_flat": pnl_f,
-        "roi_flat": round(pnl_f / init_bk, 4) if init_bk > 0 else 0.0,
-        "yield_flat": round(pnl_f / staked_f, 4) if staked_f > 0 else None,
-        "max_drawdown_flat": _max_drawdown(curve_f),
-        "avg_clv_pct": avg_clv,
-        "equity_curve": equity_points,
-        "by_tier": by_tier,
-        "by_market": by_market_list,
-        "by_league": by_league_list,
-        "by_odds_band": by_odds_band_list,
-        "by_confidence": by_confidence_list,
-        "recent_settled": recent_settled,
+        **total_summary,
+        "available_months": available_months,
+        "by_period": by_period,
     }
 
 

@@ -66,6 +66,24 @@ _MONTHS_ES = ("", "Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep",
 _IGNORE_MONOGRAM_TOKENS = {"fc", "cf", "ac", "as", "ss", "sc", "sv", "rb", "vfb", "vfl", "tsg", "rcd", "cd", "ud", "sd", "de", "la", "el", "the", "1.", "fsv"}
 
 
+_ALLOWED_LOGO_PREFIXES = (
+    "https://a.espncdn.com/",
+    "https://a1.espncdn.com/",
+    "https://s.espncdn.com/",
+)
+
+
+def _safe_logo_url(meta: dict[str, Any] | None) -> str | None:
+    if not isinstance(meta, dict):
+        return None
+    url = meta.get("logo_url")
+    if isinstance(url, str):
+        u = url.strip()
+        if any(u.startswith(p) for p in _ALLOWED_LOGO_PREFIXES):
+            return u
+    return None
+
+
 def _team_monogram(name: str) -> str:
     """Genera un monograma limpio de 2–3 letras para el escudo determinista del equipo/jugador."""
     cleaned = re.sub(r"[^A-Za-z0-9\s]", " ", name or "").strip()
@@ -354,6 +372,8 @@ def collect_dashboard_data(
             League.country.label("league_country"),
             home_p.canonical_name.label("home_name"),
             away_p.canonical_name.label("away_name"),
+            home_p.metadata_json.label("home_meta"),
+            away_p.metadata_json.label("away_meta"),
         )
         .join(League, League.id == Event.league_id)
         .join(home_p, home_p.id == Event.home_id)
@@ -689,6 +709,8 @@ def collect_dashboard_data(
         a_mono = _team_monogram(away_name_str)
         h_hue = _name_hue(home_name_str)
         a_hue = _name_hue(away_name_str)
+        h_logo = _safe_logo_url(r["home_meta"])
+        a_logo = _safe_logo_url(r["away_meta"])
         for pk in ev_picks:
             all_active_picks.append(
                 {
@@ -709,6 +731,8 @@ def collect_dashboard_data(
                     "away_monogram": a_mono,
                     "home_hue": h_hue,
                     "away_hue": a_hue,
+                    "home_logo": h_logo,
+                    "away_logo": a_logo,
                     "match": f"{home_name_str} vs {away_name_str}",
                     **pk,
                 }
@@ -823,6 +847,8 @@ def collect_dashboard_data(
                 "away_monogram": _team_monogram(away_name_str),
                 "home_hue": _name_hue(home_name_str),
                 "away_hue": _name_hue(away_name_str),
+                "home_logo": h_logo,
+                "away_logo": a_logo,
                 "home_score": r["home_score"],
                 "away_score": r["away_score"],
                 "elo_home": m_elo.get("home"),
@@ -1153,6 +1179,17 @@ def collect_dashboard_data(
         }
 
     svg_curve = _build_svg_curve(paper_summary.get("equity_curve", []))
+    perf_periods_payload: dict[str, Any] = {}
+    for p_key, p_data in (paper_summary.get("by_period") or {}).items():
+        p_copy = {k: v for k, v in p_data.items() if k != "config"}
+        p_copy["svg_curve"] = _build_svg_curve(p_data.get("equity_curve", []))
+        perf_periods_payload[p_key] = p_copy
+    if "all" not in perf_periods_payload:
+        perf_periods_payload["all"] = {
+            **{k: v for k, v in paper_summary.items() if k not in ("config", "by_period", "available_months")},
+            "svg_curve": svg_curve,
+        }
+    perf_periods_json = json.dumps(perf_periods_payload, ensure_ascii=False).replace("</", "<\\/")
 
     # === Tab 2: Auditoría de Modelos ===
     leagues_by_id = {
@@ -1422,6 +1459,8 @@ def collect_dashboard_data(
             "away_monogram": m["away_monogram"],
             "home_hue": m["home_hue"],
             "away_hue": m["away_hue"],
+            "home_logo": m["home_logo"],
+            "away_logo": m["away_logo"],
             "quick_1x2": m["quick_1x2"],
             "expected_goals": m["expected_goals"],
             "dnb_probs": m["predictions"].get("dnb"),
@@ -1492,6 +1531,7 @@ def collect_dashboard_data(
         "staking_cfg": staking_cfg,
         "paper_summary": paper_summary,
         "svg_curve": svg_curve,
+        "perf_periods_json": perf_periods_json,
         "active_picks": all_active_picks,
         "today_active_picks": today_active_picks,
         "active_picks_by_league": active_picks_by_league,

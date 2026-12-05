@@ -1427,6 +1427,171 @@ def test_suggested_parlays_strictly_doubles_and_many_plus_match_sgp_rendering(tm
     assert "window.__loadSingleMatchSgp" in html
 
 
+def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: Path):
+    """Verifica escudos ESPN seguros, combinadas incluidas en rendimiento general y balances totalizados/mensuales."""
+    import pytest
+    from src.core.dashboard.generator import render_dashboard_html
+    from src.core.db.models import Event, League, ModelRun, PaperCombo, PaperPick, Participant, Prediction, Sport
+    from src.core.evals.picks import (
+        generate_and_seal_paper_combos,
+        settle_paper_picks,
+        summarize_paper_trading,
+    )
+
+    session = _make_memory_session()
+    sp = Sport(code="football", name="Football")
+    session.add(sp)
+    session.flush()
+    lg = League(sport_id=sp.id, code="ENG-Premier League", name="Premier League", country="England")
+    session.add(lg)
+    session.flush()
+
+    ars = Participant(
+        sport_id=sp.id,
+        canonical_name="Arsenal",
+        metadata_json={"logo_url": "https://a.espncdn.com/i/teamlogos/soccer/500/359.png"},
+    )
+    che = Participant(
+        sport_id=sp.id,
+        canonical_name="Chelsea",
+        metadata_json={"logo_url": "https://evil.example.com/fake.png"},  # debe rechazarse por seguridad
+    )
+    liv = Participant(
+        sport_id=sp.id,
+        canonical_name="Liverpool",
+        metadata_json={"logo_url": "https://a.espncdn.com/i/teamlogos/soccer/500/364.png"},
+    )
+    eve = Participant(sport_id=sp.id, canonical_name="Everton")
+    session.add_all([ars, che, liv, eve])
+    session.flush()
+
+    run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+    session.add(run)
+    session.flush()
+
+    # 2 eventos finalizados en Noviembre 2026 + 1 evento futuro en Diciembre 2026
+    ev_nov1 = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=date(2026, 11, 20), event_datetime_utc=datetime(2026, 11, 20, 19, 0, tzinfo=timezone.utc),
+        home_id=ars.id, away_id=che.id, status="finished", home_score=2, away_score=1,
+    )
+    ev_nov2 = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=date(2026, 11, 20), event_datetime_utc=datetime(2026, 11, 20, 20, 0, tzinfo=timezone.utc),
+        home_id=liv.id, away_id=eve.id, status="finished", home_score=1, away_score=1,
+    )
+    ev_dec = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=date(2026, 12, 5), event_datetime_utc=datetime(2026, 12, 5, 19, 0, tzinfo=timezone.utc),
+        home_id=ars.id, away_id=liv.id, status="scheduled",
+    )
+    session.add_all([ev_nov1, ev_nov2, ev_dec])
+    session.flush()
+
+    # Picks simples de Noviembre (creados pre-partido) y uno ya liquidado en Diciembre
+    nov_ts = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+    dec_ts = datetime(2026, 12, 4, 12, 0, tzinfo=timezone.utc)
+    p_nov1 = PaperPick(
+        event_id=ev_nov1.id, model_run_id=run.id, market="1x2", selection="home",
+        selection_label="Gana Arsenal", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+        model_prob=0.68, market_odds=1.80, market_fair_prob=0.55, edge=0.13, ev=0.224,
+        stake_kelly=4.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=nov_ts,
+    )
+    p_nov2 = PaperPick(
+        event_id=ev_nov2.id, model_run_id=run.id, market="dnb", selection="home",
+        selection_label="Liverpool (DNB)", odds_key="odds_dnb_home", odds_source="oddspapi_pinnacle",
+        model_prob=0.66, market_odds=1.65, market_fair_prob=0.58, edge=0.08, ev=0.089,
+        stake_kelly=3.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=nov_ts,
+    )
+    # Evento finalizado en Diciembre para probar 2 meses distintos con PnL
+    ev_dec_fin = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=date(2026, 12, 4), event_datetime_utc=datetime(2026, 12, 4, 19, 0, tzinfo=timezone.utc),
+        home_id=che.id, away_id=eve.id, status="finished", home_score=0, away_score=2,
+    )
+    session.add(ev_dec_fin)
+    session.flush()
+    p_dec_lost = PaperPick(
+        event_id=ev_dec_fin.id, model_run_id=run.id, market="1x2", selection="home",
+        selection_label="Gana Chelsea", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+        model_prob=0.62, market_odds=1.75, market_fair_prob=0.54, edge=0.08, ev=0.085,
+        stake_kelly=2.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=dec_ts,
+    )
+    session.add_all([p_nov1, p_nov2, p_dec_lost])
+    session.add(Prediction(event_id=ev_dec.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.52, "draw": 0.25, "away": 0.23}))
+    session.flush()
+
+    # Sellar combinada doble pre-partido sobre ev_nov1 (gana 2-1 @1.80) + ev_nov2 (DNB empata 1-1 => void a @1.00)
+    cb_nov = PaperCombo(
+        sport_id=sp.id,
+        model_run_id=run.id,
+        combo_type="parlay_2",
+        combo_key=f"parlay_2:{ev_nov1.id}:1x2:home|{ev_nov2.id}:dnb:home",
+        event_date=date(2026, 11, 20),
+        earliest_kickoff_utc=datetime(2026, 11, 20, 19, 0, tzinfo=timezone.utc),
+        profile="Doble Segura",
+        label="Arsenal vs Chelsea (Gana Arsenal) + Liverpool vs Everton (Liverpool (DNB))",
+        legs_json=[
+            {"event_id": ev_nov1.id, "league_name": "Premier League", "match": "Arsenal vs Chelsea", "market": "1x2", "selection": "home", "selection_label": "Gana Arsenal", "model_prob": 0.68, "market_odds": 1.80},
+            {"event_id": ev_nov2.id, "league_name": "Premier League", "match": "Liverpool vs Everton", "market": "dnb", "selection": "home", "selection_label": "Liverpool (DNB)", "model_prob": 0.66, "market_odds": 1.65},
+        ],
+        joint_prob=0.4488,
+        combined_odds=2.97,
+        fair_odds=2.23,
+        ev=0.3329,
+        edge=0.112,
+        stake_kelly=2.0,
+        stake_flat=1.0,
+        bankroll_at_pick=100.0,
+        status="pending",
+        created_at_utc=nov_ts,
+    )
+    session.add(cb_nov)
+    session.commit()
+
+    # Liquidar simples y combinadas:
+    # - p_nov1 gana: +4 * 0.80 = +3.20 u
+    # - p_nov2 DNB empate: void = 0.00 u
+    # - cb_nov: leg1 gana (@1.80), leg2 DNB void (@1.00) => gana con cuota efectiva 1.80 => +2 * 0.80 = +1.60 u
+    # - p_dec_lost pierde: -2.00 u
+    settle_res = settle_paper_picks(session, sport_code="football")
+    assert settle_res["settled"] == 3
+    assert settle_res["combos_settled"] == 1
+    assert settle_res["combos_won"] == 1
+
+    summary = summarize_paper_trading(session, sport_code="football")
+    # Global incluye la combinada: +3.20 + 0.00 + 1.60 - 2.00 = +2.80 u
+    assert summary["pnl_kelly"] == pytest.approx(2.80, abs=1e-2)
+    assert summary["by_tier"]["combinada"]["won"] == 1
+    assert summary["by_tier"]["combinada"]["pnl_kelly"] == pytest.approx(1.60, abs=1e-2)
+
+    # Periodos mensuales separados y totalizado
+    month_keys = [m["key"] for m in summary["available_months"]]
+    assert month_keys == ["2026-12", "2026-11"]
+    assert summary["by_period"]["2026-11"]["pnl_kelly"] == pytest.approx(4.80, abs=1e-2)
+    assert summary["by_period"]["2026-12"]["pnl_kelly"] == pytest.approx(-2.00, abs=1e-2)
+    assert summary["by_period"]["all"]["pnl_kelly"] == pytest.approx(2.80, abs=1e-2)
+
+    # Dashboard HTML: escudos ESPN válidos, rechazo de URL externa no ESPN, selector mensual/totalizado y combinadas
+    out_html = tmp_path / "dash_crests_perf.html"
+    _, data = render_dashboard_html(session, output_path=out_html, days_ahead=3, today=date(2026, 12, 5))
+    html = out_html.read_text(encoding="utf-8")
+
+    assert "https://a.espncdn.com/i/teamlogos/soccer/500/359.png" in html
+    assert "https://a.espncdn.com/i/teamlogos/soccer/500/364.png" in html
+    assert "evil.example.com" not in html
+    assert 'id="perf-period-bar"' in html
+    assert 'data-perf-period="all"' in html
+    assert 'data-perf-period="2026-11"' in html
+    assert 'data-perf-period="2026-12"' in html
+    assert "PERF_PERIODS" in html
+    assert "Combinadas (Dobles 2 Partidos)" in html
+
+    # También comprobar que generate_and_seal_paper_combos es idempotente sin duplicar claves existentes
+    res_dup = generate_and_seal_paper_combos(session, sport_code="football", days_ahead=3, today=date(2026, 12, 5))
+    assert res_dup["combos_created"] == 0
+
+
 
 
 

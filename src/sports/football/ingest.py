@@ -1088,6 +1088,103 @@ def ingest_clubelo(
 # 4. PRÓXIMOS PARTIDOS (FIXTURES FUTUROS VÍA ESPN PUBLIC API — $0)
 # ==============================================================================
 
+_ALLOWED_LOGO_PREFIXES = (
+    "https://a.espncdn.com/",
+    "https://a1.espncdn.com/",
+    "https://s.espncdn.com/",
+)
+
+
+def _is_safe_logo_url(url: str | None) -> bool:
+    if not isinstance(url, str):
+        return False
+    u = url.strip()
+    return any(u.startswith(pref) for pref in _ALLOWED_LOGO_PREFIXES)
+
+
+def _attach_participant_logo(
+    part: Participant,
+    logo_url: str | None,
+    espn_team_id: str | None = None,
+) -> bool:
+    """Guarda `logo_url` verificado de ESPN en `Participant.metadata_json` si aporta o actualiza valor."""
+    if not _is_safe_logo_url(logo_url):
+        return False
+    meta = dict(part.metadata_json or {})
+    changed = False
+    clean_url = str(logo_url).strip()
+    if meta.get("logo_url") != clean_url:
+        meta["logo_url"] = clean_url
+        changed = True
+    if espn_team_id and meta.get("espn_team_id") != str(espn_team_id):
+        meta["espn_team_id"] = str(espn_team_id)
+        changed = True
+    if changed:
+        part.metadata_json = meta
+    return changed
+
+
+def sync_team_logos_espn(session: Session) -> dict[str, Any]:
+    """Sincroniza escudos oficiales 500x500 PNG ($0) desde ESPN Teams API para las 4 ligas."""
+    sport, leagues = _get_football_leagues(session)
+    http = _http_session()
+    participants_by_name: dict[str, Participant] = {
+        p.canonical_name: p
+        for p in session.scalars(select(Participant).where(Participant.sport_id == sport.id))
+    }
+    updated = 0
+    matched = 0
+    by_league: dict[str, int] = {}
+
+    for league in leagues:
+        espn_slug = (league.metadata_json or {}).get("espn_slug")
+        if not espn_slug:
+            continue
+        url = f"https://site.api.espn.com/apis/site/v2/sports/soccer/{espn_slug}/teams"
+        try:
+            resp = http.get(url, params={"limit": 100}, timeout=15)
+        except requests.RequestException as exc:
+            logger.warning("ESPN teams logos %s falló: %s", espn_slug, exc)
+            continue
+        if resp.status_code != 200:
+            continue
+        payload = resp.json()
+        teams_list = (
+            ((payload.get("sports") or [{}])[0].get("leagues") or [{}])[0].get("teams")
+            or []
+        )
+        lg_matched = 0
+        for item in teams_list:
+            t = item.get("team") or {}
+            raw_name = str(t.get("displayName") or t.get("name") or "").strip()
+            if not raw_name:
+                continue
+            logos = t.get("logos") or []
+            logo_href = logos[0].get("href") if logos and isinstance(logos[0], dict) else None
+            if not logo_href:
+                logo_href = t.get("logo")
+            canon = canonical_team_name(raw_name)
+            part = participants_by_name.get(canon)
+            if part is None:
+                continue
+            if _is_safe_logo_url(logo_href):
+                matched += 1
+                lg_matched += 1
+                if _attach_participant_logo(part, logo_href, str(t.get("id") or "")):
+                    updated += 1
+        by_league[league.name] = lg_matched
+        time.sleep(0.1)
+
+    if updated > 0:
+        session.commit()
+    return {
+        "source": "espn_team_logos",
+        "matched": matched,
+        "updated": updated,
+        "by_league": by_league,
+    }
+
+
 def ingest_upcoming_fixtures_espn(
     session: Session,
     days_ahead: int = 7,
@@ -1161,12 +1258,14 @@ def ingest_upcoming_fixtures_espn(
                     continue
                 seen_espn_ids.add(espn_id)
 
-                teams_map = {
-                    c.get("homeAway"): (c.get("team") or {}).get("displayName", "")
+                competitors_map = {
+                    c.get("homeAway"): (c.get("team") or {})
                     for c in (comp.get("competitors") or [])
                 }
-                h_raw = teams_map.get("home", "")
-                a_raw = teams_map.get("away", "")
+                h_team = competitors_map.get("home") or {}
+                a_team = competitors_map.get("away") or {}
+                h_raw = str(h_team.get("displayName", ""))
+                a_raw = str(a_team.get("displayName", ""))
                 if not h_raw or not a_raw:
                     continue
 
@@ -1183,6 +1282,8 @@ def ingest_upcoming_fixtures_espn(
                 away_part = _ensure_club_participant(
                     session, sport.id, a_raw, "espn", league.country, participant_cache, unmapped
                 )
+                _attach_participant_logo(home_part, h_team.get("logo"), str(h_team.get("id") or ""))
+                _attach_participant_logo(away_part, a_team.get("logo"), str(a_team.get("id") or ""))
 
                 ev = existing_by_espn_id.get(espn_id) or existing_events.get(
                     (ev_date, home_part.id, away_part.id)
@@ -1225,6 +1326,21 @@ def ingest_upcoming_fixtures_espn(
         by_league_counts[league.name] = lg_count
 
     session.commit()
+    # Si algún participante con partido programado aún no tiene escudo ESPN, sincronizar escudos ($0)
+    missing_logo_sched = session.scalars(
+        select(Participant)
+        .where(
+            Participant.sport_id == sport.id,
+            Participant.id.in_(
+                select(Event.home_id).where(Event.sport_id == sport.id, Event.status == "scheduled")
+            )
+            | Participant.id.in_(
+                select(Event.away_id).where(Event.sport_id == sport.id, Event.status == "scheduled")
+            ),
+        )
+    ).all()
+    if any(not (p.metadata_json or {}).get("logo_url") for p in missing_logo_sched):
+        sync_team_logos_espn(session)
     # Recalcular Elo local incluyendo asignar `elo_pre` vigente a los eventos scheduled
     _assign_elo_to_scheduled_events(session)
 

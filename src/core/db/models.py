@@ -334,3 +334,45 @@ class PaperPick(Base):
         ),
         Index("ix_paper_picks_status_event", "status", "event_id"),
     )
+
+
+class PaperCombo(Base):
+    """Combinada sellada pre-partido (ej. Doble de 2 partidos con cuotas reales) para auditoría de rendimiento."""
+
+    __tablename__ = "paper_combos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sport_id: Mapped[int] = mapped_column(ForeignKey("sports.id"), nullable=False)
+    model_run_id: Mapped[int] = mapped_column(
+        ForeignKey("model_runs.id", ondelete="CASCADE"), nullable=False
+    )
+    combo_type: Mapped[str] = mapped_column(
+        String(32), default="parlay_2", nullable=False
+    )  # parlay_2
+    combo_key: Mapped[str] = mapped_column(String(220), unique=True, nullable=False)
+    event_date: Mapped[date] = mapped_column(Date, nullable=False)
+    earliest_kickoff_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    profile: Mapped[str] = mapped_column(String(64), default="Doble Equilibrada", nullable=False)
+    label: Mapped[str] = mapped_column(String(280), nullable=False)
+    legs_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    joint_prob: Mapped[float] = mapped_column(Float, nullable=False)
+    combined_odds: Mapped[float] = mapped_column(Float, nullable=False)
+    fair_odds: Mapped[float | None] = mapped_column(Float)
+    ev: Mapped[float] = mapped_column(Float, nullable=False)
+    edge: Mapped[float | None] = mapped_column(Float)
+    stake_kelly: Mapped[float] = mapped_column(Float, nullable=False)
+    stake_flat: Mapped[float] = mapped_column(Float, default=1.0, nullable=False)
+    bankroll_at_pick: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), default="pending", nullable=False
+    )  # pending | won | lost | void | void_leakage
+    pnl_kelly: Mapped[float | None] = mapped_column(Float)
+    pnl_flat: Mapped[float | None] = mapped_column(Float)
+    created_at_utc: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    settled_at_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        Index("ix_paper_combos_status_date", "status", "event_date"),
+    )

@@ -845,8 +845,8 @@
       min-width: 0;
     }
     .crest-sm {
-      width: 21px;
-      height: 21px;
+      width: 22px;
+      height: 22px;
       border-radius: 50%;
       display: inline-flex;
       align-items: center;
@@ -856,6 +856,36 @@
       color: #ffffff;
       flex-shrink: 0;
       letter-spacing: -0.02em;
+    }
+    .crest-sm.has-logo,
+    .crest-lg.has-logo,
+    .cm-crest-xs.has-logo {
+      background: rgba(255, 255, 255, 0.94) !important;
+      border: 1px solid var(--border-strong);
+      overflow: hidden;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+    }
+    .crest-sm.has-logo {
+      width: 24px;
+      height: 24px;
+      padding: 2px;
+    }
+    .crest-lg.has-logo {
+      width: 50px;
+      height: 50px;
+      padding: 5px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    }
+    .cm-crest-xs.has-logo {
+      width: 20px;
+      height: 20px;
+      padding: 2px;
+    }
+    .crest-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
     }
     .row-team-name {
       font-size: 0.86rem;
@@ -1999,7 +2029,7 @@
     /* Picks y Stake — Top Interactive Tier Strip */
     .tier-strip {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
       margin-bottom: 16px;
     }
@@ -2566,6 +2596,64 @@
     .rail-bar-left { display: flex; align-items: center; gap: 7px; min-width: 0; }
 
     /* ==================== PERFORMANCE STUDIO (TAB 3) ==================== */
+    .perf-period-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      box-shadow: var(--shadow-sm);
+    }
+    .perf-period-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .perf-period-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      color: var(--text-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.14s;
+      font-variant-numeric: tabular-nums;
+    }
+    .perf-period-btn:hover {
+      color: var(--text);
+      border-color: var(--brand);
+    }
+    .perf-period-btn.active {
+      background: var(--brand);
+      color: #ffffff;
+      border-color: var(--brand);
+    }
+    .perf-period-pnl {
+      font-size: 0.7rem;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .perf-period-btn:not(.active) .perf-period-pnl.pos {
+      background: var(--green-soft);
+      color: var(--green-text);
+    }
+    .perf-period-btn:not(.active) .perf-period-pnl.neg {
+      background: var(--red-soft);
+      color: var(--red-text);
+    }
     .perf-hero-grid {
       display: grid;
       grid-template-columns: minmax(340px, 440px) minmax(0, 1fr);
@@ -3611,6 +3699,18 @@
   </style>
 </head>
 <body>
+  {% macro team_crest(logo_url, monogram, hue, cls='crest-sm', use_gradient=false) %}
+    {% set bg_style = 'background:linear-gradient(135deg, hsl(' ~ hue ~ ', 62%, 44%), hsl(' ~ ((hue + 28) % 360) ~ ', 62%, 34%));' if use_gradient else 'background:hsl(' ~ hue ~ ', 58%, 42%);' %}
+    {% if logo_url %}
+    <span class="{{ cls }} has-logo" style="{{ bg_style }}">
+      <img src="{{ logo_url }}" alt="" class="crest-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='inline'; this.parentElement.classList.remove('has-logo');" />
+      <span class="crest-fallback" style="display:none;">{{ monogram }}</span>
+    </span>
+    {% else %}
+    <span class="{{ cls }}" style="{{ bg_style }}">{{ monogram }}</span>
+    {% endif %}
+  {% endmacro %}
+
   {% macro render_val_rows(rows) %}
     {% for r in rows %}
     <tr class="val-row"
@@ -3860,12 +3960,12 @@
 
                 <div class="row-teams-col">
                   <div class="row-team-line">
-                    <span class="crest-sm" style="background:hsl({{ m.home_hue }}, 58%, 42%);">{{ m.home_monogram }}</span>
+                    {{ team_crest(m.home_logo, m.home_monogram, m.home_hue, 'crest-sm') }}
                     <span class="row-team-name {% if top_side == 'home' %}fav{% endif %}">{{ m.home_name }}</span>
                     {% if m.elo_home %}<span class="row-team-elo">{{ "%.0f"|format(m.elo_home) }}</span>{% endif %}
                   </div>
                   <div class="row-team-line">
-                    <span class="crest-sm" style="background:hsl({{ m.away_hue }}, 58%, 42%);">{{ m.away_monogram }}</span>
+                    {{ team_crest(m.away_logo, m.away_monogram, m.away_hue, 'crest-sm') }}
                     <span class="row-team-name {% if top_side == 'away' %}fav{% endif %}">{{ m.away_name }}</span>
                     {% if m.elo_away %}<span class="row-team-elo">{{ "%.0f"|format(m.elo_away) }}</span>{% endif %}
                   </div>
@@ -3953,7 +4053,7 @@
 
               <div class="detail-matchup">
                 <div class="hero-team">
-                  <span class="crest-lg" style="background:linear-gradient(135deg, hsl({{ m.home_hue }}, 62%, 44%), hsl({{ (m.home_hue + 28) % 360 }}, 62%, 34%));">{{ m.home_monogram }}</span>
+                  {{ team_crest(m.home_logo, m.home_monogram, m.home_hue, 'crest-lg', true) }}
                   <span class="hero-team-name">{{ m.home_name }}</span>
                   <span class="hero-team-sub">
                     Local{% if m.elo_home %} · Elo {{ "%.0f"|format(m.elo_home) }} <button type="button" class="help-tip" data-tip="Índice de fuerza relativa histórica del club. 1500 es el promedio; equipos top superan 1700.">?</button>{% endif %}
@@ -3970,7 +4070,7 @@
                 </div>
 
                 <div class="hero-team">
-                  <span class="crest-lg" style="background:linear-gradient(135deg, hsl({{ m.away_hue }}, 62%, 44%), hsl({{ (m.away_hue + 28) % 360 }}, 62%, 34%));">{{ m.away_monogram }}</span>
+                  {{ team_crest(m.away_logo, m.away_monogram, m.away_hue, 'crest-lg', true) }}
                   <span class="hero-team-name">{{ m.away_name }}</span>
                   <span class="hero-team-sub">Visitante{% if m.elo_away %} · Elo {{ "%.0f"|format(m.elo_away) }}{% endif %}</span>
                 </div>
@@ -4497,13 +4597,15 @@
       {% set t_glob = paper_summary.by_tier.global %}
       {% set t_prin = paper_summary.by_tier.principal %}
       {% set t_sec = paper_summary.by_tier.secundario %}
+      {% set t_comb = paper_summary.by_tier.combinada %}
 
-      <!-- 3 TARJETAS INTERACTIVAS DE BALANCE (CLIC FILTRA EL FEED) -->
+      <!-- 4 TARJETAS INTERACTIVAS DE BALANCE (CLIC FILTRA EL FEED O ENFOCA COMBINADAS) -->
       <div class="tier-strip" id="radar-tier-cards">
         {% for tkey, rtier_val, tcard, badge_html in [
           ('global', 'all', t_glob, '<span class="badge accent">TOTAL</span>'),
           ('principal', 'principal', t_prin, '<span class="badge principal">★ #1</span>'),
-          ('secundario', 'secundario', t_sec, '<span class="badge secondary">#2+</span>')
+          ('secundario', 'secundario', t_sec, '<span class="badge secondary">#2+</span>'),
+          ('combinada', 'combinada', t_comb, '<span class="badge ok">⚡ 2P</span>')
         ] %}
         {% set wr_pct = (tcard.win_rate * 100)|round(1) if tcard.win_rate is not none else 0 %}
         <button type="button" class="tier-tile {% if rtier_val == 'all' %}active{% endif %}" data-rtier-card="{{ rtier_val }}">
@@ -4632,8 +4734,8 @@
                     </div>
                     <button type="button" class="ticket-match-btn match-jump-link" data-jump-event="{{ pk.event_id }}" title="Abrir partido en el centro de análisis">
                       <span class="ticket-crest-pair" aria-hidden="true">
-                        <span class="crest-sm" style="background:hsl({{ pk.home_hue }}, 58%, 42%);">{{ pk.home_monogram }}</span>
-                        <span class="crest-sm" style="background:hsl({{ pk.away_hue }}, 58%, 42%);">{{ pk.away_monogram }}</span>
+                        {{ team_crest(pk.home_logo, pk.home_monogram, pk.home_hue, 'crest-sm') }}
+                        {{ team_crest(pk.away_logo, pk.away_monogram, pk.away_hue, 'crest-sm') }}
                       </span>
                       <span class="ticket-match-text">{{ pk.match }}</span>
                       <span style="color:var(--muted); font-size:0.75rem; flex-shrink:0;">↗</span>
@@ -5005,19 +5107,43 @@
     <section id="tab-audit" class="tab-panel">
       {% set wr_all = (paper_summary.win_rate * 100)|round(1) if paper_summary.win_rate is not none else none %}
 
+      <!-- SELECTOR DE PERIODO: TOTALIZADO O POR MES -->
+      <div class="perf-period-bar" id="perf-period-bar">
+        <div class="perf-period-pills" role="group" aria-label="Filtrar balance de rendimiento por periodo">
+          <button type="button" class="perf-period-btn active" data-perf-period="all">
+            <span>Totalizado</span>
+            <span class="perf-period-pnl {% if paper_summary.pnl_kelly > 0 %}pos{% elif paper_summary.pnl_kelly < 0 %}neg{% endif %}">
+              {{ "%+.2f"|format(paper_summary.pnl_kelly) }} u
+            </span>
+          </button>
+          {% for mo in paper_summary.available_months %}
+          <button type="button" class="perf-period-btn" data-perf-period="{{ mo.key }}" title="{{ mo.label }} ({{ mo.settled_picks }} liquidados, {{ mo.pending_picks }} pendientes)">
+            <span>{{ mo.short_label }}</span>
+            <span class="perf-period-pnl {% if mo.pnl_kelly > 0 %}pos{% elif mo.pnl_kelly < 0 %}neg{% endif %}">
+              {{ "%+.2f"|format(mo.pnl_kelly) }} u
+            </span>
+          </button>
+          {% endfor %}
+        </div>
+        <span class="badge ok" style="font-size:0.71rem;">
+          Simples + Combinadas (2 Part.)
+          <button type="button" class="help-tip" data-tip="El balance general contabiliza los picks simples (principales y secundarios) y las combinadas dobles selladas con cuotas reales de mercado. Las combinadas por partido (SGP) no se inyectan al PnL al no tener cuota oficial Bet Builder en APIs gratuitas.">?</button>
+        </span>
+      </div>
+
       <!-- HERO SPLIT: PORTFOLIO SCOREBOARD + CURVA DE BANKROLL -->
       <div class="perf-hero-grid">
         <div class="perf-scoreboard">
           <div class="perf-eyebrow">
-            <span>Balance Real Post-Partido</span>
-            <span class="badge accent">{{ paper_summary.settled_picks }} liquidados · {{ paper_summary.pending_picks }} pend.</span>
+            <span id="perf-period-title">Balance Real Post-Partido · Totalizado</span>
+            <span class="badge accent" id="perf-counts-badge">{{ paper_summary.settled_picks }} liquidados · {{ paper_summary.pending_picks }} pend.</span>
           </div>
 
           <div class="perf-balance-row">
-            <span class="perf-balance-val {% if paper_summary.pnl_kelly >= 0 %}pos{% else %}neg{% endif %}">
+            <span class="perf-balance-val {% if paper_summary.pnl_kelly >= 0 %}pos{% else %}neg{% endif %}" id="perf-pnl-val">
               {{ "%+.2f"|format(paper_summary.pnl_kelly) }} u
             </span>
-            <span class="perf-bankroll-pill">
+            <span class="perf-bankroll-pill" id="perf-bankroll-pill">
               Saldo <strong>{{ "%.2f"|format(paper_summary.bankroll_kelly) }} u</strong> / 100 u
             </span>
           </div>
@@ -5027,11 +5153,11 @@
               <div class="perf-mini-lbl">
                 <span>Acierto</span>
               </div>
-              <div class="perf-mini-val" style="color:var(--green-text);">
+              <div class="perf-mini-val" style="color:var(--green-text);" id="perf-wr-val">
                 {% if wr_all is not none %}{{ "%.1f"|format(wr_all) }}%{% else %}—{% endif %}
               </div>
-              <div class="perf-mini-sub">{{ paper_summary.won }}G · {{ paper_summary.lost }}P · {{ paper_summary.void }}N</div>
-              <div class="mini-bar-track" style="margin-top:2px;">
+              <div class="perf-mini-sub" id="perf-record-sub">{{ paper_summary.won }}G · {{ paper_summary.lost }}P · {{ paper_summary.void }}N</div>
+              <div class="mini-bar-track" style="margin-top:2px;" id="perf-wr-bars">
                 {% if wr_all is not none %}
                   <div class="mini-bar-fill-green" style="width: {{ wr_all }}%"></div>
                   <div class="mini-bar-fill-red" style="width: {{ (100 - wr_all)|round(1) }}%"></div>
@@ -5044,10 +5170,10 @@
                 <span>Yield</span>
                 <button type="button" class="help-tip" data-tip-key="yield">?</button>
               </div>
-              <div class="perf-mini-val" style="color:{% if paper_summary.yield_kelly is not none and paper_summary.yield_kelly >= 0 %}var(--green-text){% elif paper_summary.yield_kelly is not none %}var(--red-text){% else %}var(--text){% endif %};">
+              <div class="perf-mini-val" id="perf-yield-val" style="color:{% if paper_summary.yield_kelly is not none and paper_summary.yield_kelly >= 0 %}var(--green-text){% elif paper_summary.yield_kelly is not none %}var(--red-text){% else %}var(--text){% endif %};">
                 {% if paper_summary.yield_kelly is not none %}{{ "%+.1f"|format(paper_summary.yield_kelly * 100) }}%{% else %}—{% endif %}
               </div>
-              <div class="perf-mini-sub">Caída máx. {{ "%.1f"|format(paper_summary.max_drawdown_kelly * 100) }}%</div>
+              <div class="perf-mini-sub" id="perf-dd-sub">Caída máx. {{ "%.1f"|format(paper_summary.max_drawdown_kelly * 100) }}%</div>
             </div>
 
             <div class="perf-mini-tile">
@@ -5055,10 +5181,10 @@
                 <span>CLV</span>
                 <button type="button" class="help-tip" data-tip-key="clv">?</button>
               </div>
-              <div class="perf-mini-val" style="color:var(--amber-text);">
+              <div class="perf-mini-val" style="color:var(--amber-text);" id="perf-clv-val">
                 {% if paper_summary.avg_clv_pct is not none %}{{ "%+.2f"|format(paper_summary.avg_clv_pct * 100) }}%{% else %}N/D{% endif %}
               </div>
-              <div class="perf-mini-sub">
+              <div class="perf-mini-sub" id="perf-clv-sub">
                 {% if paper_summary.avg_clv_pct is none %}Sin cierres aún
                 {% elif paper_summary.avg_clv_pct > 0.005 %}Batiendo cierre
                 {% elif paper_summary.avg_clv_pct < -0.005 %}Bajo cierre
@@ -5071,7 +5197,7 @@
             <span>
               <strong>Referencia Stake Fijo (1 u)</strong> <button type="button" class="help-tip" data-tip-key="flat">?</button>
             </span>
-            <span>
+            <span id="perf-flat-summary">
               <strong style="color:{% if paper_summary.pnl_flat >= 0 %}var(--indigo){% else %}var(--red-text){% endif %};">{{ "%+.2f"|format(paper_summary.pnl_flat) }} u</strong>
               · Saldo {{ "%.2f"|format(paper_summary.bankroll_flat) }} u
               · DD {{ "%.1f"|format(paper_summary.max_drawdown_flat * 100) }}%
@@ -5081,7 +5207,7 @@
 
         <div class="perf-chart-card">
           <div class="perf-chart-head">
-            <span class="perf-chart-title">Evolución del Bankroll (Base 100 u)</span>
+            <span class="perf-chart-title" id="perf-chart-title">Evolución del Bankroll (Base 100 u)</span>
             <div class="curve-legend" style="margin-top:0; gap:12px;">
               <span><span class="curve-dot" style="background:#374df5;"></span>Stake Dinámico</span>
               <span><span class="curve-dot" style="background:#16c784;"></span>Solo Principales</span>
@@ -5089,6 +5215,7 @@
             </div>
           </div>
 
+          <div id="perf-chart-container">
           {% if svg_curve.has_data %}
           <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:205px; display:block;">
             <defs>
@@ -5120,6 +5247,7 @@
             {% endif %}
           </div>
           {% endif %}
+          </div>
         </div>
       </div>
 
@@ -5129,6 +5257,7 @@
           <button type="button" class="perf-tab-btn active" data-perf-tab="tiers" role="tab">Por Tipo y Liga</button>
           <button type="button" class="perf-tab-btn" data-perf-tab="markets" role="tab">Por Mercado</button>
           <button type="button" class="perf-tab-btn" data-perf-tab="bands" role="tab">Confianza y Cuotas</button>
+          <button type="button" class="perf-tab-btn" data-perf-tab="history" role="tab">Historial</button>
           <button type="button" class="perf-tab-btn" data-perf-tab="calibration" role="tab">Calibración (5 Mercados)</button>
         </div>
         {% if market_validation_mode == 'production_live' %}
@@ -5143,16 +5272,16 @@
         <div class="visual-card" style="margin-bottom:14px;">
           <div class="visual-card-head">
             <span class="visual-card-title">Rendimiento por Clasificación de Pick</span>
-            <span style="font-size:0.75rem; color:var(--muted);">Stake dinámico vs. Stake fijo 1 u</span>
+            <span style="font-size:0.75rem; color:var(--muted);">Stake dinámico vs. Stake fijo 1 u (incluye combinadas)</span>
           </div>
-          <div class="stat-list">
-            {% for tgrp in [paper_summary.by_tier.global, paper_summary.by_tier.principal, paper_summary.by_tier.secundario] %}
+          <div class="stat-list" id="perf-tiers-list">
+            {% for tgrp in [paper_summary.by_tier.global, paper_summary.by_tier.principal, paper_summary.by_tier.secundario, paper_summary.by_tier.combinada] %}
             {% set g_wr = (tgrp.win_rate * 100)|round(1) if tgrp.win_rate is not none else none %}
             <div class="stat-row-card {% if loop.index == 2 %}featured{% endif %}">
               <div class="stat-row-info">
                 <span class="stat-row-name">{{ tgrp.label }}</span>
                 <span class="stat-row-sub">
-                  {{ tgrp.settled_picks }} liquidados · Cuota media {{ "%.2f"|format(tgrp.avg_odds) if tgrp.avg_odds else "—" }} · Jugado {{ tgrp.staked_kelly|round(0)|int }} u
+                  {{ tgrp.settled_picks }} liquidados · {{ tgrp.pending_picks }} pend. · Cuota media {{ "%.2f"|format(tgrp.avg_odds) if tgrp.avg_odds else "—" }} · Jugado {{ tgrp.staked_kelly|round(0)|int }} u
                 </span>
               </div>
               <div class="stat-row-bar-col">
@@ -5179,13 +5308,12 @@
           </div>
         </div>
 
-        {% if paper_summary.by_league %}
-        <div class="visual-card">
+        <div class="visual-card {% if not paper_summary.by_league %}hidden{% endif %}" id="perf-leagues-card">
           <div class="visual-card-head">
             <span class="visual-card-title">Rendimiento por Liga</span>
-            <span style="font-size:0.75rem; color:var(--muted);">Picks liquidados por competición</span>
+            <span style="font-size:0.75rem; color:var(--muted);">Picks y combinadas liquidados por competición</span>
           </div>
-          <div class="stat-list">
+          <div class="stat-list" id="perf-leagues-list">
             {% for bl in paper_summary.by_league %}
             {% set l_wr = (bl.win_rate * 100)|round(1) if bl.win_rate is not none else none %}
             <div class="stat-row-card">
@@ -5215,11 +5343,10 @@
             {% endfor %}
           </div>
         </div>
-        {% endif %}
       </div>
 
       <!-- SUB-VISTA 2: POR MERCADO -->
-      <div class="perf-subpanel" data-perf-panel="markets">
+      <div class="perf-subpanel" data-perf-panel="markets" id="perf-markets-container">
         {% if paper_summary.by_market %}
         <div class="visual-card">
           <div class="visual-card-head">
@@ -5257,12 +5384,12 @@
           </div>
         </div>
         {% else %}
-        <div class="empty-state">Aún no hay picks liquidados por mercado.</div>
+        <div class="empty-state">Aún no hay picks liquidados por mercado en este periodo.</div>
         {% endif %}
       </div>
 
       <!-- SUB-VISTA 3: CONFIANZA Y RANGOS DE CUOTA -->
-      <div class="perf-subpanel" data-perf-panel="bands">
+      <div class="perf-subpanel" data-perf-panel="bands" id="perf-bands-container">
         {% if paper_summary.by_confidence or paper_summary.by_odds_band %}
         <div class="analytics-two-col" style="margin-bottom:0;">
           <div class="visual-card">
@@ -5334,7 +5461,57 @@
         {% endif %}
       </div>
 
-      <!-- SUB-VISTA 4: CALIBRACIÓN ESTADÍSTICA (5 MERCADOS) -->
+      <!-- SUB-VISTA 4: HISTORIAL LIQUIDADO DEL PERIODO -->
+      <div class="perf-subpanel" data-perf-panel="history" id="perf-history-container">
+        {% if paper_summary.recent_settled %}
+        <div class="table-wrap" style="margin-bottom:0;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="left">Fecha</th>
+                <th class="left">Tipo</th>
+                <th class="left">Partido(s)</th>
+                <th class="left">Selección</th>
+                <th>Marcador</th>
+                <th>Cuota</th>
+                <th>Stake</th>
+                <th>Estado</th>
+                <th>PnL</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rs in paper_summary.recent_settled %}
+              <tr>
+                <td class="left">{{ rs.event_date }}</td>
+                <td class="left">
+                  {% if rs.tier == 'combinada' %}<span class="badge ok">⚡ Combinada</span>
+                  {% elif rs.tier == 'principal' %}<span class="badge principal">★ Principal</span>
+                  {% else %}<span class="badge secondary">Secundario</span>{% endif %}
+                </td>
+                <td class="left wrap-col"><strong>{{ rs.match_label }}</strong><div style="font-size:0.7rem; color:var(--muted);">{{ rs.league_name }}</div></td>
+                <td class="left wrap-col">{{ rs.selection_label }}<div style="font-size:0.7rem; color:var(--muted);">{{ rs.market_label }}</div></td>
+                <td>{{ rs.score }}</td>
+                <td>@{{ "%.2f"|format(rs.market_odds) }}</td>
+                <td>{{ rs.stake_kelly|round(0)|int }} u</td>
+                <td>
+                  {% if rs.status == 'won' %}<span class="badge ok">GANADO</span>
+                  {% elif rs.status == 'lost' %}<span class="badge danger">PERDIDO</span>
+                  {% else %}<span class="badge warn">NULO</span>{% endif %}
+                </td>
+                <td class="{% if rs.pnl_kelly > 0 %}ev-pos{% elif rs.pnl_kelly < 0 %}ev-neg{% endif %}" style="{% if rs.pnl_kelly < 0 %}color:var(--red-text); font-weight:700;{% endif %}">
+                  {{ "%+.2f"|format(rs.pnl_kelly) }} u
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty-state">Aún no hay picks ni combinadas liquidados en este periodo.</div>
+        {% endif %}
+      </div>
+
+      <!-- SUB-VISTA 5: CALIBRACIÓN ESTADÍSTICA (5 MERCADOS) -->
       <div class="perf-subpanel" data-perf-panel="calibration">
         {% if market_validation_rows %}
         <div class="info-strip">
@@ -5548,6 +5725,15 @@
       const MIN_EDGE = {{ value_thresholds.min_edge_pct / 100.0 }};
       const SUGGESTED_PARLAYS = {{ suggested_parlays_json|safe }};
       const SUGGESTED_MATCH_SGPS = {{ suggested_match_sgps_json|safe }};
+      const PERF_PERIODS = {{ perf_periods_json|safe }};
+
+      function renderTeamCrestHtml(logoUrl, monogram, hue, cls = 'crest-sm') {
+        const bg = `hsl(${Number(hue || 210)}, 58%, 42%)`;
+        if (logoUrl && /^https:\/\/(a|a1|s)\.espncdn\.com\//.test(String(logoUrl))) {
+          return `<span class="${cls} has-logo" style="background:${bg};"><img src="${escapeHtml(logoUrl)}" alt="" class="crest-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='inline'; this.parentElement.classList.remove('has-logo');" /><span class="crest-fallback" style="display:none;">${escapeHtml(monogram)}</span></span>`;
+        }
+        return `<span class="${cls}" style="background:${bg};">${escapeHtml(monogram)}</span>`;
+      }
 
       function escapeHtml(str) {
         return String(str == null ? '' : str)
@@ -6346,6 +6532,15 @@
       });
       document.querySelectorAll('#radar-tier-cards [data-rtier-card]').forEach((card) => {
         card.addEventListener('click', () => {
+          if (card.dataset.rtierCard === 'combinada') {
+            suggestedParlaysMode = 'multi';
+            suggestedParlaysCollapsed = false;
+            renderSuggestedParlays();
+            if (suggestedParlaysSection && !suggestedParlaysSection.classList.contains('hidden')) {
+              suggestedParlaysSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+            return;
+          }
           setRadarTier(card.dataset.rtierCard);
           applyRadarFilters();
         });
@@ -6365,7 +6560,7 @@
       }
       applyRadarFilters();
 
-      // ==================== PERFORMANCE (TAB 3) SUB-TABS ====================
+      // ==================== PERFORMANCE (TAB 3) SUB-TABS & MONTHLY/TOTAL PERIOD SWITCHER ====================
       const perfSubnav = document.getElementById('perf-subnav');
       if (perfSubnav) {
         perfSubnav.addEventListener('click', (e) => {
@@ -6376,6 +6571,237 @@
           document.querySelectorAll('.perf-subpanel[data-perf-panel]').forEach((p) => {
             p.classList.toggle('active', p.dataset.perfPanel === target);
           });
+        });
+      }
+
+      function fmtSignedU(v) {
+        const n = Number(v || 0);
+        return (n >= 0 ? '+' : '') + n.toFixed(2) + ' u';
+      }
+
+      function renderStatRowCardHtml(item, { isTier = false, featured = false } = {}) {
+        const wr = item.win_rate != null ? (Number(item.win_rate) * 100) : null;
+        const yld = item.yield_kelly != null ? (Number(item.yield_kelly) * 100) : null;
+        const pnl = Number(item.pnl_kelly || 0);
+        const pnlCls = pnl > 0 ? 'pos' : (pnl < 0 ? 'neg' : 'neutral');
+        const subTxt = isTier
+          ? `${item.settled_picks} liquidados · ${item.pending_picks} pend. · Cuota media ${item.avg_odds != null ? Number(item.avg_odds).toFixed(2) : '—'} · Jugado ${Math.round(Number(item.staked_kelly || 0))} u`
+          : `Jugado: ${Math.round(Number(item.staked_kelly || 0))} u · Stake fijo 1u: ${fmtSignedU(item.pnl_flat)}`;
+        const flatPill = isTier ? `<span class="badge muted">1u: ${fmtSignedU(item.pnl_flat)}</span>` : '';
+        return `
+          <div class="stat-row-card${featured ? ' featured' : ''}">
+            <div class="stat-row-info">
+              <span class="stat-row-name">${escapeHtml(item.label)}</span>
+              <span class="stat-row-sub">${escapeHtml(subTxt)}</span>
+            </div>
+            <div class="stat-row-bar-col">
+              <div class="stat-row-bar-top">
+                <span>${item.won}G / ${item.lost}P / ${item.void}N</span>
+                <span>${wr != null ? wr.toFixed(1) + '%' : '—'}</span>
+              </div>
+              <div class="mini-bar-track">
+                ${wr != null ? `<div class="mini-bar-fill-green" style="width:${wr.toFixed(1)}%"></div><div class="mini-bar-fill-red" style="width:${(100 - wr).toFixed(1)}%"></div>` : ''}
+              </div>
+            </div>
+            <div class="stat-row-nums">
+              ${yld != null ? `<span class="badge ${yld >= 0 ? 'ok' : 'danger'}">Yield ${yld >= 0 ? '+' : ''}${yld.toFixed(1)}%</span>` : ''}
+              ${flatPill}
+              <span class="pnl-pill ${pnlCls}">${fmtSignedU(pnl)}</span>
+            </div>
+          </div>
+        `;
+      }
+
+      function renderCompactBandListHtml(items) {
+        return (items || []).map((it) => {
+          const wr = it.win_rate != null ? (Number(it.win_rate) * 100) : null;
+          const yld = it.yield_kelly != null ? (Number(it.yield_kelly) * 100) : null;
+          const pnl = Number(it.pnl_kelly || 0);
+          const pnlCls = pnl > 0 ? 'pos' : (pnl < 0 ? 'neg' : 'neutral');
+          return `
+            <div class="stat-row-card" style="grid-template-columns: 1fr auto;">
+              <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                  <span class="stat-row-name">${escapeHtml(it.label)}</span>
+                  <span style="font-size:0.75rem; font-weight:700; color:var(--text-2);">${it.won}G/${it.lost}P/${it.void}N · ${wr != null ? wr.toFixed(0) + '%' : '—'}</span>
+                </div>
+                <div class="mini-bar-track">
+                  ${wr != null ? `<div class="mini-bar-fill-green" style="width:${wr.toFixed(1)}%"></div><div class="mini-bar-fill-red" style="width:${(100 - wr).toFixed(1)}%"></div>` : ''}
+                </div>
+              </div>
+              <div class="stat-row-nums">
+                ${yld != null ? `<span class="badge ${yld >= 0 ? 'ok' : 'danger'}">${yld >= 0 ? '+' : ''}${yld.toFixed(1)}%</span>` : ''}
+                <span class="pnl-pill ${pnlCls}">${fmtSignedU(pnl)}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderPerfPeriod(periodKey) {
+        const data = (PERF_PERIODS && (PERF_PERIODS[periodKey] || PERF_PERIODS.all)) || null;
+        if (!data) return;
+
+        document.querySelectorAll('#perf-period-bar [data-perf-period]').forEach((b) => {
+          b.classList.toggle('active', b.dataset.perfPeriod === periodKey);
+        });
+
+        const periodLabel = data.period_label || (periodKey === 'all' ? 'Totalizado' : periodKey);
+        const titleEl = document.getElementById('perf-period-title');
+        if (titleEl) titleEl.textContent = `Balance Real Post-Partido · ${periodLabel}`;
+
+        const countsEl = document.getElementById('perf-counts-badge');
+        if (countsEl) countsEl.textContent = `${data.settled_picks} liquidados · ${data.pending_picks} pend.`;
+
+        const pnlVal = Number(data.pnl_kelly || 0);
+        const pnlEl = document.getElementById('perf-pnl-val');
+        if (pnlEl) {
+          pnlEl.textContent = fmtSignedU(pnlVal);
+          pnlEl.className = 'perf-balance-val ' + (pnlVal >= 0 ? 'pos' : 'neg');
+        }
+
+        const bkEl = document.getElementById('perf-bankroll-pill');
+        if (bkEl) {
+          bkEl.innerHTML = `${periodKey === 'all' ? 'Saldo' : 'Base 100 u →'} <strong>${Number(data.bankroll_kelly || 100).toFixed(2)} u</strong> / ${Number(data.initial_bankroll || 100).toFixed(0)} u`;
+        }
+
+        const wrVal = data.win_rate != null ? Number(data.win_rate) * 100 : null;
+        const wrEl = document.getElementById('perf-wr-val');
+        if (wrEl) wrEl.textContent = wrVal != null ? wrVal.toFixed(1) + '%' : '—';
+        const recEl = document.getElementById('perf-record-sub');
+        if (recEl) recEl.textContent = `${data.won}G · ${data.lost}P · ${data.void}N`;
+        const wrBarsEl = document.getElementById('perf-wr-bars');
+        if (wrBarsEl) {
+          wrBarsEl.innerHTML = wrVal != null
+            ? `<div class="mini-bar-fill-green" style="width:${wrVal.toFixed(1)}%"></div><div class="mini-bar-fill-red" style="width:${(100 - wrVal).toFixed(1)}%"></div>`
+            : '';
+        }
+
+        const yldVal = data.yield_kelly != null ? Number(data.yield_kelly) * 100 : null;
+        const yldEl = document.getElementById('perf-yield-val');
+        if (yldEl) {
+          yldEl.textContent = yldVal != null ? `${yldVal >= 0 ? '+' : ''}${yldVal.toFixed(1)}%` : '—';
+          yldEl.style.color = yldVal != null ? (yldVal >= 0 ? 'var(--green-text)' : 'var(--red-text)') : 'var(--text)';
+        }
+        const ddEl = document.getElementById('perf-dd-sub');
+        if (ddEl) ddEl.textContent = `Caída máx. ${(Number(data.max_drawdown_kelly || 0) * 100).toFixed(1)}%`;
+
+        const clvVal = data.avg_clv_pct != null ? Number(data.avg_clv_pct) * 100 : null;
+        const clvEl = document.getElementById('perf-clv-val');
+        if (clvEl) clvEl.textContent = clvVal != null ? `${clvVal >= 0 ? '+' : ''}${clvVal.toFixed(2)}%` : 'N/D';
+        const clvSub = document.getElementById('perf-clv-sub');
+        if (clvSub) {
+          clvSub.textContent = clvVal == null ? 'Sin cierres aún' : (clvVal > 0.5 ? 'Batiendo cierre' : (clvVal < -0.5 ? 'Bajo cierre' : 'En línea'));
+        }
+
+        const flatEl = document.getElementById('perf-flat-summary');
+        if (flatEl) {
+          const fp = Number(data.pnl_flat || 0);
+          flatEl.innerHTML = `<strong style="color:${fp >= 0 ? 'var(--indigo)' : 'var(--red-text)'};">${fmtSignedU(fp)}</strong> · Saldo ${Number(data.bankroll_flat || 100).toFixed(2)} u · DD ${(Number(data.max_drawdown_flat || 0) * 100).toFixed(1)}%`;
+        }
+
+        const chartTitle = document.getElementById('perf-chart-title');
+        if (chartTitle) {
+          chartTitle.textContent = periodKey === 'all'
+            ? 'Evolución del Bankroll (Base 100 u · Totalizado)'
+            : `Evolución del Periodo · ${periodLabel} (Base 100 u)`;
+        }
+
+        const chartCont = document.getElementById('perf-chart-container');
+        const svg = data.svg_curve;
+        if (chartCont) {
+          if (svg && svg.has_data) {
+            chartCont.innerHTML = `
+              <svg viewBox="0 0 ${svg.width} ${svg.height}" style="width:100%; height:205px; display:block;">
+                <defs>
+                  <linearGradient id="stakeAreaGradDyn" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#374df5" stop-opacity="0.28"/>
+                    <stop offset="100%" stop-color="#374df5" stop-opacity="0.0"/>
+                  </linearGradient>
+                </defs>
+                <line x1="${svg.pad_x}" y1="${svg.pad_y}" x2="${svg.right_x}" y2="${svg.pad_y}" stroke="var(--chart-grid)" stroke-opacity="0.45" stroke-width="1"/>
+                <line x1="${svg.pad_x}" y1="${svg.mid_y}" x2="${svg.right_x}" y2="${svg.mid_y}" stroke="var(--chart-grid)" stroke-opacity="0.45" stroke-width="1"/>
+                <line x1="${svg.pad_x}" y1="${svg.base_y}" x2="${svg.right_x}" y2="${svg.base_y}" stroke="var(--chart-grid)" stroke-dasharray="4 4" stroke-width="1.2"/>
+                <polygon fill="url(#stakeAreaGradDyn)" points="${svg.kelly_area}"/>
+                <polyline fill="none" stroke="#818cf8" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" points="${svg.flat_poly}"/>
+                <polyline fill="none" stroke="#16c784" stroke-width="2.1" stroke-dasharray="5 3" stroke-linejoin="round" stroke-linecap="round" points="${svg.kelly_principal_poly}"/>
+                <polyline fill="none" stroke="#374df5" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" points="${svg.kelly_poly}"/>
+                <circle cx="${svg.end_x}" cy="${svg.end_flat_y}" r="3.2" fill="#818cf8"/>
+                <circle cx="${svg.end_x}" cy="${svg.end_prin_y}" r="3.4" fill="#16c784"/>
+                <circle cx="${svg.end_x}" cy="${svg.end_y}" r="4.5" fill="#374df5" stroke="var(--surface)" stroke-width="2"/>
+                <text x="${svg.label_x}" y="${svg.pad_y + 4}" text-anchor="end" fill="var(--chart-label)" font-size="10">${escapeHtml(svg.y_max_label)}</text>
+                <text x="${svg.label_x}" y="${svg.mid_y + 4}" text-anchor="end" fill="var(--chart-label)" font-size="10">${escapeHtml(svg.y_mid_label)}</text>
+                <text x="${svg.label_x}" y="${svg.height - 6}" text-anchor="end" fill="var(--chart-label)" font-size="10">${escapeHtml(svg.y_min_label)}</text>
+              </svg>
+            `;
+          } else {
+            chartCont.innerHTML = `<div class="empty-state" style="margin:auto 0;">${
+              data.pending_picks > 0
+                ? `La curva de ${escapeHtml(periodLabel)} se dibujará al liquidarse los <strong>${data.pending_picks} picks pendientes</strong>.`
+                : `Se requieren al menos 2 picks liquidados en ${escapeHtml(periodLabel)} para trazar la curva.`
+            }</div>`;
+          }
+        }
+
+        const tiersList = document.getElementById('perf-tiers-list');
+        if (tiersList && data.by_tier) {
+          const orderedTiers = [data.by_tier.global, data.by_tier.principal, data.by_tier.secundario, data.by_tier.combinada].filter(Boolean);
+          tiersList.innerHTML = orderedTiers.map((t, idx) => renderStatRowCardHtml(t, { isTier: true, featured: idx === 1 })).join('');
+        }
+
+        const lgCard = document.getElementById('perf-leagues-card');
+        const lgList = document.getElementById('perf-leagues-list');
+        if (lgCard && lgList) {
+          const lgs = data.by_league || [];
+          lgCard.classList.toggle('hidden', !lgs.length);
+          lgList.innerHTML = lgs.map((bl) => renderStatRowCardHtml(bl)).join('');
+        }
+
+        const mktCont = document.getElementById('perf-markets-container');
+        if (mktCont) {
+          const mkts = data.by_market || [];
+          mktCont.innerHTML = mkts.length
+            ? `<div class="visual-card"><div class="visual-card-head"><span class="visual-card-title">Desglose de Rendimiento por Mercado (${escapeHtml(periodLabel)})</span><span style="font-size:0.75rem; color:var(--muted);">Ordenado por balance neto en unidades</span></div><div class="stat-list">${mkts.map((bm) => renderStatRowCardHtml(bm)).join('')}</div></div>`
+            : `<div class="empty-state">Aún no hay picks liquidados por mercado en ${escapeHtml(periodLabel)}.</div>`;
+        }
+
+        const bandsCont = document.getElementById('perf-bands-container');
+        if (bandsCont) {
+          const bc = data.by_confidence || [];
+          const bo = data.by_odds_band || [];
+          bandsCont.innerHTML = (bc.length || bo.length)
+            ? `<div class="analytics-two-col" style="margin-bottom:0;"><div class="visual-card"><div class="visual-card-head"><span class="visual-card-title">Por Nivel de Stake (Confianza)</span><span style="font-size:0.74rem; color:var(--muted);">Valida si mayor stake acierta más</span></div><div class="stat-list">${renderCompactBandListHtml(bc)}</div></div><div class="visual-card"><div class="visual-card-head"><span class="visual-card-title">Por Rango de Cuota</span><span style="font-size:0.74rem; color:var(--muted);">Detecta zonas óptimas de precio</span></div><div class="stat-list">${renderCompactBandListHtml(bo)}</div></div></div>`
+            : `<div class="empty-state">Aún no hay suficientes picks liquidados en ${escapeHtml(periodLabel)} para segmentar por confianza y cuotas.</div>`;
+        }
+
+        const histCont = document.getElementById('perf-history-container');
+        if (histCont) {
+          const hist = data.recent_settled || [];
+          if (!hist.length) {
+            histCont.innerHTML = `<div class="empty-state">Aún no hay picks ni combinadas liquidados en ${escapeHtml(periodLabel)}.</div>`;
+          } else {
+            const rowsHtml = hist.map((rs) => {
+              const tierBadge = rs.tier === 'combinada'
+                ? '<span class="badge ok">⚡ Combinada</span>'
+                : (rs.tier === 'principal' ? '<span class="badge principal">★ Principal</span>' : '<span class="badge secondary">Secundario</span>');
+              const stBadge = rs.status === 'won'
+                ? '<span class="badge ok">GANADO</span>'
+                : (rs.status === 'lost' ? '<span class="badge danger">PERDIDO</span>' : '<span class="badge warn">NULO</span>');
+              const pVal = Number(rs.pnl_kelly || 0);
+              const pStyle = pVal > 0 ? 'color:var(--green-text); font-weight:700;' : (pVal < 0 ? 'color:var(--red-text); font-weight:700;' : '');
+              return `<tr><td class="left">${escapeHtml(rs.event_date)}</td><td class="left">${tierBadge}</td><td class="left wrap-col"><strong>${escapeHtml(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.league_name)}</div></td><td class="left wrap-col">${escapeHtml(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.market_label)}</div></td><td>${escapeHtml(rs.score)}</td><td>@${Number(rs.market_odds).toFixed(2)}</td><td>${Math.round(Number(rs.stake_kelly || 0))} u</td><td>${stBadge}</td><td style="${pStyle}">${fmtSignedU(pVal)}</td></tr>`;
+            }).join('');
+            histCont.innerHTML = `<div class="table-wrap" style="margin-bottom:0;"><table class="data-table"><thead><tr><th class="left">Fecha</th><th class="left">Tipo</th><th class="left">Partido(s)</th><th class="left">Selección</th><th>Marcador</th><th>Cuota</th><th>Stake</th><th>Estado</th><th>PnL</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+          }
+        }
+      }
+
+      const perfPeriodBar = document.getElementById('perf-period-bar');
+      if (perfPeriodBar) {
+        perfPeriodBar.addEventListener('click', (e) => {
+          const btn = e.target.closest('.perf-period-btn[data-perf-period]');
+          if (!btn) return;
+          renderPerfPeriod(btn.dataset.perfPeriod);
         });
       }
 
@@ -6755,11 +7181,11 @@
               </div>
               <div class="cm-teams">
                 <div class="cm-team-row">
-                  <span class="cm-crest-xs" style="background:hsl(${Number(m.home_hue || 210)}, 58%, 42%);">${escapeHtml(m.home_monogram)}</span>
+                  ${renderTeamCrestHtml(m.home_logo, m.home_monogram, m.home_hue, 'cm-crest-xs')}
                   <span class="cm-name">${escapeHtml(m.home_name)}</span>
                 </div>
                 <div class="cm-team-row">
-                  <span class="cm-crest-xs" style="background:hsl(${Number(m.away_hue || 260)}, 58%, 42%);">${escapeHtml(m.away_monogram)}</span>
+                  ${renderTeamCrestHtml(m.away_logo, m.away_monogram, m.away_hue, 'cm-crest-xs')}
                   <span class="cm-name">${escapeHtml(m.away_name)}</span>
                 </div>
               </div>
@@ -6794,13 +7220,13 @@
             </div>
             <div class="cmb-teams">
               <span class="cmb-team-pill">
-                <span class="crest-sm" style="background:hsl(${Number(m.home_hue || 210)}, 58%, 42%);">${escapeHtml(m.home_monogram)}</span>
+                ${renderTeamCrestHtml(m.home_logo, m.home_monogram, m.home_hue, 'crest-sm')}
                 <span>${escapeHtml(m.home_name)}</span>
               </span>
               <span class="hero-vs">VS</span>
               <span class="cmb-team-pill">
                 <span>${escapeHtml(m.away_name)}</span>
-                <span class="crest-sm" style="background:hsl(${Number(m.away_hue || 260)}, 58%, 42%);">${escapeHtml(m.away_monogram)}</span>
+                ${renderTeamCrestHtml(m.away_logo, m.away_monogram, m.away_hue, 'crest-sm')}
               </span>
             </div>
             ${scoresHtml ? `<div class="cmb-scores"><span style="font-weight:700;">Marcadores probables:</span> ${scoresHtml}</div>` : ''}
