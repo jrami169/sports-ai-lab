@@ -15,10 +15,12 @@ Reglas cuantitativas implementadas:
 
 from __future__ import annotations
 
+import itertools
 import math
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
@@ -34,6 +36,7 @@ from src.core.db.models import (
     Prediction,
     Sport,
 )
+from src.core.evals.score_matrix import _condition_mask
 from src.core.evals.value import remove_vig_proportional
 
 ODDS_SOURCE_PRIORITY: dict[str, int] = {
@@ -64,30 +67,143 @@ def classify_confidence_label(stake_kelly: float) -> str:
     return "Base"
 
 
+def _pk_get(pk: Any, field: str, default: Any = None) -> Any:
+    if isinstance(pk, dict):
+        return pk.get(field, default)
+    return getattr(pk, field, default)
+
+
+def pick_quality_score(
+    model_prob: float,
+    ev: float,
+    context_multiplier: float = 1.0,
+) -> float:
+    """Puntuación compuesta determinista que optimiza probabilidad y valor (EV).
+
+    Pondera `p^1.5 * EV * context_multiplier` para priorizar mercados con alta
+    probabilidad real y valor positivo sólido frente a cuotas ruidosas.
+    """
+    p = max(0.0, min(1.0, float(model_prob or 0.0)))
+    v = max(0.0, float(ev or 0.0))
+    cm = max(0.25, min(1.0, float(context_multiplier if context_multiplier is not None else 1.0)))
+    return round((p ** 1.5) * v * cm, 8)
+
+
+def market_overlap_family(market: str) -> str:
+    """Agrupa mercados que representan el mismo eje del partido (mutuamente sobrepuestos).
+
+    - `1x2`, `dnb` y `double_chance` pertenecen a `match_result`.
+    - `total_goals`, `home_goals`, `away_goals` y `btts` forman cada uno su propia familia
+      (evita seleccionar simultáneamente líneas como -1.5 y -2.5 o -2.5 y -3.5).
+    """
+    mk = str(market or "").strip().lower()
+    if mk in ("1x2", "dnb", "double_chance"):
+        return "match_result"
+    return mk
+
+
+def _selection_score_mask(market: str, selection: str) -> np.ndarray | None:
+    """Devuelve la máscara booleana 7×7 de marcadores ganadores para detectar subconjuntos."""
+    mk = str(market or "").strip().lower()
+    sel = str(selection or "").strip().lower()
+    if mk == "dnb":
+        if sel in ("home", "away"):
+            return _condition_mask(7, "1x2", sel)
+        return None
+    try:
+        return _condition_mask(7, mk, sel)
+    except ValueError:
+        return None
+
+
+def picks_overlap(market_a: str, selection_a: str, market_b: str, selection_b: str) -> bool:
+    """Determina si dos selecciones del mismo partido son sobrepuestas, anidadas o contradictorias.
+
+    Reglas deterministas:
+    1. Misma familia de mercado (`total_goals` -1.5 vs -2.5, `1x2` vs `dnb` vs `double_chance`, etc.).
+    2. Contención lógica estricta en espacio de marcadores (`A ⊆ B` o `B ⊆ A`, ej. `BTTS Sí` ⊆ `+1.5`,
+       `Equipo -0.5` ⊆ `BTTS No`, `Total -2.5` ⊆ `Equipo -2.5`, `Gana Local` ⊆ `Local +0.5`).
+    3. Contradicción mutua (`A ∩ B = ∅`, ej. `BTTS Sí` y `Total -1.5`).
+    """
+    if market_overlap_family(market_a) == market_overlap_family(market_b):
+        return True
+    mask_a = _selection_score_mask(market_a, selection_a)
+    mask_b = _selection_score_mask(market_b, selection_b)
+    if mask_a is None or mask_b is None:
+        return False
+    inter = mask_a & mask_b
+    if not bool(inter.any()):
+        return True
+    if np.array_equal(inter, mask_a) or np.array_equal(inter, mask_b):
+        return True
+    return False
+
+
+def _pick_sort_key(pk: Any) -> tuple[float, float, float, float, int, str, str]:
+    stake = float(_pk_get(pk, "stake_kelly", 0.0) or 0.0)
+    prob = float(_pk_get(pk, "model_prob", 0.0) or 0.0)
+    ev = float(_pk_get(pk, "ev", 0.0) or 0.0)
+    cm = float(_pk_get(pk, "context_multiplier", 1.0) if _pk_get(pk, "context_multiplier", 1.0) is not None else 1.0)
+    qscore = pick_quality_score(prob, ev, cm)
+    pid = int(_pk_get(pk, "id", 0) or 0)
+    mk = str(_pk_get(pk, "market", ""))
+    sel = str(_pk_get(pk, "selection", ""))
+    return (-stake, -qscore, -ev, -prob, pid, mk, sel)
+
+
+def select_non_overlapping_event_picks(
+    candidates: list[Any],
+    *,
+    existing_picks: list[Any] | None = None,
+    max_picks_per_event: int | None = 4,
+    deduplicate_overlaps: bool = True,
+) -> list[Any]:
+    """Filtra y selecciona hasta `max_picks_per_event` (1 principal + máx. 3 secundarios) sin sobreposición.
+
+    Cuando existen mercados sobrepuestos (ej. -1.5 y -2.5, o DNB y 1X2 del mismo lado),
+    conserva únicamente la selección con mejor balance de confianza/stake, probabilidad y valor.
+    Retorna solo los candidatos *nuevos* elegidos (sin duplicar `existing_picks`).
+    """
+    existing = list(existing_picks or [])
+    chosen_all: list[Any] = list(existing)
+    selected_new: list[Any] = []
+    existing_keys = {(str(_pk_get(p, "market")), str(_pk_get(p, "selection"))) for p in existing}
+
+    ordered = sorted(candidates, key=_pick_sort_key)
+    for cand in ordered:
+        if max_picks_per_event is not None and len(chosen_all) >= int(max_picks_per_event):
+            break
+        mk = str(_pk_get(cand, "market"))
+        sel = str(_pk_get(cand, "selection"))
+        if (mk, sel) in existing_keys:
+            continue
+        if deduplicate_overlaps and any(
+            picks_overlap(mk, sel, str(_pk_get(ex, "market")), str(_pk_get(ex, "selection")))
+            for ex in chosen_all
+        ):
+            continue
+        chosen_all.append(cand)
+        selected_new.append(cand)
+        existing_keys.add((mk, sel))
+    return selected_new
+
+
 def rank_event_picks(picks: list[Any]) -> dict[int, int]:
-    """Asigna rango determinista por partido (1 = Pick Principal, 2+ = Secundarios).
+    """Asigna rango determinista por partido (1 = Pick Principal, 2..4 = Secundarios).
 
     Ordena dentro de cada `event_id` por confianza/stake Kelly descendente,
-    desempatando por EV, probabilidad del modelo e ID.
+    desempatando por puntuación compuesta `prob^1.5 × EV × contexto`, EV, probabilidad e ID.
     """
     by_event: dict[int, list[Any]] = {}
     for pk in picks:
-        eid = int(pk["event_id"] if isinstance(pk, dict) else pk.event_id)
+        eid = int(_pk_get(pk, "event_id"))
         by_event.setdefault(eid, []).append(pk)
 
     ranks: dict[int, int] = {}
     for grp in by_event.values():
-        grp_sorted = sorted(
-            grp,
-            key=lambda p: (
-                -float(p["stake_kelly"] if isinstance(p, dict) else p.stake_kelly),
-                -float(p["ev"] if isinstance(p, dict) else p.ev),
-                -float(p["model_prob"] if isinstance(p, dict) else p.model_prob),
-                int(p["id"] if isinstance(p, dict) else p.id),
-            ),
-        )
+        grp_sorted = sorted(grp, key=_pick_sort_key)
         for idx, p in enumerate(grp_sorted, 1):
-            pid = int(p["id"] if isinstance(p, dict) else p.id)
+            pid = int(_pk_get(p, "id"))
             ranks[pid] = idx
     return ranks
 
@@ -95,6 +211,7 @@ def rank_event_picks(picks: list[Any]) -> dict[int, int]:
 def get_staking_config() -> dict[str, Any]:
     cfg = get_sports_config().get("staking", {})
     ctx_cfg = cfg.get("context_adjustments", {}) or {}
+    raw_max = cfg.get("max_picks_per_event", 4)
     return {
         "initial_bankroll_units": float(cfg.get("initial_bankroll_units", 100.0)),
         "kelly_fraction": float(cfg.get("kelly_fraction", 0.25)),
@@ -106,7 +223,8 @@ def get_staking_config() -> dict[str, Any]:
         "min_model_prob": float(cfg.get("min_model_prob", 0.40)),
         "min_odds": float(cfg.get("min_odds", 1.25)),
         "max_odds": float(cfg.get("max_odds", 3.50)),
-        "max_picks_per_event": cfg.get("max_picks_per_event"),
+        "max_picks_per_event": int(raw_max) if raw_max is not None else None,
+        "deduplicate_overlapping_markets": bool(cfg.get("deduplicate_overlapping_markets", True)),
         "context_adjustments_enabled": bool(ctx_cfg.get("enabled", True)),
         "context_medium_multiplier": float(ctx_cfg.get("medium_impact_multiplier", 0.90)),
         "context_high_multiplier": float(ctx_cfg.get("high_impact_multiplier", 0.75)),
@@ -724,28 +842,8 @@ def generate_and_seal_paper_picks(
                 min_odds=cfg["min_odds"],
                 max_odds=cfg["max_odds"],
             )
-            if ok and ev_val is not None:
-                cand["ev"] = ev_val
-                cand["edge"] = edge_val
-                eligible.append(cand)
-
-        eligible.sort(key=lambda x: x["ev"], reverse=True)
-        existing_for_ev = sum(1 for (e_id, _, _) in existing_map if e_id == eid)
-        max_per_ev = cfg["max_picks_per_event"]
-        if max_per_ev is not None:
-            remaining_slots = max(0, int(max_per_ev) - existing_for_ev)
-        else:
-            remaining_slots = len(eligible)
-
-        ev_had_pick = existing_for_ev > 0
-        new_for_ev = 0
-        for cand in eligible:
-            key = (eid, cand["market"], cand["selection"])
-            if key in existing_map:
-                ev_had_pick = True
+            if not (ok and ev_val is not None):
                 continue
-            if new_for_ev >= remaining_slots:
-                break
             raw_stake_k = compute_kelly_stake(
                 cand["model_prob"],
                 float(cand["market_odds"]),
@@ -762,6 +860,30 @@ def generate_and_seal_paper_picks(
             stake_k = apply_integer_context_stake(
                 raw_stake_k, ctx_mult, min_stake_units=cfg["min_stake_units"]
             )
+            cand["ev"] = ev_val
+            cand["edge"] = edge_val
+            cand["stake_kelly"] = stake_k
+            cand["context_multiplier"] = ctx_mult
+            cand["context_note"] = ctx_note
+            eligible.append(cand)
+
+        existing_ev_picks = [p for (e_id, _, _), p in existing_map.items() if e_id == eid]
+        selected_cands = select_non_overlapping_event_picks(
+            eligible,
+            existing_picks=existing_ev_picks,
+            max_picks_per_event=cfg["max_picks_per_event"],
+            deduplicate_overlaps=cfg["deduplicate_overlapping_markets"],
+        )
+
+        ev_had_pick = len(existing_ev_picks) > 0
+        for cand in selected_cands:
+            key = (eid, cand["market"], cand["selection"])
+            if key in existing_map:
+                ev_had_pick = True
+                continue
+            ctx_mult = float(cand["context_multiplier"])
+            ctx_note = cand["context_note"]
+            stake_k = float(cand["stake_kelly"])
             if ctx_mult < 1.0:
                 context_adjusted += 1
 
@@ -799,7 +921,6 @@ def generate_and_seal_paper_picks(
             session.add(pick)
             existing_map[key] = pick
             picks_created += 1
-            new_for_ev += 1
             ev_had_pick = True
 
         if ev_had_pick:
@@ -1439,3 +1560,273 @@ def summarize_paper_trading(
         "by_confidence": by_confidence_list,
         "recent_settled": recent_settled,
     }
+
+
+def prune_redundant_pending_picks(
+    session: Session,
+    *,
+    sport_code: str = "football",
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Elimina picks `pending` sobrepuestos o excedentes (>4) SOLO en partidos aún no iniciados.
+
+    Reglas Zero Data Leakage:
+    - Jamás modifica picks liquidados (`won`/`lost`/`void`/`void_leakage`).
+    - Jamás modifica eventos ya iniciados (`now_utc >= kickoff`) ni `status != 'scheduled'`.
+    - Conserva por partido el conjunto exacto de 1 principal + máx. 3 secundarios no sobrepuestos.
+    """
+    cfg = get_staking_config()
+    now = now_utc or datetime.now(timezone.utc)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+
+    sport = session.scalar(select(Sport).where(Sport.code == sport_code))
+    if sport is None:
+        return {"status": "sport_not_found", "events_checked": 0, "picks_removed": 0}
+
+    rows = session.execute(
+        select(PaperPick, Event)
+        .join(Event, Event.id == PaperPick.event_id)
+        .where(
+            Event.sport_id == sport.id,
+            Event.status == "scheduled",
+            PaperPick.status == "pending",
+        )
+    ).all()
+
+    by_event: dict[int, list[PaperPick]] = {}
+    for pk, ev in rows:
+        ko = ev.event_datetime_utc
+        if ko is not None:
+            ko_u = ko.replace(tzinfo=timezone.utc) if ko.tzinfo is None else ko.astimezone(timezone.utc)
+            if now >= ko_u:
+                continue
+        elif ev.event_date <= now.date():
+            continue
+        by_event.setdefault(int(ev.id), []).append(pk)
+
+    removed = 0
+    events_pruned = 0
+    for _eid, ev_picks in by_event.items():
+        keep = select_non_overlapping_event_picks(
+            ev_picks,
+            max_picks_per_event=cfg["max_picks_per_event"],
+            deduplicate_overlaps=cfg["deduplicate_overlapping_markets"],
+        )
+        keep_ids = {int(p.id) for p in keep}
+        ev_removed = 0
+        for pk in ev_picks:
+            if int(pk.id) not in keep_ids:
+                session.delete(pk)
+                removed += 1
+                ev_removed += 1
+        if ev_removed > 0:
+            events_pruned += 1
+
+    if removed > 0:
+        session.commit()
+
+    return {
+        "status": "ok",
+        "events_checked": len(by_event),
+        "events_pruned": events_pruned,
+        "picks_removed": removed,
+    }
+
+
+def build_suggested_parlays(
+    active_picks: list[dict[str, Any]],
+    *,
+    max_combos: int = 15,
+    max_appearances_per_event: int = 3,
+    kelly_fraction: float = 0.25,
+) -> list[dict[str, Any]]:
+    """Construye combinadas multi-partido de máximo 2 partidos optimizando probabilidad y valor.
+
+    Reglas matemáticas estrictas (Escalón A):
+    - Máximo 2 partidos por combinada (`n_legs == 2`) y máximo 1 selección por partido
+      (`event_id` único): garantiza independencia real entre legs y controla la varianza.
+    - Usa cuotas reales de mercado selladas para calcular cuota combinada y EV verificable.
+    - Ordena por puntaje compuesto `(joint_prob ** 1.8) * ev * context_factor` y aplica tope
+      de apariciones por partido (`max_appearances_per_event`) para mostrar variedad sin spam.
+    - Stake conservador de combinada (`0.5 × kelly_fraction`, tope `3 u`).
+    """
+    if not active_picks or max_combos <= 0:
+        return []
+
+    open_picks = [
+        p for p in active_picks
+        if p.get("status", "pending") == "pending"
+        and p.get("market_odds") is not None
+        and float(p["market_odds"]) >= 1.20
+        and float(p.get("ev") or 0.0) >= 0.03
+    ]
+    if not open_picks:
+        return []
+
+    def _select_best_legs(min_prob: float) -> list[dict[str, Any]]:
+        by_ev: dict[int, list[dict[str, Any]]] = {}
+        for p in open_picks:
+            if float(p.get("model_prob") or 0.0) < min_prob:
+                continue
+            by_ev.setdefault(int(p["event_id"]), []).append(p)
+        legs: list[dict[str, Any]] = []
+        for grp in by_ev.values():
+            grp.sort(
+                key=lambda x: (
+                    -(
+                        (float(x["model_prob"]) ** 1.8)
+                        * max(float(x.get("ev") or 0.0), 0.0)
+                        * float(x.get("context_multiplier", 1.0) or 1.0)
+                    ),
+                    -float(x.get("stake_kelly") or 0.0),
+                    -float(x.get("model_prob") or 0.0),
+                )
+            )
+            legs.append(grp[0])
+        legs.sort(
+            key=lambda x: (
+                -(
+                    (float(x["model_prob"]) ** 1.8)
+                    * max(float(x.get("ev") or 0.0), 0.0)
+                    * float(x.get("context_multiplier", 1.0) or 1.0)
+                ),
+                -float(x.get("stake_kelly") or 0.0),
+            )
+        )
+        return legs[:24]
+
+    pool = _select_best_legs(0.50)
+    if len(pool) < 2:
+        pool = _select_best_legs(0.45)
+    if len(pool) < 2:
+        return []
+
+    def _eval_double(pair: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:
+        jp = 1.0
+        tot_odds = 1.0
+        min_cm = 1.0
+        has_dnb = False
+        for lg in pair:
+            jp *= float(lg["model_prob"])
+            tot_odds *= float(lg["market_odds"])
+            min_cm = min(min_cm, float(lg.get("context_multiplier", 1.0) or 1.0))
+            if lg.get("market") == "dnb":
+                has_dnb = True
+        fair_odds = round(1.0 / max(jp, 1e-6), 2)
+        ev_val = jp * tot_odds - 1.0
+        edge_val = jp - (1.0 / tot_odds)
+        opt_score = (jp ** 1.8) * max(ev_val, 0.0) * min_cm
+        stake_u = compute_kelly_stake(
+            jp,
+            tot_odds,
+            100.0,
+            kelly_fraction=kelly_fraction * 0.5,
+            max_stake_pct=0.03,
+            min_stake_units=1.0,
+        )
+        if stake_u <= 0 and ev_val >= 0.06:
+            stake_u = 1.0
+        if jp >= 0.50:
+            profile = "Doble Segura"
+            profile_tone = "ok"
+            profile_hint = "Alta probabilidad conjunta con valor positivo"
+        elif jp >= 0.43:
+            profile = "Doble Equilibrada"
+            profile_tone = "accent"
+            profile_hint = "Balance óptimo entre probabilidad y valor"
+        else:
+            profile = "Doble Valor Alto"
+            profile_tone = "warn"
+            profile_hint = "Mayor cuota y EV compuesto · stake conservador"
+        return {
+            "event_ids": [int(lg["event_id"]) for lg in pair],
+            "n_legs": 2,
+            "joint_prob": round(jp, 4),
+            "combined_odds": round(tot_odds, 2),
+            "fair_odds": fair_odds,
+            "ev": round(ev_val, 4),
+            "edge": round(edge_val, 4),
+            "opt_score": round(opt_score, 5),
+            "stake_units": int(round(stake_u)),
+            "has_dnb": has_dnb,
+            "context_factor": round(min_cm, 3),
+            "profile": profile,
+            "profile_tone": profile_tone,
+            "profile_hint": profile_hint,
+            "legs": [
+                {
+                    "event_id": int(lg["event_id"]),
+                    "event_date": lg.get("event_date", ""),
+                    "date_short_es": lg.get("date_short_es", ""),
+                    "kickoff_cot": lg.get("kickoff_cot", ""),
+                    "is_today": bool(lg.get("is_today", False)),
+                    "league_name": lg.get("league_name", ""),
+                    "league_badge": lg.get("league_badge", ""),
+                    "league_hue": lg.get("league_hue", 220),
+                    "match": lg.get("match", ""),
+                    "market": lg["market"],
+                    "market_label": lg.get("market_label", lg["market"]),
+                    "selection": lg["selection"],
+                    "selection_label": lg.get("selection_label", lg["selection"]),
+                    "model_prob": round(float(lg["model_prob"]), 4),
+                    "market_odds": round(float(lg["market_odds"]), 2),
+                    "ev": round(float(lg.get("ev") or 0.0), 4),
+                }
+                for lg in pair
+            ],
+        }
+
+    all_doubles = [_eval_double(pair) for pair in itertools.combinations(pool, 2)]
+    passing = [
+        c for c in all_doubles
+        if c["joint_prob"] >= 0.38 and c["ev"] >= 0.08 and c["combined_odds"] <= 4.50
+    ]
+    if len(passing) < 3:
+        passing = [
+            c for c in all_doubles
+            if c["joint_prob"] >= 0.34 and c["ev"] >= 0.06 and c["combined_odds"] <= 5.50
+        ]
+
+    passing.sort(
+        key=lambda c: (
+            -c["opt_score"],
+            -c["joint_prob"],
+            -c["ev"],
+            c["event_ids"],
+        )
+    )
+
+    selected: list[dict[str, Any]] = []
+    used_pairs: set[frozenset[int]] = set()
+    event_counts: dict[int, int] = {}
+
+    # 1ª pasada: aplicar límite de apariciones por partido para dar variedad real
+    for cand in passing:
+        if len(selected) >= max_combos:
+            break
+        pair_key = frozenset(cand["event_ids"])
+        if pair_key in used_pairs:
+            continue
+        if max_appearances_per_event > 0 and any(
+            event_counts.get(eid, 0) >= max_appearances_per_event for eid in cand["event_ids"]
+        ):
+            continue
+        selected.append(cand)
+        used_pairs.add(pair_key)
+        for eid in cand["event_ids"]:
+            event_counts[eid] = event_counts.get(eid, 0) + 1
+
+    # 2ª pasada (solo si la jornada es pequeña y quedaron < 6 dobles): relajar el tope por partido
+    min_desired = min(6, max_combos)
+    if len(selected) < min_desired:
+        for cand in passing:
+            if len(selected) >= min_desired:
+                break
+            pair_key = frozenset(cand["event_ids"])
+            if pair_key in used_pairs:
+                continue
+            selected.append(cand)
+            used_pairs.add(pair_key)
+
+    return selected

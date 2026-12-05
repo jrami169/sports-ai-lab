@@ -151,8 +151,9 @@ staking:
   min_model_prob: 0.40
   min_odds: 1.25
   max_odds: 3.50
-  # Sin tope de picks por partido (todos los mercados que superen los 4 filtros)
-  max_picks_per_event: null
+  # Tope por partido: 1 pick principal + máximo 3 secundarios sin mercados sobrepuestos
+  max_picks_per_event: 4
+  deduplicate_overlapping_markets: true
   # Opción A: Modulador determinista de stake Kelly según bajas confirmadas en context_signals (pre-partido)
   context_adjustments:
     enabled: true

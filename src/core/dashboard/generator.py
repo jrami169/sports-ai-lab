@@ -36,9 +36,11 @@ from src.core.db.models import (
 )
 from src.core.evals.picks import (
     MARKET_LABELS,
+    build_suggested_parlays,
     classify_confidence_label,
     get_staking_config,
     rank_event_picks,
+    select_non_overlapping_event_picks,
     summarize_paper_trading,
 )
 from src.core.evals.pick_narrative import (
@@ -50,6 +52,7 @@ from src.core.evals.pick_narrative import (
 )
 from src.core.evals.score_matrix import (
     matrix_from_predictions_dict,
+    suggest_best_value_sgp_pick,
     suggest_dynamic_sgp_combos,
     top_scores_from_matrix,
 )
@@ -319,6 +322,7 @@ def collect_dashboard_data(
     now_utc = datetime.now(timezone.utc)
     ref_today = today or now_utc.date()
     odds_cfg = get_sports_config().get("odds", {})
+    staking_cfg = get_staking_config()
     min_ev = float(odds_cfg.get("value_min_ev", 0.03))
     min_edge = float(odds_cfg.get("value_min_edge", 0.02))
 
@@ -477,8 +481,20 @@ def collect_dashboard_data(
             )
             .order_by(PaperPick.stake_kelly.desc(), PaperPick.ev.desc(), PaperPick.id.asc())
         ).all()
-        pick_ranks = rank_event_picks(pick_rows)
+        raw_by_event: dict[int, list[PaperPick]] = {}
         for pk in pick_rows:
+            raw_by_event.setdefault(int(pk.event_id), []).append(pk)
+        filtered_pick_rows: list[PaperPick] = []
+        for ev_pks in raw_by_event.values():
+            filtered_pick_rows.extend(
+                select_non_overlapping_event_picks(
+                    ev_pks,
+                    max_picks_per_event=staking_cfg["max_picks_per_event"],
+                    deduplicate_overlaps=staking_cfg["deduplicate_overlapping_markets"],
+                )
+            )
+        pick_ranks = rank_event_picks(filtered_pick_rows)
+        for pk in filtered_pick_rows:
             rank = pick_ranks.get(int(pk.id), 1)
             picks_by_event.setdefault(pk.event_id, []).append(
                 {
@@ -633,9 +649,11 @@ def collect_dashboard_data(
             ko_utc_dt = kickoff_dt.replace(tzinfo=timezone.utc) if kickoff_dt.tzinfo is None else kickoff_dt.astimezone(timezone.utc)
             kickoff_utc = ko_utc_dt.strftime("%H:%M UTC")
             kickoff_cot = (ko_utc_dt - timedelta(hours=5)).strftime("%H:%M")
+            kickoff_sort_key = ko_utc_dt.strftime("%Y-%m-%dT%H:%M:%S")
         else:
             kickoff_utc = "Hora TBD"
             kickoff_cot = "TBD"
+            kickoff_sort_key = f"{ev_date_str}T99:99:99"
 
         date_meta = _format_date_es(r["event_date"], ref_today)
         home_name_str = str(r["home_name"])
@@ -678,8 +696,11 @@ def collect_dashboard_data(
                     "event_date": ev_date_str,
                     "date_short_es": date_meta["short_label"],
                     "kickoff_cot": kickoff_cot,
+                    "kickoff_sort_key": kickoff_sort_key,
                     "is_today": is_today,
                     "league_name": lg_name,
+                    "league_code": lg_code_str,
+                    "league_country": lg_country_str,
                     "league_badge": lg_badge_str,
                     "league_hue": lg_hue_val,
                     "home_name": home_name_str,
@@ -714,6 +735,17 @@ def collect_dashboard_data(
             suggest_dynamic_sgp_combos(score_mat, home_name_str, away_name_str, top_k=3)
             if score_mat is not None
             else []
+        )
+        best_sgp_pick = (
+            suggest_best_value_sgp_pick(
+                score_mat,
+                value_tables,
+                home_name_str,
+                away_name_str,
+                expected_goals=expected_goals,
+            )
+            if score_mat is not None
+            else None
         )
         score_mat_list = (
             [[round(float(x), 5) for x in r_row] for r_row in score_mat]
@@ -818,6 +850,7 @@ def collect_dashboard_data(
                 "score_matrix": score_mat_list,
                 "top_scores": top_scores,
                 "suggested_combos": suggested_combos,
+                "best_sgp_pick": best_sgp_pick,
                 "brief": brief_data,
                 "medical_home": medical_home,
                 "medical_away": medical_away,
@@ -870,13 +903,134 @@ def collect_dashboard_data(
     today_value_signals = [v for v in all_value_signals if v["is_today"]]
     all_active_picks.sort(
         key=lambda x: (
-            not x["is_today"],
-            not x["is_principal"],
             -float(x["stake_kelly"]),
+            x["kickoff_sort_key"],
+            not x["is_principal"],
             -(x["ev"] or 0.0),
+            x["event_id"],
+            x["id"],
         )
     )
     today_active_picks = [p for p in all_active_picks if p["is_today"]]
+
+    # Agrupación de picks activos por liga; dentro de cada liga ordenados por stake (desc) y hora (asc)
+    picks_league_buckets: dict[str, dict[str, Any]] = {}
+    for p in all_active_picks:
+        lg_n = p["league_name"]
+        if lg_n not in picks_league_buckets:
+            picks_league_buckets[lg_n] = {
+                "name": lg_n,
+                "code": p.get("league_code", ""),
+                "country": p.get("league_country", ""),
+                "badge": p["league_badge"],
+                "hue": p["league_hue"],
+                "total_stake": 0.0,
+                "max_stake": 0.0,
+                "picks_count": 0,
+                "today_count": 0,
+                "picks": [],
+            }
+        bkt = picks_league_buckets[lg_n]
+        sk = float(p["stake_kelly"])
+        bkt["picks"].append(p)
+        bkt["picks_count"] += 1
+        bkt["total_stake"] = round(bkt["total_stake"] + sk, 2)
+        bkt["max_stake"] = max(bkt["max_stake"], sk)
+        if p["is_today"]:
+            bkt["today_count"] += 1
+
+    active_picks_by_league: list[dict[str, Any]] = []
+    for bkt in sorted(
+        picks_league_buckets.values(),
+        key=lambda x: (-x["total_stake"], -x["max_stake"], x["name"]),
+    ):
+        bkt["picks"].sort(
+            key=lambda x: (
+                -float(x["stake_kelly"]),
+                x["kickoff_sort_key"],
+                not x["is_principal"],
+                -(x["ev"] or 0.0),
+                x["event_id"],
+                x["id"],
+            )
+        )
+        active_picks_by_league.append(bkt)
+
+    # Combinadas multi-partido sugeridas (máximo 2 partidos por combinada, muchas opciones optimizadas)
+    suggested_parlays = {
+        "today": build_suggested_parlays(
+            today_active_picks, max_combos=15, kelly_fraction=staking_cfg["kelly_fraction"]
+        ),
+        "all": build_suggested_parlays(
+            all_active_picks, max_combos=15, kelly_fraction=staking_cfg["kelly_fraction"]
+        ),
+        "by_league": {
+            lg: build_suggested_parlays(
+                [p for p in all_active_picks if p["league_name"] == lg],
+                max_combos=15,
+                kelly_fraction=staking_cfg["kelly_fraction"],
+            )
+            for lg in sorted(leagues_present)
+        },
+        "today_by_league": {
+            lg: build_suggested_parlays(
+                [p for p in today_active_picks if p["league_name"] == lg],
+                max_combos=15,
+                kelly_fraction=staking_cfg["kelly_fraction"],
+            )
+            for lg in sorted(leagues_present)
+        },
+    }
+    suggested_parlays_json = json.dumps(suggested_parlays, ensure_ascii=False).replace("</", "<\\/")
+
+    # Combinadas sugeridas por partido (2 selecciones dentro del mismo partido, prob. exacta + valor vs mercado s/vig)
+    all_match_sgps: list[dict[str, Any]] = []
+    for m in matches:
+        sgp = m.get("best_sgp_pick")
+        if not sgp:
+            continue
+        all_match_sgps.append(
+            {
+                "event_id": m["event_id"],
+                "event_date": m["event_date"],
+                "date_short_es": m["date_short_es"],
+                "kickoff_cot": m["kickoff_cot"],
+                "is_today": m["is_today"],
+                "league_name": m["league_name"],
+                "league_badge": m["league_badge"],
+                "league_hue": m["league_hue"],
+                "home_name": m["home_name"],
+                "away_name": m["away_name"],
+                "home_monogram": m["home_monogram"],
+                "away_monogram": m["away_monogram"],
+                "home_hue": m["home_hue"],
+                "away_hue": m["away_hue"],
+                "match": f"{m['home_name']} vs {m['away_name']}",
+                **sgp,
+            }
+        )
+    all_match_sgps.sort(
+        key=lambda x: (
+            -float(x["opt_score"]),
+            -float(x["joint_prob"]),
+            -float(x["fair_ev"]),
+            x["event_id"],
+        )
+    )
+    today_match_sgps = [x for x in all_match_sgps if x["is_today"]]
+    suggested_match_sgps = {
+        "today": today_match_sgps,
+        "all": all_match_sgps,
+        "by_league": {
+            lg: [x for x in all_match_sgps if x["league_name"] == lg]
+            for lg in sorted(leagues_present)
+        },
+        "today_by_league": {
+            lg: [x for x in today_match_sgps if x["league_name"] == lg]
+            for lg in sorted(leagues_present)
+        },
+    }
+    suggested_match_sgps_json = json.dumps(suggested_match_sgps, ensure_ascii=False).replace("</", "<\\/")
 
     # Resumen lateral para la pestaña Picks y Stake (distribución por liga y nivel de confianza)
     total_active_stake = round(sum(float(p["stake_kelly"]) for p in all_active_picks), 2)
@@ -937,7 +1091,6 @@ def collect_dashboard_data(
 
     # Resumen Paper Trading + Curva SVG determinista
     paper_summary = summarize_paper_trading(session, sport_code=sport_code)
-    staking_cfg = get_staking_config()
 
     def _build_svg_curve(points: list[dict[str, Any]]) -> dict[str, Any]:
         w, h, pad_x, pad_y = 640, 200, 56, 20
@@ -1255,19 +1408,43 @@ def collect_dashboard_data(
             "event_id": m["event_id"],
             "event_date": m["event_date"],
             "date_short_es": m["date_short_es"],
+            "date_display_es": m["date_display_es"],
             "kickoff_cot": m["kickoff_cot"],
             "is_today": m["is_today"],
             "league_name": m["league_name"],
+            "league_country": m["league_country"],
             "league_flag": m["league_flag"],
             "league_badge": m["league_badge"],
+            "league_hue": m["league_hue"],
             "home_name": m["home_name"],
             "away_name": m["away_name"],
+            "home_monogram": m["home_monogram"],
+            "away_monogram": m["away_monogram"],
+            "home_hue": m["home_hue"],
+            "away_hue": m["away_hue"],
+            "quick_1x2": m["quick_1x2"],
+            "expected_goals": m["expected_goals"],
+            "dnb_probs": m["predictions"].get("dnb"),
+            "has_picks": m["has_picks"],
+            "principal_pick": {
+                "market": m["principal_pick"]["market"],
+                "market_label": m["principal_pick"]["market_label"],
+                "selection": m["principal_pick"]["selection"],
+                "selection_label": m["principal_pick"]["selection_label"],
+                "model_prob": m["principal_pick"]["model_prob"],
+                "market_odds": m["principal_pick"]["market_odds"],
+                "ev": m["principal_pick"]["ev"],
+                "stake_kelly": m["principal_pick"]["stake_kelly"],
+            }
+            if m["principal_pick"]
+            else None,
             "home_form_text": m["home_form_text"],
             "away_form_text": m["away_form_text"],
             "injuries_short": m["injuries_short"],
             "matrix": m["score_matrix"],
             "top_scores": m["top_scores"],
             "suggested_combos": m["suggested_combos"],
+            "best_sgp_pick": m["best_sgp_pick"],
             "odds": m["odds_map"],
         }
         for m in matches
@@ -1317,6 +1494,11 @@ def collect_dashboard_data(
         "svg_curve": svg_curve,
         "active_picks": all_active_picks,
         "today_active_picks": today_active_picks,
+        "active_picks_by_league": active_picks_by_league,
+        "suggested_parlays": suggested_parlays,
+        "suggested_parlays_json": suggested_parlays_json,
+        "suggested_match_sgps": suggested_match_sgps,
+        "suggested_match_sgps_json": suggested_match_sgps_json,
         "picks_sidebar": picks_sidebar_summary,
         "market_validation_mode": val_mode,
         "market_validation_rows": market_validation_rows,

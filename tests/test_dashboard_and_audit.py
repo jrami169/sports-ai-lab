@@ -1113,6 +1113,321 @@ def test_double_chance_no_vig_picks_and_settlement(tmp_path: Path):
         assert pk.clv_pct is not None and pk.clv_pct > 0.0
 
 
+def test_non_overlapping_picks_max_1_plus_3_and_prune_pending(tmp_path: Path):
+    """Verifica 1 principal + máx. 3 secundarios sin mercados sobrepuestos (-1.5 vs -2.5, 1X2 vs DNB, subconjuntos)."""
+    import pytest
+    from src.core.db.models import Base, Event, EventStat, League, ModelRun, PaperPick, Participant, Prediction, Sport
+    from src.core.evals.picks import (
+        generate_and_seal_paper_picks,
+        picks_overlap,
+        prune_redundant_pending_picks,
+    )
+
+    # 1. Detector de sobreposición
+    assert picks_overlap("total_goals", "under_15", "total_goals", "under_25") is True
+    assert picks_overlap("total_goals", "under_25", "total_goals", "under_35") is True
+    assert picks_overlap("home_goals", "over_15", "home_goals", "over_25") is True
+    assert picks_overlap("1x2", "home", "dnb", "home") is True
+    assert picks_overlap("1x2", "home", "double_chance", "1x") is True
+    assert picks_overlap("btts", "no", "home_goals", "under_05") is True
+    assert picks_overlap("btts", "yes", "total_goals", "over_15") is True
+    assert picks_overlap("btts", "yes", "total_goals", "under_15") is True  # contradictorio
+    # Mercados genuinamente complementarios NO deben bloquearse
+    assert picks_overlap("1x2", "home", "btts", "no") is False
+    assert picks_overlap("dnb", "home", "total_goals", "under_35") is False
+    assert picks_overlap("btts", "yes", "total_goals", "over_25") is False
+
+    # 2. Generación con 6+ mercados elegibles (incluyendo -2.5/-3.5 y 1X2/DNB) -> máx 4 sin sobreposición
+    db_file = tmp_path / "non_overlap.db"
+    engine = create_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    now_utc = datetime.now(timezone.utc)
+    ko = now_utc + timedelta(hours=6)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ENG-Premier League", name="Premier League", country="England")
+        h = Participant(sport=sp, canonical_name="Arsenal")
+        a = Participant(sport=sp, canonical_name="Fulham")
+        s.add_all([sp, lg, h, a])
+        s.flush()
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+        ev = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko.date(), event_datetime_utc=ko,
+            home_id=h.id, away_id=a.id, status="scheduled",
+        )
+        s.add_all([run, ev])
+        s.flush()
+        s.add_all(
+            [
+                Prediction(event_id=ev.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.62, "draw": 0.22, "away": 0.16}, created_at_utc=now_utc - timedelta(hours=1)),
+                Prediction(event_id=ev.id, model_run_id=run.id, market="dnb", prediction_json={"home": 0.79, "away": 0.21}, created_at_utc=now_utc - timedelta(hours=1)),
+                Prediction(event_id=ev.id, model_run_id=run.id, market="btts", prediction_json={"yes": 0.42, "no": 0.58}, created_at_utc=now_utc - timedelta(hours=1)),
+                Prediction(event_id=ev.id, model_run_id=run.id, market="total_goals", prediction_json={"expected": 2.3, "over_15": 0.70, "over_25": 0.44, "over_35": 0.24}, created_at_utc=now_utc - timedelta(hours=1)),
+                Prediction(event_id=ev.id, model_run_id=run.id, market="home_goals", prediction_json={"expected": 1.6, "over_05": 0.80, "over_15": 0.45, "over_25": 0.20}, created_at_utc=now_utc - timedelta(hours=1)),
+                Prediction(event_id=ev.id, model_run_id=run.id, market="away_goals", prediction_json={"expected": 0.7, "over_05": 0.48, "over_15": 0.24, "over_25": 0.08}, created_at_utc=now_utc - timedelta(hours=1)),
+                # Cuotas con valor en: 1X2 home, DNB home, BTTS no, Total -2.5, Total -3.5, Home -1.5, Home -2.5, Away -1.5
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_1x2_home", metric_value=1.95, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.70, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_1x2_away", metric_value=4.20, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_dnb_home", metric_value=1.55, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_dnb_away", metric_value=2.70, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_yes", metric_value=2.00, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_btts_no", metric_value=2.10, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_total_over_25", metric_value=1.85, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_total_under_25", metric_value=2.15, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_total_over_35", metric_value=2.55, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="match", category="odds", metric_name="odds_total_under_35", metric_value=1.60, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="home", category="odds", metric_name="odds_home_over_15", metric_value=1.85, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="home", category="odds", metric_name="odds_home_under_15", metric_value=2.15, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="home", category="odds", metric_name="odds_home_over_25", metric_value=2.90, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="home", category="odds", metric_name="odds_home_under_25", metric_value=1.45, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="away", category="odds", metric_name="odds_away_over_15", metric_value=2.55, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+                EventStat(event_id=ev.id, side="away", category="odds", metric_name="odds_away_under_15", metric_value=1.60, source="oddspapi_pinnacle", recorded_at_utc=now_utc - timedelta(minutes=10)),
+            ]
+        )
+        s.commit()
+
+        res = generate_and_seal_paper_picks(s, sport_code="football", days_ahead=2, today=ko.date())
+        sealed = s.scalars(select(PaperPick).where(PaperPick.event_id == ev.id)).all()
+        assert res["picks_created"] == len(sealed)
+        assert 1 <= len(sealed) <= 4  # 1 principal + máx 3 secundarios
+        # Ningún par de picks sellados en el mismo partido puede sobreponerse
+        for i in range(len(sealed)):
+            for j in range(i + 1, len(sealed)):
+                assert not picks_overlap(sealed[i].market, sealed[i].selection, sealed[j].market, sealed[j].selection)
+
+        # 3. Simular legado con pick sobrepuesto en pending y verificar prune_redundant_pending_picks
+        extra_overlap = PaperPick(
+            event_id=ev.id, model_run_id=run.id, market="total_goals", selection="under_15",
+            selection_label="Total - 1.5 goles", odds_key="odds_total_under_15", odds_source="oddspapi_pinnacle",
+            model_prob=0.41, market_odds=2.80, market_fair_prob=0.35, edge=0.06, ev=0.148,
+            stake_kelly=1.0, stake_flat=1.0, bankroll_at_pick=100.0,
+            status="pending", created_at_utc=now_utc,
+        )
+        s.add(extra_overlap)
+        s.commit()
+        prune_out = prune_redundant_pending_picks(s, sport_code="football", now_utc=now_utc)
+        assert prune_out["picks_removed"] >= 1
+        after = s.scalars(select(PaperPick).where(PaperPick.event_id == ev.id)).all()
+        assert len(after) <= 4
+        assert sum(1 for p in after if p.market == "total_goals") <= 1
+
+
+def test_dashboard_picks_league_grouping_ordering_suggested_parlays_and_ux(tmp_path: Path):
+    """Verifica agrupación de picks por liga (stake desc -> hora asc), combinadas sugeridas y mejoras UX."""
+    import pytest
+    from src.core.dashboard.generator import render_dashboard_html
+    from src.core.db.models import Base, Event, League, ModelRun, PaperPick, Participant, Prediction, Sport
+
+    session = _make_memory_session()
+    sp = Sport(code="football", name="Football")
+    session.add(sp)
+    session.flush()
+    lg_eng = League(sport_id=sp.id, code="ENG-Premier League", name="Premier League", country="England")
+    lg_esp = League(sport_id=sp.id, code="ESP-La Liga", name="LaLiga", country="Spain")
+    session.add_all([lg_eng, lg_esp])
+    session.flush()
+    teams = [Participant(sport_id=sp.id, canonical_name=n) for n in ("Arsenal", "Chelsea", "Liverpool", "Everton", "Barcelona", "Sevilla")]
+    session.add_all(teams)
+    session.flush()
+    run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+    session.add(run)
+    session.flush()
+
+    today = date(2026, 12, 5)
+    ev_eng_late = Event(
+        sport_id=sp.id, league_id=lg_eng.id, season="2026-27",
+        event_date=today, event_datetime_utc=datetime(2026, 12, 5, 20, 0, tzinfo=timezone.utc),
+        home_id=teams[0].id, away_id=teams[1].id, status="scheduled",
+    )
+    ev_eng_early = Event(
+        sport_id=sp.id, league_id=lg_eng.id, season="2026-27",
+        event_date=today, event_datetime_utc=datetime(2026, 12, 5, 14, 0, tzinfo=timezone.utc),
+        home_id=teams[2].id, away_id=teams[3].id, status="scheduled",
+    )
+    ev_esp = Event(
+        sport_id=sp.id, league_id=lg_esp.id, season="2026-27",
+        event_date=today, event_datetime_utc=datetime(2026, 12, 5, 17, 0, tzinfo=timezone.utc),
+        home_id=teams[4].id, away_id=teams[5].id, status="scheduled",
+    )
+    session.add_all([ev_eng_late, ev_eng_early, ev_esp])
+    session.flush()
+
+    for ev in (ev_eng_late, ev_eng_early, ev_esp):
+        session.add(Prediction(event_id=ev.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.65, "draw": 0.20, "away": 0.15}))
+        session.add(Prediction(event_id=ev.id, model_run_id=run.id, market="total_goals", prediction_json={"expected": 2.4, "over_15": 0.72, "over_25": 0.45, "over_35": 0.24}))
+
+    # En Premier League: dos picks de Stake 4 a distintas horas (14:00 vs 20:00) y uno de Stake 5 a las 20:00
+    # Orden esperado dentro de Premier League: Stake 5 (20:00) -> Stake 4 (14:00) -> Stake 4 (20:00)
+    session.add_all(
+        [
+            PaperPick(
+                event_id=ev_eng_late.id, model_run_id=run.id, market="total_goals", selection="under_35",
+                selection_label="Total - 3.5 goles", odds_key="odds_total_under_35", odds_source="oddspapi_pinnacle",
+                model_prob=0.76, market_odds=1.52, market_fair_prob=0.65, edge=0.11, ev=0.155,
+                stake_kelly=5.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending",
+            ),
+            PaperPick(
+                event_id=ev_eng_late.id, model_run_id=run.id, market="1x2", selection="home",
+                selection_label="Gana Arsenal", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+                model_prob=0.65, market_odds=1.78, market_fair_prob=0.56, edge=0.09, ev=0.157,
+                stake_kelly=4.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending",
+            ),
+            PaperPick(
+                event_id=ev_eng_early.id, model_run_id=run.id, market="1x2", selection="home",
+                selection_label="Gana Liverpool", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+                model_prob=0.70, market_odds=1.65, market_fair_prob=0.60, edge=0.10, ev=0.155,
+                stake_kelly=4.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending",
+            ),
+            PaperPick(
+                event_id=ev_esp.id, model_run_id=run.id, market="1x2", selection="home",
+                selection_label="Gana Barcelona", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+                model_prob=0.72, market_odds=1.58, market_fair_prob=0.62, edge=0.10, ev=0.1376,
+                stake_kelly=4.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending",
+            ),
+        ]
+    )
+    session.commit()
+
+    out_html = tmp_path / "dash_ux.html"
+    _, data = render_dashboard_html(session, output_path=out_html, days_ahead=3, today=today)
+    html = out_html.read_text(encoding="utf-8")
+
+    # 1. Agrupación por liga y orden interno: stake desc -> hora asc
+    eng_grp = next(g for g in data["active_picks_by_league"] if g["name"] == "Premier League")
+    assert [p["selection_label"] for p in eng_grp["picks"]] == [
+        "Total - 3.5 goles",  # Stake 5 (20:00 UTC)
+        "Gana Liverpool",     # Stake 4 (14:00 UTC — más temprano)
+        "Gana Arsenal",       # Stake 4 (20:00 UTC — más tarde)
+    ]
+
+    # 2. Combinadas sugeridas generadas sobre partidos distintos con probabilidad y EV verificables
+    today_parlays = data["suggested_parlays"]["today"]
+    assert len(today_parlays) >= 2
+    for cb in today_parlays:
+        assert len(set(cb["event_ids"])) == cb["n_legs"]
+        assert cb["ev"] > 0.05
+        assert cb["joint_prob"] == pytest.approx(
+            float(cb["legs"][0]["model_prob"]) * float(cb["legs"][1]["model_prob"])
+            * (float(cb["legs"][2]["model_prob"]) if cb["n_legs"] == 3 else 1.0),
+            abs=1e-3,
+        )
+
+    # 3. Mejoras UX presentes en HTML y desplegable viejo eliminado
+    assert 'id="detail-expand-btn"' in html
+    assert 'id="detail-close-btn"' in html
+    assert 'data-radar-league-group="Premier League"' in html
+    assert 'id="suggested-parlays-section"' in html
+    assert 'id="combo-match-list"' in html
+    assert 'id="combo-match-search"' in html
+    assert 'id="parlay-verdict-box"' in html
+    assert 'id="combo-match-select"' not in html
+
+
+def test_suggested_parlays_strictly_doubles_and_many_plus_match_sgp_rendering(tmp_path: Path):
+    """Verifica máximo 2 partidos y >3 sugerencias en combinadas multi-partido + SGP por partido en el dashboard."""
+    from src.core.dashboard.generator import render_dashboard_html
+    from src.core.db.models import Event, EventStat, League, ModelRun, Participant, Prediction, Sport
+    from src.core.evals.picks import build_suggested_parlays
+
+    # 1. Combinadas multi-partido: 6 partidos con valor => >3 sugerencias y estrictamente n_legs == 2
+    synthetic_picks = [
+        {
+            "event_id": i,
+            "status": "pending",
+            "market": "1x2",
+            "market_label": "1X2",
+            "selection": "home",
+            "selection_label": f"Gana Equipo {i}",
+            "match": f"Equipo {i} vs Rival {i}",
+            "model_prob": 0.68 + (i % 3) * 0.03,
+            "market_odds": 1.65 + (i % 2) * 0.12,
+            "ev": 0.14 + (i % 3) * 0.03,
+            "stake_kelly": 4.0,
+            "context_multiplier": 1.0,
+            "league_name": "Premier League",
+            "league_badge": "ENG",
+            "league_hue": 210,
+            "is_today": True,
+            "kickoff_cot": "14:00",
+            "date_short_es": "05 Dic",
+        }
+        for i in range(1, 7)
+    ]
+    combos = build_suggested_parlays(synthetic_picks)
+    assert len(combos) > 3
+    assert len(combos) <= 15
+    for cb in combos:
+        assert cb["n_legs"] == 2
+        assert len(cb["legs"]) == 2
+        assert len(set(cb["event_ids"])) == 2
+        assert cb["ev"] >= 0.08
+
+    # 2. Dashboard con evento + cuotas reales: genera best_sgp_pick por partido y lo renderiza en HTML
+    session = _make_memory_session()
+    sp = Sport(code="football", name="Football")
+    session.add(sp)
+    session.flush()
+    lg = League(sport_id=sp.id, code="ENG-Premier League", name="Premier League", country="England")
+    session.add(lg)
+    session.flush()
+    t1 = Participant(sport_id=sp.id, canonical_name="Arsenal")
+    t2 = Participant(sport_id=sp.id, canonical_name="Everton")
+    session.add_all([t1, t2])
+    session.flush()
+    run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v1")
+    session.add(run)
+    session.flush()
+
+    today = date(2026, 12, 5)
+    ev = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=today, event_datetime_utc=datetime(2026, 12, 5, 19, 0, tzinfo=timezone.utc),
+        home_id=t1.id, away_id=t2.id, status="scheduled",
+    )
+    session.add(ev)
+    session.flush()
+
+    session.add_all([
+        Prediction(event_id=ev.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.60, "draw": 0.23, "away": 0.17}),
+        Prediction(event_id=ev.id, model_run_id=run.id, market="btts", prediction_json={"yes": 0.50, "no": 0.50}),
+        Prediction(event_id=ev.id, model_run_id=run.id, market="total_goals", prediction_json={"expected": 2.75, "over_15": 0.80, "over_25": 0.54, "over_35": 0.29}),
+        Prediction(event_id=ev.id, model_run_id=run.id, market="home_goals", prediction_json={"expected": 1.80, "over_05": 0.84, "over_15": 0.55, "over_25": 0.26}),
+        Prediction(event_id=ev.id, model_run_id=run.id, market="away_goals", prediction_json={"expected": 0.95, "over_05": 0.60, "over_15": 0.24, "over_25": 0.07}),
+    ])
+    pre_ts = datetime(2026, 12, 5, 10, 0, tzinfo=timezone.utc)
+    odds_rows = [
+        ("odds_1x2_home", 2.05), ("odds_1x2_draw", 3.55), ("odds_1x2_away", 3.70),
+        ("odds_btts_yes", 1.92), ("odds_btts_no", 1.92),
+        ("odds_total_over_15", 1.38), ("odds_total_under_15", 3.10),
+        ("odds_total_over_25", 2.02), ("odds_total_under_25", 1.84),
+        ("odds_total_over_35", 3.60), ("odds_total_under_35", 1.30),
+    ]
+    for k, v in odds_rows:
+        session.add(EventStat(event_id=ev.id, side="match", category="odds", metric_name=k, metric_value=v, source="oddspapi_pinnacle", recorded_at_utc=pre_ts))
+    session.commit()
+
+    out_html = tmp_path / "dash_sgp.html"
+    _, data = render_dashboard_html(session, output_path=out_html, days_ahead=3, today=today)
+    html = out_html.read_text(encoding="utf-8")
+
+    sgp_pick = data["matches"][0]["best_sgp_pick"]
+    assert sgp_pick is not None
+    assert 0.45 <= sgp_pick["joint_prob"] <= 0.78
+    assert sgp_pick["edge"] >= 0.03
+    assert len(data["suggested_match_sgps"]["today"]) == 1
+    assert "COMBINADA SUGERIDA DEL PARTIDO" in html
+    assert "open-sgp-combo-btn" in html
+    assert 'id="suggested-parlays-mode"' in html
+    assert 'id="suggested-parlays-more-btn"' in html
+    assert "SUGGESTED_MATCH_SGPS" in html
+    assert "window.__loadSingleMatchSgp" in html
+
+
+
 
 
 

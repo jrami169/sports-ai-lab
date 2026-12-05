@@ -364,6 +364,290 @@ def suggest_dynamic_sgp_combos(
     return selected
 
 
+def _odds_key_to_leg(odds_key: str) -> tuple[str, str] | None:
+    """Mapea una clave de cuota (`odds_*`) al par canónico `(market, selection)` de la matriz."""
+    if not odds_key:
+        return None
+    if odds_key.startswith("odds_1x2_"):
+        return ("1x2", odds_key[len("odds_1x2_"):])
+    if odds_key.startswith("odds_dc_"):
+        return ("double_chance", odds_key[len("odds_dc_"):])
+    if odds_key.startswith("odds_btts_"):
+        return ("btts", odds_key[len("odds_btts_"):])
+    if odds_key.startswith("odds_total_"):
+        return ("total_goals", odds_key[len("odds_total_"):])
+    if odds_key.startswith("odds_home_"):
+        return ("home_goals", odds_key[len("odds_home_"):])
+    if odds_key.startswith("odds_away_"):
+        return ("away_goals", odds_key[len("odds_away_"):])
+    return None
+
+
+def _extract_market_fair_map(value_tables: dict[str, Any] | None) -> dict[tuple[str, str], dict[str, Any]]:
+    """Extrae un índice `(market, selection) -> fila_de_valor` para las selecciones con `market_fair_prob` real."""
+    mkt_map: dict[tuple[str, str], dict[str, Any]] = {}
+    if not isinstance(value_tables, dict):
+        return mkt_map
+    for tbl in value_tables.values():
+        if not isinstance(tbl, dict):
+            continue
+        for row in tbl.get("rows") or []:
+            if not isinstance(row, dict):
+                continue
+            fp = row.get("market_fair_prob")
+            if fp is None:
+                continue
+            try:
+                fp_f = float(fp)
+            except (TypeError, ValueError):
+                continue
+            if not (0.005 <= fp_f <= 0.995):
+                continue
+            leg = _odds_key_to_leg(str(row.get("odds_key") or ""))
+            if leg is not None:
+                mkt_map[leg] = row
+
+    # Derivar Doble Oportunidad sin vig desde 1X2 si faltara en value_tables
+    if all(("1x2", s) in mkt_map for s in ("home", "draw", "away")):
+        ph = float(mkt_map[("1x2", "home")]["market_fair_prob"])
+        pd = float(mkt_map[("1x2", "draw")]["market_fair_prob"])
+        pa = float(mkt_map[("1x2", "away")]["market_fair_prob"])
+        mp_h = float(mkt_map[("1x2", "home")].get("model_prob") or ph)
+        mp_d = float(mkt_map[("1x2", "draw")].get("model_prob") or pd)
+        mp_a = float(mkt_map[("1x2", "away")].get("model_prob") or pa)
+        for sel, fp_dc, mp_dc in (
+            ("1x", min(ph + pd, 0.995), min(mp_h + mp_d, 0.995)),
+            ("2x", min(pd + pa, 0.995), min(mp_d + mp_a, 0.995)),
+            ("12", min(ph + pa, 0.995), min(mp_h + mp_a, 0.995)),
+        ):
+            if ("double_chance", sel) not in mkt_map:
+                mkt_map[("double_chance", sel)] = {
+                    "market_fair_prob": round(fp_dc, 5),
+                    "model_prob": round(mp_dc, 5),
+                    "edge": round(mp_dc - fp_dc, 5),
+                    "source": "1x2_derived",
+                }
+    return mkt_map
+
+
+def _build_market_fair_matrix(
+    model_matrix: np.ndarray,
+    mkt_map: dict[tuple[str, str], dict[str, Any]],
+    expected_goals: dict[str, Any] | None = None,
+) -> np.ndarray | None:
+    """Proyecta la matriz del modelo sobre los marginales sin vig del mercado real vía IPF.
+
+    Conserva la estructura de correlación bivariada del partido mientras alinea 1X2, BTTS
+    y Goles Totales al consenso no-vig del mercado para estimar `market_joint_prob` sin
+    inventar cuotas de casas de apuestas.
+    """
+    p_1x2: tuple[float, float, float] | None = None
+    if all(("1x2", s) in mkt_map for s in ("home", "draw", "away")):
+        p_1x2 = (
+            float(mkt_map[("1x2", "home")]["market_fair_prob"]),
+            float(mkt_map[("1x2", "draw")]["market_fair_prob"]),
+            float(mkt_map[("1x2", "away")]["market_fair_prob"]),
+        )
+    p_btts = (
+        float(mkt_map[("btts", "yes")]["market_fair_prob"])
+        if ("btts", "yes") in mkt_map
+        else None
+    )
+    p_o15 = (
+        float(mkt_map[("total_goals", "over_15")]["market_fair_prob"])
+        if ("total_goals", "over_15") in mkt_map
+        else None
+    )
+    p_o25 = (
+        float(mkt_map[("total_goals", "over_25")]["market_fair_prob"])
+        if ("total_goals", "over_25") in mkt_map
+        else None
+    )
+    p_o35 = (
+        float(mkt_map[("total_goals", "over_35")]["market_fair_prob"])
+        if ("total_goals", "over_35") in mkt_map
+        else None
+    )
+
+    if p_1x2 is None and p_btts is None and p_o25 is None:
+        return None
+
+    eg = expected_goals or {}
+    exp_h = float(eg.get("home") or 1.4)
+    exp_a = float(eg.get("away") or 1.1)
+
+    return calibrate_score_matrix_ipf(
+        exp_home=exp_h,
+        exp_away=exp_a,
+        p_1x2=p_1x2,
+        p_btts=p_btts,
+        p_over_15=p_o15,
+        p_over_25=p_o25,
+        p_over_35=p_o35,
+        base_grid=np.asarray(model_matrix, dtype=float),
+    )
+
+
+def suggest_best_value_sgp_pick(
+    matrix: np.ndarray | None,
+    value_tables: dict[str, Any] | None,
+    home_name: str,
+    away_name: str,
+    *,
+    expected_goals: dict[str, Any] | None = None,
+    min_prob: float = 0.45,
+    max_prob: float = 0.78,
+    min_edge: float = 0.03,
+    min_fair_ev: float = 0.05,
+    min_leg_edge: float = -0.015,
+) -> dict[str, Any] | None:
+    """Encuentra la mejor combinada de 2 selecciones dentro del MISMO partido (probabilidad + valor).
+
+    Evalúa pares realistas de Bet Builder usando:
+    - `joint_prob` exacta (correlacionada) desde la matriz IPF 7×7 del modelo.
+    - `market_joint_prob` estimada desde la matriz IPF proyectada sobre las probabilidades
+      sin vig reales del mercado (`value_tables`), acotada por las cotas exactas de Fréchet.
+    - Optimiza `(joint_prob ** 1.8) * fair_ev`, exigiendo prob. jugable (`min_prob..max_prob`),
+      aporte real de la segunda leg (`min_single - joint_prob >= 0.04`), y ventaja real
+      contra el mercado sin vig (`edge >= min_edge` y `fair_ev >= min_fair_ev`).
+    Retorna `None` con honestidad si ningún par del partido ofrece valor real verificable.
+    """
+    if matrix is None:
+        return None
+    mat = np.asarray(matrix, dtype=float)
+    if mat.ndim != 2 or mat.sum() <= 0:
+        return None
+    mat = mat / float(mat.sum())
+
+    mkt_map = _extract_market_fair_map(value_tables)
+    if len(mkt_map) < 2:
+        return None
+    market_mat = _build_market_fair_matrix(mat, mkt_map, expected_goals=expected_goals)
+    if market_mat is None:
+        return None
+
+    result_legs = [
+        ("double_chance", "1x"),
+        ("double_chance", "2x"),
+        ("double_chance", "12"),
+        ("1x2", "home"),
+        ("1x2", "away"),
+    ]
+    goal_btts_legs = [
+        ("total_goals", "over_15"),
+        ("total_goals", "over_25"),
+        ("total_goals", "under_35"),
+        ("total_goals", "under_25"),
+        ("btts", "yes"),
+        ("btts", "no"),
+    ]
+    team_legs = [
+        ("home_goals", "over_05"),
+        ("home_goals", "over_15"),
+        ("home_goals", "under_15"),
+        ("away_goals", "over_05"),
+        ("away_goals", "over_15"),
+        ("away_goals", "under_15"),
+    ]
+
+    candidate_pairs: list[tuple[tuple[str, str], tuple[str, str]]] = []
+    for r_leg in result_legs:
+        for g_leg in goal_btts_legs + team_legs:
+            candidate_pairs.append((r_leg, g_leg))
+    for b_sel in ("yes", "no"):
+        for t_sel in ("over_25", "under_25", "under_35"):
+            candidate_pairs.append((("btts", b_sel), ("total_goals", t_sel)))
+
+    best: dict[str, Any] | None = None
+    best_score = -1.0
+
+    for leg1, leg2 in candidate_pairs:
+        row1 = mkt_map.get(leg1)
+        row2 = mkt_map.get(leg2)
+        if row1 is None or row2 is None:
+            continue
+
+        fp1 = float(row1["market_fair_prob"])
+        fp2 = float(row2["market_fair_prob"])
+        edge1 = float(row1["edge"]) if row1.get("edge") is not None else (float(row1.get("model_prob") or fp1) - fp1)
+        edge2 = float(row2["edge"]) if row2.get("edge") is not None else (float(row2.get("model_prob") or fp2) - fp2)
+        if edge1 < min_leg_edge or edge2 < min_leg_edge:
+            continue
+
+        ev_model = evaluate_sgp_combo(mat, [leg1, leg2])
+        if ev_model["is_contradictory"] or ev_model["is_redundant"]:
+            continue
+
+        jp = float(ev_model["joint_prob"])
+        if not (min_prob <= jp <= max_prob):
+            continue
+
+        min_single = min(float(lg["prob"]) for lg in ev_model["legs"])
+        if (min_single - jp) < 0.04:
+            continue
+
+        ev_mkt = evaluate_sgp_combo(market_mat, [leg1, leg2])
+        if ev_mkt["is_contradictory"]:
+            continue
+        mkt_jp = float(ev_mkt["joint_prob"])
+
+        # Ajuste marginal exacto si alguna leg (ej. goles de equipo o línea no anclada en IPF) difiere del consenso no-vig
+        for idx_l, (leg_k, target_fp) in enumerate(((leg1, fp1), (leg2, fp2))):
+            ev_mkt_leg_p = float(ev_mkt["legs"][idx_l]["prob"])
+            if ev_mkt_leg_p > 1e-4 and abs(ev_mkt_leg_p - target_fp) > 0.015:
+                mkt_jp *= target_fp / ev_mkt_leg_p
+
+        # Cotas exactas de Fréchet para coherencia probabilística estricta
+        frechet_lo = max(0.01, fp1 + fp2 - 1.0)
+        frechet_hi = min(0.98, fp1, fp2)
+        mkt_jp = float(np.clip(mkt_jp, frechet_lo, frechet_hi))
+
+        sgp_edge = jp - mkt_jp
+        fair_ev = (jp / mkt_jp) - 1.0 if mkt_jp > 1e-4 else 0.0
+        if sgp_edge < min_edge or fair_ev < min_fair_ev:
+            continue
+
+        opt_score = (jp ** 1.8) * fair_ev
+        if opt_score > best_score:
+            best_score = opt_score
+            lbl1 = _leg_label(leg1[0], leg1[1], home_name, away_name)
+            lbl2 = _leg_label(leg2[0], leg2[1], home_name, away_name)
+            fair_odds = round(1.0 / jp, 2)
+            min_value_odds = round(1.03 / jp, 2)
+            if jp >= 0.62:
+                profile = "Alta Prob. + Valor"
+                profile_tone = "ok"
+            elif jp >= 0.52:
+                profile = "Equilibrada + Valor"
+                profile_tone = "accent"
+            else:
+                profile = "Valor Alto"
+                profile_tone = "warn"
+            best = {
+                "label": f"{lbl1} + {lbl2}",
+                "legs": [[leg1[0], leg1[1]], [leg2[0], leg2[1]]],
+                "leg_labels": [lbl1, lbl2],
+                "leg_probs": [
+                    round(float(ev_model["legs"][0]["prob"]), 4),
+                    round(float(ev_model["legs"][1]["prob"]), 4),
+                ],
+                "joint_prob": round(jp, 4),
+                "market_joint_prob": round(mkt_jp, 4),
+                "edge": round(sgp_edge, 4),
+                "fair_ev": round(fair_ev, 4),
+                "fair_odds": fair_odds,
+                "min_value_odds": min_value_odds,
+                "opt_score": round(opt_score, 5),
+                "correlation_ratio": ev_model["correlation_ratio"],
+                "profile": profile,
+                "profile_tone": profile_tone,
+                "top_winning_scores": ev_model["top_winning_scores"][:3],
+                "top_losing_scores": ev_model["top_losing_scores"][:2],
+            }
+
+    return best
+
+
 def matrix_from_predictions_dict(m_preds: dict[str, dict[str, Any]]) -> np.ndarray | None:
     """Recupera la matriz `score_matrix` sellada o la calibra al vuelo con IPF desde `m_preds`."""
     sm = m_preds.get("score_matrix")

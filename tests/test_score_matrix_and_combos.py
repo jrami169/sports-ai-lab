@@ -9,6 +9,7 @@ from src.core.evals.score_matrix import (
     calibrate_score_matrix_ipf,
     evaluate_sgp_combo,
     matrix_from_predictions_dict,
+    suggest_best_value_sgp_pick,
     suggest_dynamic_sgp_combos,
 )
 
@@ -112,3 +113,95 @@ def test_matrix_from_predictions_dict_fallback():
     mat = matrix_from_predictions_dict(preds)
     assert mat is not None and mat.shape == (7, 7)
     assert float(mat.sum()) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_suggest_best_value_sgp_pick_optimizes_prob_and_value():
+    """Encuentra una combinada de 2 legs por partido con alta prob. exacta y ventaja real sobre mercado s/vig."""
+    mat = calibrate_score_matrix_ipf(
+        exp_home=1.75,
+        exp_away=0.95,
+        p_1x2=(0.58, 0.24, 0.18),
+        p_btts=0.50,
+        p_over_15=0.78,
+        p_over_25=0.52,
+        p_over_35=0.28,
+    )
+    # Mercado sin vig subestima al local y los goles totales respecto al modelo
+    value_tables = {
+        "1x2": {
+            "rows": [
+                {"odds_key": "odds_1x2_home", "model_prob": 0.58, "market_fair_prob": 0.48, "edge": 0.10},
+                {"odds_key": "odds_1x2_draw", "model_prob": 0.24, "market_fair_prob": 0.26, "edge": -0.02},
+                {"odds_key": "odds_1x2_away", "model_prob": 0.18, "market_fair_prob": 0.26, "edge": -0.08},
+            ]
+        },
+        "btts": {
+            "rows": [
+                {"odds_key": "odds_btts_yes", "model_prob": 0.50, "market_fair_prob": 0.50, "edge": 0.0},
+                {"odds_key": "odds_btts_no", "model_prob": 0.50, "market_fair_prob": 0.50, "edge": 0.0},
+            ]
+        },
+        "total_goals": {
+            "rows": [
+                {"odds_key": "odds_total_over_15", "model_prob": 0.78, "market_fair_prob": 0.72, "edge": 0.06},
+                {"odds_key": "odds_total_under_15", "model_prob": 0.22, "market_fair_prob": 0.28, "edge": -0.06},
+                {"odds_key": "odds_total_over_25", "model_prob": 0.52, "market_fair_prob": 0.48, "edge": 0.04},
+                {"odds_key": "odds_total_under_25", "model_prob": 0.48, "market_fair_prob": 0.52, "edge": -0.04},
+                {"odds_key": "odds_total_over_35", "model_prob": 0.28, "market_fair_prob": 0.26, "edge": 0.02},
+                {"odds_key": "odds_total_under_35", "model_prob": 0.72, "market_fair_prob": 0.74, "edge": -0.02},
+            ]
+        },
+    }
+
+    sgp = suggest_best_value_sgp_pick(
+        mat, value_tables, "Arsenal", "Everton", expected_goals={"home": 1.75, "away": 0.95}
+    )
+    assert sgp is not None
+    assert len(sgp["legs"]) == 2
+    assert 0.45 <= sgp["joint_prob"] <= 0.78
+    assert sgp["edge"] >= 0.03
+    assert sgp["fair_ev"] >= 0.05
+    assert sgp["min_value_odds"] > sgp["fair_odds"]
+    ev_exact = evaluate_sgp_combo(mat, [(l[0], l[1]) for l in sgp["legs"]])
+    assert not ev_exact["is_contradictory"]
+    assert not ev_exact["is_redundant"]
+    assert sgp["joint_prob"] == pytest.approx(ev_exact["joint_prob"], abs=1e-3)
+
+
+def test_suggest_best_value_sgp_pick_returns_none_when_no_market_edge():
+    """Si el mercado sin vig coincide con el modelo en todos los mercados, debe devolver None sin inventar valor."""
+    mat = calibrate_score_matrix_ipf(
+        exp_home=1.45,
+        exp_away=1.15,
+        p_1x2=(0.45, 0.27, 0.28),
+        p_btts=0.52,
+        p_over_15=0.75,
+        p_over_25=0.49,
+        p_over_35=0.25,
+    )
+    value_tables = {
+        "1x2": {
+            "rows": [
+                {"odds_key": "odds_1x2_home", "model_prob": 0.45, "market_fair_prob": 0.45, "edge": 0.0},
+                {"odds_key": "odds_1x2_draw", "model_prob": 0.27, "market_fair_prob": 0.27, "edge": 0.0},
+                {"odds_key": "odds_1x2_away", "model_prob": 0.28, "market_fair_prob": 0.28, "edge": 0.0},
+            ]
+        },
+        "btts": {
+            "rows": [
+                {"odds_key": "odds_btts_yes", "model_prob": 0.52, "market_fair_prob": 0.52, "edge": 0.0},
+                {"odds_key": "odds_btts_no", "model_prob": 0.48, "market_fair_prob": 0.48, "edge": 0.0},
+            ]
+        },
+        "total_goals": {
+            "rows": [
+                {"odds_key": "odds_total_over_15", "model_prob": 0.75, "market_fair_prob": 0.75, "edge": 0.0},
+                {"odds_key": "odds_total_under_15", "model_prob": 0.25, "market_fair_prob": 0.25, "edge": 0.0},
+                {"odds_key": "odds_total_over_25", "model_prob": 0.49, "market_fair_prob": 0.49, "edge": 0.0},
+                {"odds_key": "odds_total_under_25", "model_prob": 0.51, "market_fair_prob": 0.51, "edge": 0.0},
+                {"odds_key": "odds_total_over_35", "model_prob": 0.25, "market_fair_prob": 0.25, "edge": 0.0},
+                {"odds_key": "odds_total_under_35", "model_prob": 0.75, "market_fair_prob": 0.75, "edge": 0.0},
+            ]
+        },
+    }
+    assert suggest_best_value_sgp_pick(mat, value_tables, "Team A", "Team B") is None

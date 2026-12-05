@@ -13,7 +13,11 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.core.db.session import init_db, session_scope
-from src.core.evals.picks import generate_and_seal_paper_picks, summarize_paper_trading
+from src.core.evals.picks import (
+    generate_and_seal_paper_picks,
+    prune_redundant_pending_picks,
+    summarize_paper_trading,
+)
 
 
 def main() -> None:
@@ -28,6 +32,11 @@ def main() -> None:
         action="store_true",
         help="Generar picks también para partidos de hoy ya iniciados o terminados usando sus predicciones/cuotas pre-partido guardadas.",
     )
+    parser.add_argument(
+        "--prune-overlaps",
+        action="store_true",
+        help="Limpia picks pendientes sobrepuestos o >4 en partidos aún no iniciados antes de generar nuevos.",
+    )
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -35,6 +44,13 @@ def main() -> None:
     ref_today = date.fromisoformat(args.date) if args.date else None
 
     with session_scope() as session:
+        if args.prune_overlaps:
+            prune_res = prune_redundant_pending_picks(session, sport_code=args.sport)
+            print(
+                f"Limpieza pre-partido: eventos_revisados={prune_res.get('events_checked', 0)} | "
+                f"eventos_ajustados={prune_res.get('events_pruned', 0)} | "
+                f"picks_sobrepuestos_eliminados={prune_res.get('picks_removed', 0)}"
+            )
         res = generate_and_seal_paper_picks(
             session,
             sport_code=args.sport,
