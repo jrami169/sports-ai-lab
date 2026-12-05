@@ -1416,14 +1416,19 @@ def test_suggested_parlays_strictly_doubles_and_many_plus_match_sgp_rendering(tm
 
     sgp_pick = data["matches"][0]["best_sgp_pick"]
     assert sgp_pick is not None
-    assert 0.45 <= sgp_pick["joint_prob"] <= 0.78
-    assert sgp_pick["edge"] >= 0.03
-    assert len(data["suggested_match_sgps"]["today"]) == 1
-    assert "COMBINADA SUGERIDA DEL PARTIDO" in html
+    assert 0.54 <= sgp_pick["joint_prob"] <= 0.78
+    assert sgp_pick["edge"] >= 0.05
+    assert sgp_pick["fair_ev"] >= 0.09
+    # Integrada como pick sugerido dentro de active_picks_by_league y en el detalle del partido (no sección aparte)
+    sgp_in_picks = [p for p in data["active_picks"] if p.get("is_sgp")]
+    assert len(sgp_in_picks) == 1
+    assert sgp_in_picks[0]["tier"] == "sgp"
+    assert "PICK COMBINADO" in html
+    assert "⚡ Combinada Partido" in html
+    assert 'data-rtier="sgp"' in html
     assert "open-sgp-combo-btn" in html
-    assert 'id="suggested-parlays-mode"' in html
     assert 'id="suggested-parlays-more-btn"' in html
-    assert "SUGGESTED_MATCH_SGPS" in html
+    assert 'id="suggested-parlays-mode"' not in html
     assert "window.__loadSingleMatchSgp" in html
 
 

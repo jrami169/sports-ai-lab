@@ -158,9 +158,10 @@ def test_suggest_best_value_sgp_pick_optimizes_prob_and_value():
     )
     assert sgp is not None
     assert len(sgp["legs"]) == 2
-    assert 0.45 <= sgp["joint_prob"] <= 0.78
-    assert sgp["edge"] >= 0.03
-    assert sgp["fair_ev"] >= 0.05
+    assert 0.54 <= sgp["joint_prob"] <= 0.78
+    assert sgp["edge"] >= 0.05
+    assert sgp["fair_ev"] >= 0.09
+    assert 1.0 <= sgp["stake_kelly"] <= 3.0
     assert sgp["min_value_odds"] > sgp["fair_odds"]
     ev_exact = evaluate_sgp_combo(mat, [(l[0], l[1]) for l in sgp["legs"]])
     assert not ev_exact["is_contradictory"]

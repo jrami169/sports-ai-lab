@@ -771,6 +771,60 @@ def collect_dashboard_data(
             if score_mat is not None
             else None
         )
+        if best_sgp_pick is not None:
+            all_active_picks.append(
+                {
+                    "id": -eid,
+                    "event_id": eid,
+                    "event_date": ev_date_str,
+                    "date_short_es": date_meta["short_label"],
+                    "kickoff_cot": kickoff_cot,
+                    "kickoff_sort_key": kickoff_sort_key,
+                    "is_today": is_today,
+                    "league_name": lg_name,
+                    "league_code": lg_code_str,
+                    "league_country": lg_country_str,
+                    "league_badge": lg_badge_str,
+                    "league_hue": lg_hue_val,
+                    "home_name": home_name_str,
+                    "away_name": away_name_str,
+                    "home_monogram": h_mono,
+                    "away_monogram": a_mono,
+                    "home_hue": h_hue,
+                    "away_hue": a_hue,
+                    "home_logo": h_logo,
+                    "away_logo": a_logo,
+                    "match": f"{home_name_str} vs {away_name_str}",
+                    "pick_rank": 99,
+                    "is_principal": False,
+                    "is_sgp": True,
+                    "tier": "sgp",
+                    "confidence_label": classify_confidence_label(float(best_sgp_pick["stake_kelly"])),
+                    "market": "sgp_2",
+                    "market_label": "Combinada Partido",
+                    "selection": "sgp_2",
+                    "selection_label": best_sgp_pick["label"],
+                    "odds_source": "market_fair_ipf",
+                    "model_prob": float(best_sgp_pick["joint_prob"]),
+                    "market_odds": float(best_sgp_pick["fair_odds"]),
+                    "min_value_odds": float(best_sgp_pick["min_value_odds"]),
+                    "market_fair_prob": float(best_sgp_pick["market_joint_prob"]),
+                    "edge": float(best_sgp_pick["edge"]),
+                    "ev": float(best_sgp_pick["fair_ev"]),
+                    "stake_kelly": float(best_sgp_pick["stake_kelly"]),
+                    "stake_bars": int(best_sgp_pick["stake_bars"]),
+                    "stake_flat": 1.0,
+                    "context_multiplier": 1.0,
+                    "context_note": None,
+                    "status": "suggested",
+                    "pnl_kelly": None,
+                    "pnl_flat": None,
+                    "sgp_legs": best_sgp_pick["legs"],
+                    "sgp_profile": best_sgp_pick["profile"],
+                    "sgp_profile_tone": best_sgp_pick["profile_tone"],
+                    "top_winning_scores": best_sgp_pick["top_winning_scores"],
+                }
+            )
         score_mat_list = (
             [[round(float(x), 5) for x in r_row] for r_row in score_mat]
             if score_mat is not None
@@ -931,7 +985,7 @@ def collect_dashboard_data(
         key=lambda x: (
             -float(x["stake_kelly"]),
             x["kickoff_sort_key"],
-            not x["is_principal"],
+            0 if x["is_principal"] else (2 if x.get("is_sgp") else 1),
             -(x["ev"] or 0.0),
             x["event_id"],
             x["id"],
@@ -974,7 +1028,7 @@ def collect_dashboard_data(
             key=lambda x: (
                 -float(x["stake_kelly"]),
                 x["kickoff_sort_key"],
-                not x["is_principal"],
+                0 if x["is_principal"] else (2 if x.get("is_sgp") else 1),
                 -(x["ev"] or 0.0),
                 x["event_id"],
                 x["id"],
@@ -1061,9 +1115,10 @@ def collect_dashboard_data(
     # Resumen lateral para la pestaña Picks y Stake (distribución por liga y nivel de confianza)
     total_active_stake = round(sum(float(p["stake_kelly"]) for p in all_active_picks), 2)
     principal_active_picks = [p for p in all_active_picks if p["is_principal"]]
-    secondary_active_picks = [p for p in all_active_picks if not p["is_principal"]]
+    secondary_active_picks = [p for p in all_active_picks if p.get("tier") == "secundario"]
+    sgp_active_picks = [p for p in all_active_picks if p.get("tier") == "sgp"]
     principal_active_stake = round(sum(float(p["stake_kelly"]) for p in principal_active_picks), 2)
-    secondary_active_stake = round(sum(float(p["stake_kelly"]) for p in secondary_active_picks), 2)
+    secondary_active_stake = round(sum(float(p["stake_kelly"]) for p in secondary_active_picks + sgp_active_picks), 2)
 
     league_stake_map: dict[str, dict[str, Any]] = {}
     conf_stake_map: dict[str, dict[str, Any]] = {

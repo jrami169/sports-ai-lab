@@ -2402,6 +2402,7 @@
     }
     .pick-ticket.is-principal { border-left-color: var(--amber); }
     .pick-ticket.is-secondary { border-left-color: var(--brand); }
+    .pick-ticket.is-sgp { border-left-color: var(--green); }
 
     .ticket-match-col {
       display: flex;
@@ -3975,6 +3976,8 @@
                   <div class="row-tags">
                     {% if m.principal_pick %}
                       <span class="mini-tag pick" title="Pick Principal: {{ m.principal_pick.selection_label }} ({{ m.principal_pick.stake_kelly|round(0)|int }}% del bank)">★ {{ m.principal_pick.stake_kelly|round(0)|int }} u</span>
+                    {% elif m.best_sgp_pick %}
+                      <span class="mini-tag val" title="Pick Combinado del Partido: {{ m.best_sgp_pick.label }}">⚡ SGP</span>
                     {% elif m.has_value %}
                       <span class="mini-tag val">VALOR</span>
                     {% endif %}
@@ -4106,9 +4109,10 @@
             </div>
 
             <!-- Sub-pestañas internas del partido -->
+            {% set total_match_picks = (m.picks|length) + (1 if m.best_sgp_pick else 0) %}
             <div class="detail-tabs" role="tablist">
               <button type="button" class="detail-tab-btn active" data-dtab="summary" role="tab">
-                Resumen{% if m.picks %} <span class="dtab-badge">{{ m.picks|length }}</span>{% endif %}
+                Resumen{% if total_match_picks %} <span class="dtab-badge">{{ total_match_picks }}</span>{% endif %}
               </button>
               <button type="button" class="detail-tab-btn" data-dtab="markets" role="tab">
                 6 Mercados{% if m.value_hits %} <span class="dtab-badge">{{ m.value_hits|length }}</span>{% endif %}
@@ -4121,16 +4125,25 @@
             <div class="detail-pane-body">
               <!-- SUB-TAB 1: RESUMEN Y PICKS -->
               <div class="detail-subpanel active" data-dpanel="summary">
-                {% if m.principal_pick %}
-                {% set pp = m.principal_pick %}
+                {% if m.principal_pick or m.best_sgp_pick %}
                 <div class="picks-box">
                   <div class="picks-box-head">
                     <span>
-                      1 Pick Principal{% if m.secondary_picks %} + {{ m.secondary_picks|length }} Secundario{{ 's' if m.secondary_picks|length > 1 else '' }}{% endif %}
+                      {% if m.principal_pick %}
+                        1 Pick Principal{% if m.secondary_picks %} + {{ m.secondary_picks|length }} Secundario{{ 's' if m.secondary_picks|length > 1 else '' }}{% endif %}{% if m.best_sgp_pick %} + 1 Combinada{% endif %}
+                      {% else %}
+                        1 Pick Combinado Sugerido (Mismo Partido)
+                      {% endif %}
                     </span>
-                    <span class="num">Stake total partido: <strong>{{ m.kelly_exposure|round(0)|int }} u</strong></span>
+                    {% if m.principal_pick %}
+                      <span class="num">Stake picks simples: <strong>{{ m.kelly_exposure|round(0)|int }} u</strong></span>
+                    {% elif m.best_sgp_pick %}
+                      <span class="num">Stake sugerido: <strong>{{ m.best_sgp_pick.stake_kelly|round(0)|int }} u</strong></span>
+                    {% endif %}
                   </div>
 
+                  {% if m.principal_pick %}
+                  {% set pp = m.principal_pick %}
                   <div class="pick-principal-card">
                     <div class="pick-principal-left">
                       <div class="pick-principal-badges">
@@ -4214,64 +4227,70 @@
                     </div>
                   </div>
                   {% endif %}
+                  {% endif %}
+
+                  {% if m.best_sgp_pick %}
+                  {% set sgp = m.best_sgp_pick %}
+                  <div>
+                    {% if m.principal_pick %}
+                    <div class="pick-secondary-heading">Pick Combinado Sugerido (Mismo Partido · 2 selecciones)</div>
+                    {% endif %}
+                    <div class="sgp-match-pick-card" data-sgp-event="{{ m.event_id }}">
+                      <div class="sgp-match-pick-head">
+                        <div class="pick-principal-badges">
+                          <span class="badge ok">⚡ PICK COMBINADO</span>
+                          <span class="badge accent">{{ sgp.profile }}</span>
+                          <button type="button" class="help-tip" data-tip="Combinación de 2 selecciones del mismo partido que supera nuestros umbrales estrictos de probabilidad (≥54%) y ventaja frente al mercado sin vig (Edge ≥+5%, EV ≥+9%). Confirma siempre la cuota final en tu casa.">?</button>
+                        </div>
+                        <span class="stake-pill">Stake {{ sgp.stake_kelly|round(0)|int }} u (est.)</span>
+                      </div>
+                      <div class="sgp-match-pick-title">{{ sgp.label }}</div>
+                      <div class="sgp-match-metrics">
+                        <div class="sgp-mcell">
+                          <span class="sgp-mlbl">Prob. Real</span>
+                          <strong class="sgp-mval">{{ "%.1f"|format(sgp.joint_prob * 100) }}%</strong>
+                          <span class="sgp-msub">Merc. s/vig {{ "%.1f"|format(sgp.market_joint_prob * 100) }}%</span>
+                        </div>
+                        <div class="sgp-mcell">
+                          <span class="sgp-mlbl">Ventaja (Edge)</span>
+                          <strong class="sgp-mval ev-pos">{{ "%+.1f"|format(sgp.edge * 100) }}%</strong>
+                          <span class="sgp-msub">EV est. s/vig {{ "%+.1f"|format(sgp.fair_ev * 100) }}%</span>
+                        </div>
+                        <div class="sgp-mcell">
+                          <span class="sgp-mlbl">Cuota Justa</span>
+                          <strong class="sgp-mval" style="color:var(--brand-text);">@{{ "%.2f"|format(sgp.fair_odds) }}</strong>
+                          <span class="sgp-msub">Buscar &ge; @{{ "%.2f"|format(sgp.min_value_odds) }}</span>
+                        </div>
+                      </div>
+                      <div class="sgp-match-pick-foot">
+                        <div class="combo-scores-row">
+                          <span style="font-size:0.7rem; color:var(--muted); font-weight:700; align-self:center;">Ganas con:</span>
+                          {% for ws in sgp.top_winning_scores %}
+                            <span class="score-chip win">{{ ws.score }} ({{ "%.0f"|format(ws.prob * 100) }}%)</span>
+                          {% endfor %}
+                        </div>
+                        <button type="button"
+                                class="ps-load-btn open-sgp-combo-btn"
+                                style="width:auto; padding:5px 11px; font-size:0.74rem;"
+                                data-combo-event="{{ m.event_id }}"
+                                data-sgp-legs="{{ sgp.legs|tojson|forceescape }}">
+                          Probar en Combinador &rarr;
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {% endif %}
                 </div>
                 {% else %}
                 <div class="no-bet-box">
                   <div>
-                    <strong style="color:var(--text);">NO BET (0 u)</strong> — Ningún mercado supera simultáneamente Prob &ge; {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}%, EV &ge; +{{ (staking_cfg.min_ev * 100)|round(1) }}% y cuota [{{ staking_cfg.min_odds }}–{{ staking_cfg.max_odds }}].
+                    <strong style="color:var(--text);">NO BET (0 u)</strong> — Ningún mercado ni combinada del partido supera simultáneamente nuestros filtros de probabilidad y valor.
                   </div>
                   {% if m.most_probable %}
                   <div>
                     Lectura más probable (sin stake): <strong style="color:var(--brand-text);">{{ m.most_probable.selection_label }}</strong> ({{ "%.1f"|format(m.most_probable.model_prob * 100) }}%)
                   </div>
                   {% endif %}
-                </div>
-                {% endif %}
-
-                {% if m.best_sgp_pick %}
-                {% set sgp = m.best_sgp_pick %}
-                <div class="sgp-match-pick-card" data-sgp-event="{{ m.event_id }}">
-                  <div class="sgp-match-pick-head">
-                    <div class="pick-principal-badges">
-                      <span class="badge accent">⚡ COMBINADA SUGERIDA DEL PARTIDO</span>
-                      <span class="badge {{ sgp.profile_tone }}">{{ sgp.profile }}</span>
-                      <button type="button" class="help-tip" data-tip="Combinación de 2 selecciones del mismo partido que optimiza probabilidad exacta (matriz 7×7 correlacionada) y ventaja contra el consenso sin vig del mercado. Confirma siempre la cuota final Bet Builder en tu casa.">?</button>
-                    </div>
-                    <span style="font-size:0.71rem; color:var(--muted); font-weight:700;">Mismo partido · 2 legs</span>
-                  </div>
-                  <div class="sgp-match-pick-title">{{ sgp.label }}</div>
-                  <div class="sgp-match-metrics">
-                    <div class="sgp-mcell">
-                      <span class="sgp-mlbl">Prob. Real</span>
-                      <strong class="sgp-mval">{{ "%.1f"|format(sgp.joint_prob * 100) }}%</strong>
-                      <span class="sgp-msub">Merc. s/vig {{ "%.1f"|format(sgp.market_joint_prob * 100) }}%</span>
-                    </div>
-                    <div class="sgp-mcell">
-                      <span class="sgp-mlbl">Ventaja (Edge)</span>
-                      <strong class="sgp-mval ev-pos">{{ "%+.1f"|format(sgp.edge * 100) }}%</strong>
-                      <span class="sgp-msub">Valor s/vig {{ "%+.1f"|format(sgp.fair_ev * 100) }}%</span>
-                    </div>
-                    <div class="sgp-mcell">
-                      <span class="sgp-mlbl">Cuota Justa</span>
-                      <strong class="sgp-mval" style="color:var(--brand-text);">@{{ "%.2f"|format(sgp.fair_odds) }}</strong>
-                      <span class="sgp-msub">Buscar &ge; @{{ "%.2f"|format(sgp.min_value_odds) }}</span>
-                    </div>
-                  </div>
-                  <div class="sgp-match-pick-foot">
-                    <div class="combo-scores-row">
-                      <span style="font-size:0.7rem; color:var(--muted); font-weight:700; align-self:center;">Ganas con:</span>
-                      {% for ws in sgp.top_winning_scores %}
-                        <span class="score-chip win">{{ ws.score }} ({{ "%.0f"|format(ws.prob * 100) }}%)</span>
-                      {% endfor %}
-                    </div>
-                    <button type="button"
-                            class="ps-load-btn open-sgp-combo-btn"
-                            style="width:auto; padding:5px 11px; font-size:0.74rem;"
-                            data-combo-event="{{ m.event_id }}"
-                            data-sgp-legs="{{ sgp.legs|tojson|forceescape }}">
-                      Probar en Combinador &rarr;
-                    </button>
-                  </div>
                 </div>
                 {% endif %}
 
@@ -4654,6 +4673,7 @@
                 <button type="button" class="seg-btn active" data-rtier="all">Todos</button>
                 <button type="button" class="seg-btn" data-rtier="principal">★ Principales</button>
                 <button type="button" class="seg-btn" data-rtier="secundario">Secundarios</button>
+                <button type="button" class="seg-btn" data-rtier="sgp">⚡ Combinadas</button>
               </div>
             </div>
 
@@ -4668,18 +4688,15 @@
             </div>
           </div>
 
-          <!-- COMBINADAS SUGERIDAS (DOBLES MULTI-PARTIDO + BET BUILDER POR PARTIDO) -->
+          <!-- COMBINADAS MULTI-PARTIDO SUGERIDAS (MÁXIMO 2 PARTIDOS) -->
           <div class="parlay-suggest-panel hidden" id="suggested-parlays-section">
             <div class="parlay-suggest-head">
               <div class="parlay-suggest-title">
-                <h3>⚡ Combinadas Sugeridas <span class="badge ok" id="suggested-parlays-scope">Prob + Valor</span></h3>
-                <span id="suggested-parlays-subtitle">Dobles de máximo 2 partidos optimizados por probabilidad real y EV · 1 clic para editar en el Combinador</span>
+                <h3>⚡ Dobles Multi-Partido Sugeridas <span class="badge ok" id="suggested-parlays-scope">Prob + Valor</span></h3>
+                <span id="suggested-parlays-subtitle">Máximo 2 partidos independientes optimizados por probabilidad real y EV · 1 clic para editar en el Combinador</span>
               </div>
               <div class="parlay-suggest-controls">
-                <div class="segmented-ctrl" id="suggested-parlays-mode" role="group" aria-label="Tipo de combinada sugerida">
-                  <button type="button" class="seg-btn active" data-sp-mode="multi">Dobles 2 Partidos (<span id="sp-count-multi">0</span>)</button>
-                  <button type="button" class="seg-btn" data-sp-mode="match">Por Partido (<span id="sp-count-match">0</span>)</button>
-                </div>
+                <span class="badge accent" id="sp-count-multi-pill">0 dobles</span>
                 <button type="button" class="detail-ctrl-btn" id="toggle-suggested-parlays-btn" aria-expanded="true">Ocultar</button>
               </div>
             </div>
@@ -4715,7 +4732,7 @@
 
               <div class="picks-league-body">
                 {% for pk in lg.picks %}
-                <article class="pick-ticket radar-row {% if pk.is_principal %}is-principal{% else %}is-secondary{% endif %}"
+                <article class="pick-ticket radar-row {% if pk.is_sgp %}is-sgp{% elif pk.is_principal %}is-principal{% else %}is-secondary{% endif %}"
                          data-is-today="{{ '1' if pk.is_today else '0' }}"
                          data-tier="{{ pk.tier }}"
                          data-league="{{ pk.league_name }}"
@@ -4726,7 +4743,9 @@
                     <div class="ticket-meta-line">
                       {% if pk.is_today %}<span class="badge ok" style="padding:1px 6px; font-size:0.65rem;">HOY</span>{% else %}<span>{{ pk.date_short_es }}</span>{% endif %}
                       <span><strong>{{ pk.kickoff_cot }} COT</strong></span>
-                      {% if pk.is_principal %}
+                      {% if pk.is_sgp %}
+                        <span class="badge ok" style="padding:1px 6px; font-size:0.66rem;">⚡ Combinada Partido</span>
+                      {% elif pk.is_principal %}
                         <span class="badge principal" style="padding:1px 6px; font-size:0.66rem;">★ Principal</span>
                       {% else %}
                         <span class="badge secondary" style="padding:1px 6px; font-size:0.66rem;">Secundario #{{ pk.pick_rank }}</span>
@@ -4745,20 +4764,25 @@
                   <!-- Col 2: Mercado, Selección y Métricas -->
                   <div class="ticket-pick-col">
                     <div class="ticket-selection-row">
-                      <span class="badge ok">{{ pk.market_label }}</span>
+                      <span class="badge {% if pk.is_sgp %}accent{% else %}ok{% endif %}">{{ pk.market_label }}</span>
                       <span class="ticket-selection-title">{{ pk.selection_label }}</span>
                     </div>
                     <div class="ticket-metrics-strip">
                       <span class="metric-chip">Prob <strong>{{ "%.1f"|format(pk.model_prob * 100) }}%</strong></span>
-                      <span class="metric-chip">Cuota <strong>{{ "%.2f"|format(pk.market_odds) }}</strong></span>
-                      <span class="metric-chip ev-chip">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                      {% if pk.is_sgp %}
+                        <span class="metric-chip" title="Cuota justa sin vig; busca en tu casa al menos @{{ '%.2f'|format(pk.min_value_odds) }}">Justa <strong>@{{ "%.2f"|format(pk.market_odds) }}</strong> (≥ @{{ "%.2f"|format(pk.min_value_odds) }})</span>
+                        <span class="metric-chip ev-chip">Edge {{ "%+.1f"|format(pk.edge * 100) }}% · EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                      {% else %}
+                        <span class="metric-chip">Cuota <strong>{{ "%.2f"|format(pk.market_odds) }}</strong></span>
+                        <span class="metric-chip ev-chip">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                      {% endif %}
                       {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
                         <span class="badge warn" title="{{ pk.context_note or 'Stake ajustado por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
                       {% endif %}
                     </div>
                   </div>
 
-                  <!-- Col 3: Stake visual + Estado -->
+                  <!-- Col 3: Stake visual + Estado / Combinador -->
                   <div class="ticket-stake-col">
                     <div class="ticket-stake-box">
                       <div class="ticket-stake-top">
@@ -4767,10 +4791,19 @@
                         </span>
                         <span class="ticket-stake-val">Stake {{ pk.stake_kelly|round(0)|int }}</span>
                       </div>
-                      <span class="ticket-stake-sub">{{ pk.stake_kelly|round(0)|int }} u ({{ pk.stake_kelly|round(0)|int }}% bank)</span>
+                      <span class="ticket-stake-sub">{{ pk.stake_kelly|round(0)|int }} u {% if pk.is_sgp %}(est. s/vig){% else %}({{ pk.stake_kelly|round(0)|int }}% bank){% endif %}</span>
                     </div>
 
-                    {% if pk.status == 'won' %}<span class="badge ok">GANADO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
+                    {% if pk.is_sgp %}
+                      <button type="button"
+                              class="ps-load-btn open-sgp-combo-btn"
+                              style="width:auto; padding:5px 9px; font-size:0.71rem;"
+                              data-combo-event="{{ pk.event_id }}"
+                              data-sgp-legs="{{ pk.sgp_legs|tojson|forceescape }}"
+                              title="Abrir esta combinada en el Combinador para confirmar tu cuota">
+                        Combinador &rarr;
+                      </button>
+                    {% elif pk.status == 'won' %}<span class="badge ok">GANADO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
                     {% elif pk.status == 'lost' %}<span class="badge danger">PERDIDO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
                     {% elif pk.status == 'void' %}<span class="badge warn">NULO 0.00 u</span>
                     {% else %}<span class="badge accent">PEND.</span>{% endif %}
@@ -6198,12 +6231,11 @@
         });
       }
 
-      // ==================== RADAR (TAB 2) FILTERS, LEAGUE GROUPS & SUGGESTED COMBINADAS ====================
+      // ==================== RADAR (TAB 2) FILTERS, LEAGUE GROUPS & DOBLES MULTI-PARTIDO ====================
       let radarDateFilter = '{{ "today" if today_active_picks else "all" }}';
       let radarTierFilter = 'all';
       let radarLeagueFilter = 'all';
       let suggestedParlaysCollapsed = false;
-      let suggestedParlaysMode = 'multi';
       let suggestedParlaysExpanded = false;
       const SUGGESTED_INITIAL_LIMIT = 6;
       const radarCounter = document.getElementById('radar-counter');
@@ -6213,11 +6245,9 @@
       const suggestedParlaysSection = document.getElementById('suggested-parlays-section');
       const suggestedParlaysGrid = document.getElementById('suggested-parlays-grid');
       const suggestedParlaysScope = document.getElementById('suggested-parlays-scope');
-      const suggestedParlaysSubtitle = document.getElementById('suggested-parlays-subtitle');
       const suggestedParlaysMoreBar = document.getElementById('suggested-parlays-more-bar');
       const suggestedParlaysMoreBtn = document.getElementById('suggested-parlays-more-btn');
-      const spCountMultiEl = document.getElementById('sp-count-multi');
-      const spCountMatchEl = document.getElementById('sp-count-match');
+      const spCountMultiPill = document.getElementById('sp-count-multi-pill');
       const toggleSuggestedParlaysBtn = document.getElementById('toggle-suggested-parlays-btn');
 
       document.querySelectorAll('.picks-league-head').forEach((head) => {
@@ -6240,14 +6270,6 @@
           toggleSuggestedParlaysBtn.setAttribute('aria-expanded', suggestedParlaysCollapsed ? 'false' : 'true');
         });
       }
-
-      document.querySelectorAll('#suggested-parlays-mode [data-sp-mode]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          suggestedParlaysMode = btn.dataset.spMode;
-          suggestedParlaysExpanded = false;
-          renderSuggestedParlays();
-        });
-      });
 
       if (suggestedParlaysMoreBtn) {
         suggestedParlaysMoreBtn.addEventListener('click', () => {
@@ -6275,39 +6297,21 @@
       function renderSuggestedParlays() {
         if (!suggestedParlaysSection || !suggestedParlaysGrid) return;
         const multiList = getScopedList(SUGGESTED_PARLAYS);
-        const matchList = getScopedList(SUGGESTED_MATCH_SGPS);
         const scopeLabel = getActiveSuggestedScopeLabel();
 
-        if (spCountMultiEl) spCountMultiEl.textContent = String(multiList.length);
-        if (spCountMatchEl) spCountMatchEl.textContent = String(matchList.length);
+        if (spCountMultiPill) {
+          spCountMultiPill.textContent = `${multiList.length} ${multiList.length === 1 ? 'doble' : 'dobles'}`;
+        }
 
-        if (!multiList.length && !matchList.length) {
+        if (!multiList.length) {
           suggestedParlaysSection.classList.add('hidden');
           return;
         }
         suggestedParlaysSection.classList.remove('hidden');
-
-        // Si el modo activo quedó vacío para el filtro actual, cambia automáticamente al otro modo con datos
-        if (suggestedParlaysMode === 'multi' && !multiList.length && matchList.length) {
-          suggestedParlaysMode = 'match';
-        } else if (suggestedParlaysMode === 'match' && !matchList.length && multiList.length) {
-          suggestedParlaysMode = 'multi';
-        }
-
-        document.querySelectorAll('#suggested-parlays-mode [data-sp-mode]').forEach((b) => {
-          b.classList.toggle('active', b.dataset.spMode === suggestedParlaysMode);
-        });
-
         if (suggestedParlaysScope) suggestedParlaysScope.textContent = scopeLabel;
-        if (suggestedParlaysSubtitle) {
-          suggestedParlaysSubtitle.textContent = suggestedParlaysMode === 'multi'
-            ? 'Dobles de máximo 2 partidos independientes ordenados por probabilidad real y EV · 1 clic para editar en el Combinador'
-            : 'Mejor combinada de 2 selecciones por partido (probabilidad exacta 7×7 + ventaja frente al mercado sin vig) · confirma la cuota Bet Builder en tu casa';
-        }
 
-        const activeList = suggestedParlaysMode === 'multi' ? multiList : matchList;
-        const shownList = suggestedParlaysExpanded ? activeList : activeList.slice(0, SUGGESTED_INITIAL_LIMIT);
-        const hasMore = activeList.length > SUGGESTED_INITIAL_LIMIT;
+        const shownList = suggestedParlaysExpanded ? multiList : multiList.slice(0, SUGGESTED_INITIAL_LIMIT);
+        const hasMore = multiList.length > SUGGESTED_INITIAL_LIMIT;
 
         suggestedParlaysGrid.innerHTML = '';
         suggestedParlaysGrid.classList.toggle('hidden', suggestedParlaysCollapsed);
@@ -6317,144 +6321,72 @@
           suggestedParlaysMoreBar.classList.toggle('hidden', suggestedParlaysCollapsed || !hasMore);
           suggestedParlaysMoreBtn.textContent = suggestedParlaysExpanded
             ? 'Ver menos (top 6)'
-            : `Ver todas (${activeList.length})`;
+            : `Ver todas (${multiList.length})`;
         }
 
-        if (suggestedParlaysMode === 'multi') {
-          shownList.forEach((combo, idx) => {
-            const card = document.createElement('article');
-            card.className = 'parlay-suggest-card';
-            const tone = combo.profile_tone || 'accent';
-            const legsHtml = (combo.legs || []).map((lg) => `
-              <div class="ps-leg-row">
-                <div class="ps-leg-left">
-                  <span class="ps-leg-match">
-                    <span class="league-chip-badge" style="background:hsl(${Number(lg.league_hue || 220)}, 62%, 44%); width:auto; height:14px; padding:0 4px; font-size:0.55rem; margin-right:4px;">${escapeHtml(lg.league_badge)}</span>${lg.is_today ? 'HOY' : escapeHtml(lg.date_short_es)} ${escapeHtml(lg.kickoff_cot)} · ${escapeHtml(lg.match)}
-                  </span>
-                  <span class="ps-leg-sel">${escapeHtml(lg.selection_label)}</span>
+        shownList.forEach((combo, idx) => {
+          const card = document.createElement('article');
+          card.className = 'parlay-suggest-card';
+          const tone = combo.profile_tone || 'accent';
+          const legsHtml = (combo.legs || []).map((lg) => `
+            <div class="ps-leg-row">
+              <div class="ps-leg-left">
+                <span class="ps-leg-match">
+                  <span class="league-chip-badge" style="background:hsl(${Number(lg.league_hue || 220)}, 62%, 44%); width:auto; height:14px; padding:0 4px; font-size:0.55rem; margin-right:4px;">${escapeHtml(lg.league_badge)}</span>${lg.is_today ? 'HOY' : escapeHtml(lg.date_short_es)} ${escapeHtml(lg.kickoff_cot)} · ${escapeHtml(lg.match)}
+                </span>
+                <span class="ps-leg-sel">${escapeHtml(lg.selection_label)}</span>
+              </div>
+              <div class="ps-leg-right">
+                <strong>@${Number(lg.market_odds).toFixed(2)}</strong>
+                <span style="color:var(--muted);">${(Number(lg.model_prob) * 100).toFixed(0)}%</span>
+              </div>
+            </div>
+          `).join('');
+
+          const dnbNote = combo.has_dnb
+            ? '<div style="font-size:0.69rem; color:var(--muted);">* Incluye DNB: si ese partido empata, esa leg pasa a cuota 1.00.</div>'
+            : '';
+
+          card.innerHTML = `
+            <div style="display:flex; flex-direction:column; gap:7px;">
+              <div class="ps-card-top">
+                <span style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                  <span class="ps-rank-pill">#${idx + 1}</span>
+                  <span class="badge ${escapeHtml(tone)}">${escapeHtml(combo.profile)} · 2 part.</span>
+                </span>
+                <span class="stake-pill">Stake ${Number(combo.stake_units || 1)} u</span>
+              </div>
+              <div class="ps-card-hint">${escapeHtml(combo.profile_hint || '')}</div>
+              <div class="ps-legs-list">${legsHtml}</div>
+              <div class="ps-metrics-bar">
+                <div class="ps-metric-cell">
+                  <div class="ps-metric-lbl">Prob.</div>
+                  <div class="ps-metric-val">${(Number(combo.joint_prob) * 100).toFixed(1)}%</div>
                 </div>
-                <div class="ps-leg-right">
-                  <strong>@${Number(lg.market_odds).toFixed(2)}</strong>
-                  <span style="color:var(--muted);">${(Number(lg.model_prob) * 100).toFixed(0)}%</span>
+                <div class="ps-metric-cell">
+                  <div class="ps-metric-lbl">Cuota</div>
+                  <div class="ps-metric-val" style="color:var(--brand-text);">@${Number(combo.combined_odds).toFixed(2)}</div>
+                </div>
+                <div class="ps-metric-cell">
+                  <div class="ps-metric-lbl">EV Est.</div>
+                  <div class="ps-metric-val" style="color:var(--green-text);">+${(Number(combo.ev) * 100).toFixed(1)}%</div>
                 </div>
               </div>
-            `).join('');
+              ${dnbNote}
+            </div>
+            <button type="button" class="ps-load-btn">Cargar en Combinador →</button>
+          `;
 
-            const dnbNote = combo.has_dnb
-              ? '<div style="font-size:0.69rem; color:var(--muted);">* Incluye DNB: si ese partido empata, esa leg pasa a cuota 1.00.</div>'
-              : '';
-
-            card.innerHTML = `
-              <div style="display:flex; flex-direction:column; gap:7px;">
-                <div class="ps-card-top">
-                  <span style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                    <span class="ps-rank-pill">#${idx + 1}</span>
-                    <span class="badge ${escapeHtml(tone)}">${escapeHtml(combo.profile)} · 2 part.</span>
-                  </span>
-                  <span class="stake-pill">Stake ${Number(combo.stake_units || 1)} u</span>
-                </div>
-                <div class="ps-card-hint">${escapeHtml(combo.profile_hint || '')}</div>
-                <div class="ps-legs-list">${legsHtml}</div>
-                <div class="ps-metrics-bar">
-                  <div class="ps-metric-cell">
-                    <div class="ps-metric-lbl">Prob.</div>
-                    <div class="ps-metric-val">${(Number(combo.joint_prob) * 100).toFixed(1)}%</div>
-                  </div>
-                  <div class="ps-metric-cell">
-                    <div class="ps-metric-lbl">Cuota</div>
-                    <div class="ps-metric-val" style="color:var(--brand-text);">@${Number(combo.combined_odds).toFixed(2)}</div>
-                  </div>
-                  <div class="ps-metric-cell">
-                    <div class="ps-metric-lbl">EV Est.</div>
-                    <div class="ps-metric-val" style="color:var(--green-text);">+${(Number(combo.ev) * 100).toFixed(1)}%</div>
-                  </div>
-                </div>
-                ${dnbNote}
-              </div>
-              <button type="button" class="ps-load-btn">Cargar en Combinador →</button>
-            `;
-
-            const loadBtn = card.querySelector('.ps-load-btn');
-            if (loadBtn) {
-              loadBtn.addEventListener('click', () => {
-                if (typeof window.__loadSuggestedParlay === 'function') {
-                  window.__loadSuggestedParlay(combo);
-                }
-              });
-            }
-            suggestedParlaysGrid.appendChild(card);
-          });
-        } else {
-          shownList.forEach((sgp, idx) => {
-            const card = document.createElement('article');
-            card.className = 'parlay-suggest-card';
-            const tone = sgp.profile_tone || 'accent';
-            const legLabels = sgp.leg_labels || [];
-            const legProbs = sgp.leg_probs || [];
-            const legsHtml = legLabels.map((lbl, li) => `
-              <div class="ps-leg-row">
-                <div class="ps-leg-left">
-                  <span class="ps-leg-match">Selección ${li + 1} · Mismo partido</span>
-                  <span class="ps-leg-sel">${escapeHtml(lbl)}</span>
-                </div>
-                <div class="ps-leg-right">
-                  <strong>${legProbs[li] != null ? (Number(legProbs[li]) * 100).toFixed(0) + '%' : '—'}</strong>
-                  <span style="color:var(--muted);">indiv.</span>
-                </div>
-              </div>
-            `).join('');
-
-            const scoresHtml = (sgp.top_winning_scores || [])
-              .map((ws) => `<span class="score-chip win">${escapeHtml(ws.score)} (${Math.round(Number(ws.prob) * 100)}%)</span>`)
-              .join('');
-
-            card.innerHTML = `
-              <div style="display:flex; flex-direction:column; gap:7px;">
-                <div class="ps-card-top">
-                  <span style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                    <span class="ps-rank-pill">#${idx + 1}</span>
-                    <span class="badge ${escapeHtml(tone)}">${escapeHtml(sgp.profile)}</span>
-                  </span>
-                  <span class="badge muted" style="font-size:0.66rem;">Buscar ≥ @${Number(sgp.min_value_odds).toFixed(2)}</span>
-                </div>
-                <button type="button" class="ps-sgp-match-btn match-jump-link" data-jump-event="${escapeHtml(sgp.event_id)}" title="Abrir análisis del partido">
-                  <span style="display:inline-flex; align-items:center; gap:5px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-                    <span class="league-chip-badge" style="background:hsl(${Number(sgp.league_hue || 220)}, 62%, 44%); width:auto; height:15px; padding:0 4px; font-size:0.55rem;">${escapeHtml(sgp.league_badge)}</span>
-                    <span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(sgp.match)}</span>
-                  </span>
-                  <span style="font-size:0.68rem; color:var(--muted); flex-shrink:0;">${sgp.is_today ? 'HOY' : escapeHtml(sgp.date_short_es)} ${escapeHtml(sgp.kickoff_cot)} ↗</span>
-                </button>
-                <div class="ps-legs-list">${legsHtml}</div>
-                <div class="ps-metrics-bar">
-                  <div class="ps-metric-cell">
-                    <div class="ps-metric-lbl">Prob. Real</div>
-                    <div class="ps-metric-val">${(Number(sgp.joint_prob) * 100).toFixed(1)}%</div>
-                  </div>
-                  <div class="ps-metric-cell">
-                    <div class="ps-metric-lbl">Edge s/vig</div>
-                    <div class="ps-metric-val" style="color:var(--green-text);">+${(Number(sgp.edge) * 100).toFixed(1)}%</div>
-                  </div>
-                  <div class="ps-metric-cell">
-                    <div class="ps-metric-lbl">Cuota Justa</div>
-                    <div class="ps-metric-val" style="color:var(--brand-text);">@${Number(sgp.fair_odds).toFixed(2)}</div>
-                  </div>
-                </div>
-                ${scoresHtml ? `<div class="combo-scores-row" style="margin:0;">${scoresHtml}</div>` : ''}
-              </div>
-              <button type="button" class="ps-load-btn">Probar en Combinador →</button>
-            `;
-
-            const loadBtn = card.querySelector('.ps-load-btn');
-            if (loadBtn) {
-              loadBtn.addEventListener('click', () => {
-                if (typeof window.__loadSingleMatchSgp === 'function') {
-                  window.__loadSingleMatchSgp(sgp.event_id, sgp.legs);
-                }
-              });
-            }
-            suggestedParlaysGrid.appendChild(card);
-          });
-        }
+          const loadBtn = card.querySelector('.ps-load-btn');
+          if (loadBtn) {
+            loadBtn.addEventListener('click', () => {
+              if (typeof window.__loadSuggestedParlay === 'function') {
+                window.__loadSuggestedParlay(combo);
+              }
+            });
+          }
+          suggestedParlaysGrid.appendChild(card);
+        });
       }
 
       function setRadarTier(val) {
@@ -6533,7 +6465,6 @@
       document.querySelectorAll('#radar-tier-cards [data-rtier-card]').forEach((card) => {
         card.addEventListener('click', () => {
           if (card.dataset.rtierCard === 'combinada') {
-            suggestedParlaysMode = 'multi';
             suggestedParlaysCollapsed = false;
             renderSuggestedParlays();
             if (suggestedParlaysSection && !suggestedParlaysSection.classList.contains('hidden')) {

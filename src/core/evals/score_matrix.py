@@ -495,10 +495,10 @@ def suggest_best_value_sgp_pick(
     away_name: str,
     *,
     expected_goals: dict[str, Any] | None = None,
-    min_prob: float = 0.45,
+    min_prob: float = 0.54,
     max_prob: float = 0.78,
-    min_edge: float = 0.03,
-    min_fair_ev: float = 0.05,
+    min_edge: float = 0.05,
+    min_fair_ev: float = 0.09,
     min_leg_edge: float = -0.015,
 ) -> dict[str, Any] | None:
     """Encuentra la mejor combinada de 2 selecciones dentro del MISMO partido (probabilidad + valor).
@@ -507,10 +507,10 @@ def suggest_best_value_sgp_pick(
     - `joint_prob` exacta (correlacionada) desde la matriz IPF 7×7 del modelo.
     - `market_joint_prob` estimada desde la matriz IPF proyectada sobre las probabilidades
       sin vig reales del mercado (`value_tables`), acotada por las cotas exactas de Fréchet.
-    - Optimiza `(joint_prob ** 1.8) * fair_ev`, exigiendo prob. jugable (`min_prob..max_prob`),
-      aporte real de la segunda leg (`min_single - joint_prob >= 0.04`), y ventaja real
+    - Optimiza `(joint_prob ** 1.8) * fair_ev`, exigiendo alta probabilidad (`min_prob..max_prob`),
+      aporte real de la segunda leg (`min_single - joint_prob >= 0.04`), y ventaja sólida
       contra el mercado sin vig (`edge >= min_edge` y `fair_ev >= min_fair_ev`).
-    Retorna `None` con honestidad si ningún par del partido ofrece valor real verificable.
+    Retorna `None` con honestidad si ningún par del partido ofrece buena probabilidad y valor.
     """
     if matrix is None:
         return None
@@ -614,10 +614,15 @@ def suggest_best_value_sgp_pick(
             lbl2 = _leg_label(leg2[0], leg2[1], home_name, away_name)
             fair_odds = round(1.0 / jp, 2)
             min_value_odds = round(1.03 / jp, 2)
-            if jp >= 0.62:
+            # Stake sugerido conservador (1..3 u) simulando ~4% vig de Bet Builder y 0.125x Kelly
+            est_net_odds = max((1.0 / mkt_jp) * 0.96, 1.05)
+            b_net = est_net_odds - 1.0
+            f_star = (jp * b_net - (1.0 - jp)) / b_net if b_net > 0 else 0.0
+            stake_u = max(1, min(3, int(round(max(f_star, 0.0) * 0.125 * 100))))
+            if jp >= 0.64:
                 profile = "Alta Prob. + Valor"
                 profile_tone = "ok"
-            elif jp >= 0.52:
+            elif jp >= 0.58:
                 profile = "Equilibrada + Valor"
                 profile_tone = "accent"
             else:
@@ -637,6 +642,8 @@ def suggest_best_value_sgp_pick(
                 "fair_ev": round(fair_ev, 4),
                 "fair_odds": fair_odds,
                 "min_value_odds": min_value_odds,
+                "stake_kelly": float(stake_u),
+                "stake_bars": int(stake_u),
                 "opt_score": round(opt_score, 5),
                 "correlation_ratio": ev_model["correlation_ratio"],
                 "profile": profile,
