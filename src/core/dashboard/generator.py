@@ -73,10 +73,10 @@ _ALLOWED_LOGO_PREFIXES = (
 )
 
 
-def _safe_logo_url(meta: dict[str, Any] | None) -> str | None:
+def _safe_logo_url(meta: dict[str, Any] | None, key: str = "logo_url") -> str | None:
     if not isinstance(meta, dict):
         return None
-    url = meta.get("logo_url")
+    url = meta.get(key)
     if isinstance(url, str):
         u = url.strip()
         if any(u.startswith(p) for p in _ALLOWED_LOGO_PREFIXES):
@@ -117,6 +117,16 @@ def _league_badge_code(league_code: str, country: str, league_name: str) -> str:
 def _stake_bars(stake_units: float) -> int:
     """Mapea el stake entero (1..5 u, donde 1 u = 1% del bank) a 1..5 barras visuales."""
     return max(1, min(5, int(round(float(stake_units or 1.0)))))
+
+
+def _prob_tone(prob: float) -> str:
+    """Semáforo discreto estilo Outlier: verde >=65%, ámbar 50-65%, neutro <50%."""
+    p = float(prob or 0.0)
+    if p >= 0.65:
+        return "high"
+    if p >= 0.50:
+        return "mid"
+    return "low"
 
 
 def _format_date_es(d: date, ref_today: date) -> dict[str, Any]:
@@ -340,6 +350,30 @@ def collect_dashboard_data(
     now_utc = datetime.now(timezone.utc)
     ref_today = today or now_utc.date()
     odds_cfg = get_sports_config().get("odds", {})
+    sport_cfg = get_sports_config().get("sports", {}).get(sport_code, {})
+    espn_slug_by_code = {
+        str(lg_cfg.get("code", "")): str(lg_cfg.get("espn_slug", ""))
+        for lg_cfg in sport_cfg.get("leagues", [])
+        if lg_cfg.get("code") and lg_cfg.get("espn_slug")
+    }
+    league_cfg_by_code = {
+        str(lg_cfg.get("code", "")): lg_cfg
+        for lg_cfg in sport_cfg.get("leagues", [])
+        if lg_cfg.get("code")
+    }
+    league_logos_by_name: dict[str, dict[str, Any]] = {}
+    for lg_cfg in sport_cfg.get("leagues", []):
+        l_name = str(lg_cfg.get("name", "")).strip()
+        if not l_name:
+            continue
+        l_code = str(lg_cfg.get("code", ""))
+        l_country = str(lg_cfg.get("country", ""))
+        league_logos_by_name[l_name] = {
+            "logo": _safe_logo_url(lg_cfg, "logo_url"),
+            "logo_dark": _safe_logo_url(lg_cfg, "logo_dark_url") or _safe_logo_url(lg_cfg, "logo_url"),
+            "badge": _league_badge_code(l_code, l_country, l_name),
+            "hue": _name_hue(l_name),
+        }
     staking_cfg = get_staking_config()
     min_ev = float(odds_cfg.get("value_min_ev", 0.03))
     min_edge = float(odds_cfg.get("value_min_edge", 0.02))
@@ -367,9 +401,11 @@ def collect_dashboard_data(
             Event.away_score,
             Event.home_id,
             Event.away_id,
+            Event.external_ids_json.label("external_ids_json"),
             League.code.label("league_code"),
             League.name.label("league_name"),
             League.country.label("league_country"),
+            League.metadata_json.label("league_meta"),
             home_p.canonical_name.label("home_name"),
             away_p.canonical_name.label("away_name"),
             home_p.metadata_json.label("home_meta"),
@@ -529,6 +565,8 @@ def collect_dashboard_data(
                     "selection_label": pk.selection_label,
                     "odds_source": pk.odds_source,
                     "model_prob": pk.model_prob,
+                    "prob_tone": _prob_tone(float(pk.model_prob)),
+                    "fair_odds": round(1.0 / max(float(pk.model_prob), 1e-4), 2),
                     "market_odds": pk.market_odds,
                     "market_fair_prob": pk.market_fair_prob,
                     "edge": pk.edge,
@@ -670,10 +708,23 @@ def collect_dashboard_data(
             kickoff_utc = ko_utc_dt.strftime("%H:%M UTC")
             kickoff_cot = (ko_utc_dt - timedelta(hours=5)).strftime("%H:%M")
             kickoff_sort_key = ko_utc_dt.strftime("%Y-%m-%dT%H:%M:%S")
+            kickoff_iso_utc = ko_utc_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
         else:
             kickoff_utc = "Hora TBD"
             kickoff_cot = "TBD"
             kickoff_sort_key = f"{ev_date_str}T99:99:99"
+            kickoff_iso_utc = ""
+
+        ext_ids = r["external_ids_json"] if isinstance(r["external_ids_json"], dict) else {}
+        espn_id_str = str(ext_ids.get("espn_id") or "").strip()
+        espn_slug_str = espn_slug_by_code.get(str(r["league_code"]), "")
+        lg_cfg_entry = league_cfg_by_code.get(str(r["league_code"]), {})
+        lg_logo = _safe_logo_url(r["league_meta"], "logo_url") or _safe_logo_url(lg_cfg_entry, "logo_url")
+        lg_logo_dark = (
+            _safe_logo_url(r["league_meta"], "logo_dark_url")
+            or _safe_logo_url(lg_cfg_entry, "logo_dark_url")
+            or lg_logo
+        )
 
         date_meta = _format_date_es(r["event_date"], ref_today)
         home_name_str = str(r["home_name"])
@@ -717,6 +768,7 @@ def collect_dashboard_data(
                     "event_id": eid,
                     "event_date": ev_date_str,
                     "date_short_es": date_meta["short_label"],
+                    "date_display_es": date_meta["display_label"],
                     "kickoff_cot": kickoff_cot,
                     "kickoff_sort_key": kickoff_sort_key,
                     "is_today": is_today,
@@ -725,6 +777,8 @@ def collect_dashboard_data(
                     "league_country": lg_country_str,
                     "league_badge": lg_badge_str,
                     "league_hue": lg_hue_val,
+                    "league_logo": lg_logo,
+                    "league_logo_dark": lg_logo_dark,
                     "home_name": home_name_str,
                     "away_name": away_name_str,
                     "home_monogram": h_mono,
@@ -778,6 +832,7 @@ def collect_dashboard_data(
                     "event_id": eid,
                     "event_date": ev_date_str,
                     "date_short_es": date_meta["short_label"],
+                    "date_display_es": date_meta["display_label"],
                     "kickoff_cot": kickoff_cot,
                     "kickoff_sort_key": kickoff_sort_key,
                     "is_today": is_today,
@@ -786,6 +841,8 @@ def collect_dashboard_data(
                     "league_country": lg_country_str,
                     "league_badge": lg_badge_str,
                     "league_hue": lg_hue_val,
+                    "league_logo": lg_logo,
+                    "league_logo_dark": lg_logo_dark,
                     "home_name": home_name_str,
                     "away_name": away_name_str,
                     "home_monogram": h_mono,
@@ -806,6 +863,8 @@ def collect_dashboard_data(
                     "selection_label": best_sgp_pick["label"],
                     "odds_source": "market_fair_ipf",
                     "model_prob": float(best_sgp_pick["joint_prob"]),
+                    "prob_tone": _prob_tone(float(best_sgp_pick["joint_prob"])),
+                    "fair_odds": float(best_sgp_pick["fair_odds"]),
                     "market_odds": float(best_sgp_pick["fair_odds"]),
                     "min_value_odds": float(best_sgp_pick["min_value_odds"]),
                     "market_fair_prob": float(best_sgp_pick["market_joint_prob"]),
@@ -888,6 +947,9 @@ def collect_dashboard_data(
                 "is_today": is_today,
                 "kickoff_utc": kickoff_utc,
                 "kickoff_cot": kickoff_cot,
+                "kickoff_iso_utc": kickoff_iso_utc,
+                "espn_id": espn_id_str,
+                "espn_slug": espn_slug_str,
                 "status": str(r["status"]),
                 "league_code": lg_code_str,
                 "league_name": lg_name,
@@ -895,6 +957,8 @@ def collect_dashboard_data(
                 "league_flag": LEAGUE_FLAGS.get(lg_code_str, "⚽"),
                 "league_badge": _league_badge_code(lg_code_str, lg_country_str, lg_name),
                 "league_hue": _name_hue(lg_name),
+                "league_logo": lg_logo,
+                "league_logo_dark": lg_logo_dark,
                 "home_name": home_name_str,
                 "away_name": away_name_str,
                 "home_monogram": _team_monogram(home_name_str),
@@ -967,6 +1031,8 @@ def collect_dashboard_data(
                 "country": m["league_country"],
                 "badge": m["league_badge"],
                 "hue": _name_hue(lg_key),
+                "logo": m["league_logo"],
+                "logo_dark": m["league_logo_dark"],
                 "count": 0,
                 "picks_count": 0,
                 "matches": [],
@@ -981,33 +1047,141 @@ def collect_dashboard_data(
 
     all_value_signals.sort(key=lambda x: (not x["is_today"], -(x["ev"] or 0.0)))
     today_value_signals = [v for v in all_value_signals if v["is_today"]]
-    all_active_picks.sort(
-        key=lambda x: (
+    def _pick_within_match_key(x: dict[str, Any]) -> tuple[Any, ...]:
+        return (
             -float(x["stake_kelly"]),
-            x["kickoff_sort_key"],
             0 if x["is_principal"] else (2 if x.get("is_sgp") else 1),
             -(x["ev"] or 0.0),
-            x["event_id"],
             x["id"],
         )
-    )
+
+    def _pick_chronological_key(x: dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            x["kickoff_sort_key"],
+            x["match"].lower(),
+            x["event_id"],
+            *_pick_within_match_key(x),
+        )
+
+    all_active_picks.sort(key=_pick_chronological_key)
     today_active_picks = [p for p in all_active_picks if p["is_today"]]
 
-    # Agrupación de picks activos por liga; dentro de cada liga ordenados por stake (desc) y hora (asc)
+    # Agrupación principal de picks por partido y por día: Hora ↑ → Partido → Stake ↓
+    match_ctx_by_id = {int(m["event_id"]): m for m in matches}
+    picks_match_buckets: dict[int, dict[str, Any]] = {}
+    for p in all_active_picks:
+        eid_p = int(p["event_id"])
+        if eid_p not in picks_match_buckets:
+            m_ref = match_ctx_by_id.get(eid_p, {})
+            p_analysis = m_ref.get("principal_analysis")
+            inj_list = m_ref.get("injuries_short") or []
+            med_cnt = int(m_ref.get("total_med_players") or 0)
+            picks_match_buckets[eid_p] = {
+                "event_id": eid_p,
+                "event_date": p["event_date"],
+                "date_short_es": p["date_short_es"],
+                "date_display_es": p.get("date_display_es") or p["date_short_es"],
+                "is_today": p["is_today"],
+                "kickoff_cot": p["kickoff_cot"],
+                "kickoff_sort_key": p["kickoff_sort_key"],
+                "kickoff_iso_utc": m_ref.get("kickoff_iso_utc", ""),
+                "espn_id": m_ref.get("espn_id", ""),
+                "espn_slug": m_ref.get("espn_slug", ""),
+                "db_status": m_ref.get("status", "scheduled"),
+                "home_score": m_ref.get("home_score"),
+                "away_score": m_ref.get("away_score"),
+                "league_name": p["league_name"],
+                "league_code": p.get("league_code", ""),
+                "league_country": p.get("league_country", ""),
+                "league_badge": p["league_badge"],
+                "league_hue": p["league_hue"],
+                "home_name": p["home_name"],
+                "away_name": p["away_name"],
+                "home_monogram": p["home_monogram"],
+                "away_monogram": p["away_monogram"],
+                "home_hue": p["home_hue"],
+                "away_hue": p["away_hue"],
+                "home_logo": p["home_logo"],
+                "away_logo": p["away_logo"],
+                "match": p["match"],
+                "principal_analysis": p_analysis,
+                "injuries_short": inj_list,
+                "total_med_players": med_cnt,
+                "has_context_preview": bool(p_analysis or inj_list),
+                "total_stake": 0.0,
+                "max_stake": 0.0,
+                "picks_count": 0,
+                "principal_count": 0,
+                "sgp_count": 0,
+                "picks": [],
+            }
+        mb = picks_match_buckets[eid_p]
+        sk = float(p["stake_kelly"])
+        mb["picks"].append(p)
+        mb["picks_count"] += 1
+        mb["total_stake"] = round(mb["total_stake"] + sk, 2)
+        mb["max_stake"] = max(mb["max_stake"], sk)
+        if p.get("is_principal"):
+            mb["principal_count"] += 1
+        if p.get("is_sgp"):
+            mb["sgp_count"] += 1
+
+    active_picks_by_match: list[dict[str, Any]] = []
+    for mb in sorted(
+        picks_match_buckets.values(),
+        key=lambda m: (m["kickoff_sort_key"], m["match"].lower(), m["event_id"]),
+    ):
+        mb["picks"].sort(key=_pick_within_match_key)
+        active_picks_by_match.append(mb)
+
+    picks_day_buckets: dict[str, dict[str, Any]] = {}
+    for mb in active_picks_by_match:
+        dk = mb["event_date"]
+        if dk not in picks_day_buckets:
+            picks_day_buckets[dk] = {
+                "date": dk,
+                "is_today": mb["is_today"],
+                "display_label": mb["date_display_es"],
+                "short_label": mb["date_short_es"],
+                "matches_count": 0,
+                "picks_count": 0,
+                "total_stake": 0.0,
+                "matches": [],
+            }
+        dbkt = picks_day_buckets[dk]
+        dbkt["matches"].append(mb)
+        dbkt["matches_count"] += 1
+        dbkt["picks_count"] += mb["picks_count"]
+        dbkt["total_stake"] = round(dbkt["total_stake"] + mb["total_stake"], 2)
+
+    active_picks_by_day: list[dict[str, Any]] = [
+        picks_day_buckets[k] for k in sorted(picks_day_buckets.keys())
+    ]
+
+    # Agrupación por liga conservando tarjetas de partido ordenadas por Hora ↑ → Partido → Stake ↓
+    matches_by_league: dict[str, list[dict[str, Any]]] = {}
+    for mb in active_picks_by_match:
+        matches_by_league.setdefault(mb["league_name"], []).append(mb)
+
     picks_league_buckets: dict[str, dict[str, Any]] = {}
     for p in all_active_picks:
         lg_n = p["league_name"]
         if lg_n not in picks_league_buckets:
+            lg_matches = matches_by_league.get(lg_n, [])
             picks_league_buckets[lg_n] = {
                 "name": lg_n,
                 "code": p.get("league_code", ""),
                 "country": p.get("league_country", ""),
                 "badge": p["league_badge"],
                 "hue": p["league_hue"],
+                "logo": p.get("league_logo"),
+                "logo_dark": p.get("league_logo_dark"),
                 "total_stake": 0.0,
                 "max_stake": 0.0,
+                "matches_count": len(lg_matches),
                 "picks_count": 0,
                 "today_count": 0,
+                "matches": lg_matches,
                 "picks": [],
             }
         bkt = picks_league_buckets[lg_n]
@@ -1024,16 +1198,7 @@ def collect_dashboard_data(
         picks_league_buckets.values(),
         key=lambda x: (-x["total_stake"], -x["max_stake"], x["name"]),
     ):
-        bkt["picks"].sort(
-            key=lambda x: (
-                -float(x["stake_kelly"]),
-                x["kickoff_sort_key"],
-                0 if x["is_principal"] else (2 if x.get("is_sgp") else 1),
-                -(x["ev"] or 0.0),
-                x["event_id"],
-                x["id"],
-            )
-        )
+        bkt["picks"].sort(key=_pick_chronological_key)
         active_picks_by_league.append(bkt)
 
     # Combinadas multi-partido sugeridas (máximo 2 partidos por combinada, muchas opciones optimizadas)
@@ -1133,6 +1298,8 @@ def collect_dashboard_data(
                 "name": lg_n,
                 "badge": p["league_badge"],
                 "hue": p["league_hue"],
+                "logo": p.get("league_logo"),
+                "logo_dark": p.get("league_logo_dark"),
                 "count": 0,
                 "stake": 0.0,
             }
@@ -1508,6 +1675,8 @@ def collect_dashboard_data(
             "league_flag": m["league_flag"],
             "league_badge": m["league_badge"],
             "league_hue": m["league_hue"],
+            "league_logo": m["league_logo"],
+            "league_logo_dark": m["league_logo_dark"],
             "home_name": m["home_name"],
             "away_name": m["away_name"],
             "home_monogram": m["home_monogram"],
@@ -1545,6 +1714,13 @@ def collect_dashboard_data(
         if m["score_matrix"] is not None
     ]
     combo_matches_json = json.dumps(combo_matches_payload, ensure_ascii=False).replace("</", "<\\/")
+
+    espn_live_config = {
+        "sport_path": "soccer" if sport_code == "football" else sport_code,
+        "slugs": sorted({m["espn_slug"] for m in active_picks_by_match if m.get("espn_slug")}),
+    }
+    espn_live_config_json = json.dumps(espn_live_config, ensure_ascii=False).replace("</", "<\\/")
+    league_logos_json = json.dumps(league_logos_by_name, ensure_ascii=False).replace("</", "<\\/")
 
     return {
         "sport_code": sport.code,
@@ -1589,7 +1765,12 @@ def collect_dashboard_data(
         "perf_periods_json": perf_periods_json,
         "active_picks": all_active_picks,
         "today_active_picks": today_active_picks,
+        "active_picks_by_day": active_picks_by_day,
+        "active_picks_by_match": active_picks_by_match,
         "active_picks_by_league": active_picks_by_league,
+        "espn_live_config_json": espn_live_config_json,
+        "league_logos_json": league_logos_json,
+        "league_logos": league_logos_by_name,
         "suggested_parlays": suggested_parlays,
         "suggested_parlays_json": suggested_parlays_json,
         "suggested_match_sgps": suggested_match_sgps,

@@ -1247,6 +1247,7 @@ def test_dashboard_picks_league_grouping_ordering_suggested_parlays_and_ux(tmp_p
         sport_id=sp.id, league_id=lg_eng.id, season="2026-27",
         event_date=today, event_datetime_utc=datetime(2026, 12, 5, 14, 0, tzinfo=timezone.utc),
         home_id=teams[2].id, away_id=teams[3].id, status="scheduled",
+        external_ids_json={"espn_id": "401878749"},
     )
     ev_esp = Event(
         sport_id=sp.id, league_id=lg_esp.id, season="2026-27",
@@ -1296,12 +1297,27 @@ def test_dashboard_picks_league_grouping_ordering_suggested_parlays_and_ux(tmp_p
     _, data = render_dashboard_html(session, output_path=out_html, days_ahead=3, today=today)
     html = out_html.read_text(encoding="utf-8")
 
-    # 1. Agrupación por liga y orden interno: stake desc -> hora asc
-    eng_grp = next(g for g in data["active_picks_by_league"] if g["name"] == "Premier League")
-    assert [p["selection_label"] for p in eng_grp["picks"]] == [
-        "Total - 3.5 goles",  # Stake 5 (20:00 UTC)
-        "Gana Liverpool",     # Stake 4 (14:00 UTC — más temprano)
-        "Gana Arsenal",       # Stake 4 (20:00 UTC — más tarde)
+    # 1. Agrupación por partido y orden estricto: Hora ↑ → Partido → Stake ↓
+    # Partidos: Liverpool vs Everton (14:00), Barcelona vs Sevilla (17:00), Arsenal vs Chelsea (20:00)
+    match_cards = data["active_picks_by_match"]
+    assert [mc["match"] for mc in match_cards] == [
+        "Liverpool vs Everton",   # 14:00 UTC
+        "Barcelona vs Sevilla",   # 17:00 UTC
+        "Arsenal vs Chelsea",     # 20:00 UTC
+    ]
+    # Dentro de Arsenal vs Chelsea (20:00), los picks deben ordenarse por Stake ↓ (5 -> 4)
+    ars_card = match_cards[2]
+    assert [p["selection_label"] for p in ars_card["picks"]] == [
+        "Total - 3.5 goles",  # Stake 5
+        "Gana Arsenal",       # Stake 4
+    ]
+    # Agrupación por día y lista plana también respetan Hora ↑ → Partido → Stake ↓
+    assert len(data["active_picks_by_day"]) == 1
+    assert [p["selection_label"] for p in data["active_picks"]] == [
+        "Gana Liverpool",     # 14:00 UTC · Stake 4
+        "Gana Barcelona",     # 17:00 UTC · Stake 4
+        "Total - 3.5 goles",  # 20:00 UTC · Stake 5
+        "Gana Arsenal",       # 20:00 UTC · Stake 4
     ]
 
     # 2. Combinadas sugeridas generadas sobre partidos distintos con probabilidad y EV verificables
@@ -1316,15 +1332,61 @@ def test_dashboard_picks_league_grouping_ordering_suggested_parlays_and_ux(tmp_p
             abs=1e-3,
         )
 
-    # 3. Mejoras UX presentes en HTML y desplegable viejo eliminado
+    # 3. Mejoras UX presentes en HTML (agrupador por liga + tarjetas por partido ordenadas por hora/partido/stake)
+    eng_grp = next(g for g in data["active_picks_by_league"] if g["name"] == "Premier League")
+    assert [mc["match"] for mc in eng_grp["matches"]] == [
+        "Liverpool vs Everton",   # 14:00 UTC
+        "Arsenal vs Chelsea",     # 20:00 UTC
+    ]
+    assert [p["selection_label"] for p in eng_grp["matches"][1]["picks"]] == [
+        "Total - 3.5 goles",  # Stake 5
+        "Gana Arsenal",       # Stake 4
+    ]
+    assert 'data-radar-league-group="Premier League"' in html
+    assert 'data-radar-league-group="LaLiga"' in html
     assert 'id="detail-expand-btn"' in html
     assert 'id="detail-close-btn"' in html
-    assert 'data-radar-league-group="Premier League"' in html
+    assert f'data-picks-match-card="{ev_eng_early.id}"' in html
+    assert f'data-picks-match-card="{ev_esp.id}"' in html
+    assert f'data-picks-match-card="{ev_eng_late.id}"' in html
+    assert html.index('data-radar-league-group="Premier League"') < html.index('data-radar-league-group="LaLiga"')
+    assert html.index(f'data-picks-match-card="{ev_eng_early.id}"') < html.index(f'data-picks-match-card="{ev_eng_late.id}"')
+    assert html.index(f'data-picks-match-card="{ev_eng_late.id}"') < html.index(f'data-picks-match-card="{ev_esp.id}"')
+    assert html.index("Total - 3.5 goles") < html.index("Gana Arsenal")
+    assert 'id="radar-rail-date-filters"' in html
+    assert 'id="radar-stake-filters"' not in html
+    assert 'class="picks-rail"' not in html
+    assert 'Explorar señales EV+ brutas' not in html
     assert 'id="suggested-parlays-section"' in html
     assert 'id="combo-match-list"' in html
     assert 'id="combo-match-search"' in html
     assert 'id="parlay-verdict-box"' in html
     assert 'id="combo-match-select"' not in html
+
+    # 4. Mejoras #2 (Cuota Justa + Semáforo), #3 (Tesis + Bajas inline) y #7 (Temporal + ESPN en vivo)
+    liv_card = match_cards[0]
+    assert liv_card["espn_id"] == "401878749"
+    assert liv_card["espn_slug"] == "eng.1"
+    assert liv_card["kickoff_iso_utc"] == "2026-12-05T14:00:00Z"
+    assert liv_card["has_context_preview"] is True
+    assert liv_card["principal_analysis"] is not None
+    assert liv_card["picks"][0]["prob_tone"] == "high"
+    assert liv_card["picks"][0]["fair_odds"] == pytest.approx(round(1.0 / 0.70, 2))
+    assert "eng.1" in data["espn_live_config_json"]
+
+    assert "odds-compare-chip" in html
+    assert "Justa @" in html
+    assert "pm-context-drawer" in html
+    assert "Tesis del Pick Principal" in html
+    assert 'id="radar-live-filter-btn"' in html
+    assert 'id="radar-upcoming-only-btn"' not in html
+    assert 'id="radar-rail-league-filters"' in html
+    assert 'id="radar-tier-cards"' not in html
+    assert 'pm-db-status-badge' not in html
+    assert 'pm-check-btn' not in html
+    assert 'data-espn-id="401878749"' in html
+    assert "evaluatePickLiveStatus" in html
+    assert "evaluateSgpLiveStatus" in html
 
 
 def test_suggested_parlays_strictly_doubles_and_many_plus_match_sgp_rendering(tmp_path: Path):
@@ -1585,6 +1647,13 @@ def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: 
     assert "https://a.espncdn.com/i/teamlogos/soccer/500/359.png" in html
     assert "https://a.espncdn.com/i/teamlogos/soccer/500/364.png" in html
     assert "evil.example.com" not in html
+    # Iconos oficiales de liga (Light/Dark) desde sports_config.yaml propagados a todo el dashboard
+    assert data["league_logos"]["Premier League"]["logo"].startswith("https://a.espncdn.com/i/leaguelogos/soccer/500/")
+    assert data["league_logos"]["Premier League"]["logo_dark"].startswith("https://a.espncdn.com/i/leaguelogos/soccer/500-dark/")
+    assert "league-logo-img" in html
+    assert "https://a.espncdn.com/i/leaguelogos/soccer/500/23.png" in html
+    assert "https://a.espncdn.com/i/leaguelogos/soccer/500-dark/23.png" in html
+    assert "LEAGUE_LOGOS" in html
     assert 'id="perf-period-bar"' in html
     assert 'data-perf-period="all"' in html
     assert 'data-perf-period="2026-11"' in html

@@ -18,6 +18,8 @@ sports:
         open_matchday_slug: ENG_1_premier-league
         espn_slug: eng.1
         understat_name: EPL
+        logo_url: https://a.espncdn.com/i/leaguelogos/soccer/500/23.png
+        logo_dark_url: https://a.espncdn.com/i/leaguelogos/soccer/500-dark/23.png
       - code: ESP-La Liga
         name: LaLiga
         country: Spain
@@ -26,6 +28,8 @@ sports:
         open_matchday_slug: ESP_1_la-liga
         espn_slug: esp.1
         understat_name: La_liga
+        logo_url: https://a.espncdn.com/i/leaguelogos/soccer/500/15.png
+        logo_dark_url: https://a.espncdn.com/i/leaguelogos/soccer/500-dark/15.png
       - code: GER-Bundesliga
         name: Bundesliga
         country: Germany
@@ -34,6 +38,8 @@ sports:
         open_matchday_slug: GER_1_bundesliga
         espn_slug: ger.1
         understat_name: Bundesliga
+        logo_url: https://a.espncdn.com/i/leaguelogos/soccer/500/10.png
+        logo_dark_url: https://a.espncdn.com/i/leaguelogos/soccer/500-dark/10.png
       - code: ITA-Serie A
         name: Serie A
         country: Italy
@@ -42,6 +48,8 @@ sports:
         open_matchday_slug: ITA_1_serie-a
         espn_slug: ita.1
         understat_name: Serie_A
+        logo_url: https://a.espncdn.com/i/leaguelogos/soccer/500/12.png
+        logo_dark_url: https://a.espncdn.com/i/leaguelogos/soccer/500-dark/12.png
     markets:
       - 1x2
       - dnb

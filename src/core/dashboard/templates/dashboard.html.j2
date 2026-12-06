@@ -593,6 +593,29 @@
       color: #ffffff;
       flex-shrink: 0;
     }
+    .league-chip-badge.has-logo {
+      background: transparent !important;
+      padding: 0 !important;
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+    }
+    .league-chip-badge.lg-ico-sm.has-logo {
+      width: 17px;
+      height: 17px;
+    }
+    .league-chip-badge.lg-ico-md.has-logo {
+      width: 26px;
+      height: 26px;
+    }
+    .league-logo-img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+    }
+    [data-theme="dark"] .league-logo-light { display: none; }
+    [data-theme="light"] .league-logo-dark { display: none; }
     .rail-summary-row {
       display: flex;
       justify-content: space-between;
@@ -2026,22 +2049,22 @@
     .stake-bar.on-mid { background: var(--brand); }
     .stake-bar.on-base { background: var(--amber); }
 
-    /* Picks y Stake — Top Interactive Tier Strip */
+    /* Picks y Stake — Top Interactive Tier Strip (Compact) */
     .tier-strip {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 12px;
-      margin-bottom: 16px;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
     }
     .tier-tile {
       position: relative;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 14px 16px;
+      padding: 10px 13px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 5px;
       cursor: pointer;
       text-align: left;
       color: inherit;
@@ -2060,8 +2083,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      font-size: 0.74rem;
+      gap: 6px;
+      font-size: 0.7rem;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.04em;
@@ -2074,7 +2097,7 @@
       gap: 8px;
     }
     .tier-tile-pnl {
-      font-size: 1.55rem;
+      font-size: 1.32rem;
       font-weight: 800;
       letter-spacing: -0.02em;
       font-variant-numeric: tabular-nums;
@@ -2087,7 +2110,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      font-size: 0.76rem;
+      font-size: 0.73rem;
       color: var(--text-2);
       font-variant-numeric: tabular-nums;
     }
@@ -2108,20 +2131,21 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      font-size: 0.73rem;
+      font-size: 0.71rem;
       color: var(--muted);
-      padding-top: 6px;
+      padding-top: 5px;
       border-top: 1px solid var(--border-soft);
       font-variant-numeric: tabular-nums;
     }
 
-    /* Picks y Stake — 2-Column App Workspace */
+    /* Picks y Stake — 2-Column App Workspace (Left Rail + Full-Width Match Picks Feed) */
     .picks-workspace {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) 316px;
+      grid-template-columns: 236px minmax(0, 1fr);
       gap: 16px;
       align-items: start;
     }
+    .radar-compact-league-wrap { display: none; }
     .picks-feed-col {
       display: flex;
       flex-direction: column;
@@ -2134,29 +2158,65 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 10px 13px;
-      box-shadow: var(--shadow-sm);
+      padding: 2px 0 4px;
+    }
+    .picks-toolbar-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-left: auto;
     }
     .picks-toolbar-meta {
-      font-size: 0.77rem;
-      font-weight: 700;
+      font-size: 0.75rem;
+      font-weight: 600;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
-    .pick-tickets-list {
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+      flex-shrink: 0;
+    }
+    .live-ctrl-btn.is-synced .live-dot {
+      background: var(--green);
+      box-shadow: 0 0 0 2px var(--green-soft);
+    }
+    .radar-compact-filters {
+      display: none;
+      gap: 8px;
+      flex-wrap: wrap;
+      width: 100%;
+    }
+    .radar-compact-filters .league-select {
+      min-width: 140px;
+      padding: 6px 10px;
+      font-size: 0.8rem;
+    }
+    .picks-mini-link {
+      background: transparent;
+      border: none;
+      color: var(--brand-text);
+      font-size: 0.73rem;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 2px 4px;
+      border-radius: 5px;
+    }
+    .picks-mini-link:hover { background: var(--brand-soft); }
+
+    /* Minimalist League Sections + Match Cards (Hora ↑ → Partido → Stake ↓) */
+    .picks-leagues-list {
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 22px;
     }
     .picks-league-group {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      overflow: hidden;
-      box-shadow: var(--shadow-sm);
+      background: transparent;
+      border: none;
     }
     .picks-league-head {
       width: 100%;
@@ -2164,22 +2224,464 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 14px;
-      background: var(--surface-2);
+      padding: 2px 2px 9px;
+      background: transparent;
       border: none;
-      border-bottom: 1px solid var(--border);
       color: var(--text);
       cursor: pointer;
       text-align: left;
     }
-    .picks-league-head:hover { background: var(--surface-hover); }
+    .picks-league-head:hover .league-head-name { color: var(--brand-text); }
     .picks-league-group.collapsed .league-chevron { transform: rotate(-90deg); }
     .picks-league-group.collapsed .picks-league-body { display: none; }
+    .picks-lg-meta {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
     .picks-league-body {
-      padding: 10px;
+      padding: 0;
       display: flex;
       flex-direction: column;
+      gap: 10px;
+    }
+    .picks-match-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: border-color 0.14s ease;
+    }
+    .picks-match-card:hover { border-color: var(--border-strong); }
+    .pm-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      background: transparent;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .picks-match-card.collapsed .pm-head { border-bottom-color: transparent; }
+    .picks-match-card.collapsed .pm-picks-list { display: none; }
+    .picks-match-card.collapsed .pm-context-drawer { display: none; }
+    .picks-match-card.collapsed .pm-chevron { transform: rotate(-90deg); }
+    .pm-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+      flex-wrap: wrap;
+    }
+    .pm-kickoff-txt {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .pm-match-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--text);
+      font-size: 0.89rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: left;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .pm-match-btn:hover { color: var(--brand-text); }
+    .pm-match-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pm-jump-hint {
+      font-size: 0.74rem;
+      font-weight: 700;
+      color: var(--muted);
+      flex-shrink: 0;
+      opacity: 0;
+      transition: opacity 0.12s, color 0.12s;
+    }
+    .pm-match-btn:hover .pm-jump-hint,
+    .picks-match-card:hover .pm-jump-hint {
+      opacity: 0.75;
+    }
+    .pm-match-btn:hover .pm-jump-hint { color: var(--brand-text); opacity: 1; }
+    .pm-head-right {
+      display: flex;
+      align-items: center;
       gap: 8px;
+      flex-shrink: 0;
+    }
+    .pm-summary-meta {
+      font-size: 0.73rem;
+      font-weight: 600;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pm-collapse-btn {
+      width: 24px;
+      height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s;
+    }
+    .pm-collapse-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+    .pm-chevron { transition: transform 0.16s ease; }
+
+    .pm-picks-list {
+      display: flex;
+      flex-direction: column;
+    }
+    .pm-pick-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto 44px 96px;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-soft);
+      border-left: 3px solid transparent;
+      transition: background-color 0.12s ease;
+    }
+    .pm-pick-row:last-child { border-bottom: none; }
+    .pm-pick-row:hover { background: var(--surface-hover); }
+    .pm-pick-row.is-won { border-left-color: var(--green); }
+    .pm-pick-row.is-lost { border-left-color: var(--red); }
+    .pm-pick-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .pm-sel-line {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      min-width: 0;
+    }
+    .pm-star {
+      color: var(--amber);
+      font-size: 0.8rem;
+      flex-shrink: 0;
+      line-height: 1;
+    }
+    .pm-sel-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text);
+      line-height: 1.3;
+      overflow-wrap: anywhere;
+    }
+    .pm-sel-title.is-sec {
+      font-weight: 600;
+    }
+    .pm-sel-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      font-size: 0.71rem;
+      color: var(--muted);
+      line-height: 1.2;
+    }
+    .pm-sgp-kicker {
+      color: var(--green-text);
+      font-weight: 700;
+    }
+    .pm-ctx-warn {
+      color: var(--amber-text);
+      font-weight: 600;
+    }
+    .pm-pick-metrics {
+      display: grid;
+      grid-template-columns: 54px 134px 78px;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.8rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .pm-m-prob {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .pm-m-odds {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 5px;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .pm-m-odds strong {
+      font-weight: 700;
+    }
+    .pm-m-ev {
+      font-size: 0.77rem;
+      font-weight: 700;
+      color: var(--green-text);
+      text-align: right;
+      white-space: nowrap;
+    }
+    .pm-stake-clean {
+      font-size: 0.84rem;
+      font-weight: 800;
+      color: var(--brand-text);
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pm-pick-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .pm-ghost-link {
+      background: transparent;
+      border: none;
+      padding: 3px 6px;
+      border-radius: 6px;
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: color 0.12s, background 0.12s;
+    }
+    .pm-ghost-link:hover {
+      color: var(--brand-text);
+      background: var(--brand-soft);
+    }
+    .pm-res-txt {
+      font-size: 0.73rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pm-res-txt.is-won { color: var(--green-text); }
+    .pm-res-txt.is-lost { color: var(--red-text); }
+    .pm-res-txt.is-void { color: var(--muted); }
+
+    /* #2 Semáforo de probabilidad + Cuota Justa */
+    .prob-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--muted);
+    }
+    .prob-high .prob-dot { background: var(--green); }
+    .prob-mid .prob-dot { background: var(--amber); }
+    .prob-low .prob-dot { background: var(--muted); }
+    .fair-sub {
+      font-size: 0.69rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+
+    /* #3 Acordeón inline minimalista de Tesis del Pick Principal y Bajas */
+    .pm-context-drawer {
+      border-top: 1px solid var(--border-soft);
+      background: transparent;
+    }
+    .pm-context-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 14px;
+      font-size: 0.73rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      transition: color 0.12s ease, background-color 0.12s ease;
+    }
+    .pm-context-summary::-webkit-details-marker { display: none; }
+    .pm-context-summary:hover { background: var(--surface-hover); color: var(--text); }
+    .pm-context-drawer[open] .pm-context-summary {
+      border-bottom: 1px solid var(--border-soft);
+      color: var(--text);
+    }
+    .pm-context-summary-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      flex-wrap: wrap;
+    }
+    .pm-context-inj-note {
+      color: var(--amber-text);
+      font-weight: 600;
+    }
+    .pm-context-summary-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      color: var(--muted);
+      font-size: 0.7rem;
+    }
+    .pm-context-body {
+      padding: 10px 14px 12px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+      font-size: 0.77rem;
+      line-height: 1.45;
+      color: var(--text-2);
+    }
+    .pm-ctx-block {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+    .pm-ctx-block.full { grid-column: 1 / -1; }
+    .pm-ctx-lbl {
+      font-size: 0.67rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    .pm-ctx-block p { margin: 0; }
+    .pm-ctx-inj-list {
+      margin: 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .pm-ctx-foot {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    /* #7 Estado temporal y En Vivo (Capa 1 reloj local + Capa 2 ESPN) */
+    .pm-live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pm-live-pill.is-soon {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--amber-soft);
+      color: var(--amber-text);
+      font-weight: 700;
+    }
+    .pm-live-pill.is-live {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--green-soft);
+      color: var(--green-text);
+      font-weight: 700;
+    }
+    .pm-live-pill.is-ht {
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--amber-soft);
+      color: var(--amber-text);
+      font-weight: 700;
+    }
+    .pm-live-pill.is-post {
+      color: var(--muted);
+    }
+    .pm-live-score {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .pm-live-score.is-live {
+      background: var(--green-soft);
+      color: var(--green-text);
+    }
+    .pm-live-pick-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .pm-live-pick-badge.live-hit,
+    .pm-live-pick-badge.live-winning {
+      color: var(--green-text);
+    }
+    .pm-live-pick-badge.live-void {
+      color: var(--muted);
+    }
+    .pm-live-pick-badge.live-losing,
+    .pm-live-pick-badge.live-miss {
+      color: var(--red-text);
+    }
+    .live-ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-2);
+      font-size: 0.73rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+    }
+    .live-ctrl-btn:hover { background: var(--surface-hover); color: var(--text); }
+    .live-ctrl-btn.active {
+      background: var(--brand-soft);
+      border-color: rgba(55, 77, 245, 0.45);
+      color: var(--brand-text);
     }
 
     /* Suggested Combinadas Strip inside Picks Tab */
@@ -2949,6 +3451,7 @@
       }
       .left-rail { display: none; }
       .compact-filter-bar { display: flex; }
+      .radar-compact-filters { display: flex; }
       .picks-workspace { grid-template-columns: 1fr; }
       .picks-rail { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
       .perf-hero-grid { grid-template-columns: 1fr; }
@@ -2958,9 +3461,31 @@
       .sofa-grid { grid-template-columns: 1fr; }
       .sofa-grid.detail-closed .detail-pane { display: block; }
       .sofa-grid.detail-expanded .center-feed { display: flex; }
-      .tier-strip { grid-template-columns: 1fr; }
+      .tier-strip { grid-template-columns: repeat(2, 1fr); }
       .pick-ticket { grid-template-columns: 1fr; gap: 10px; }
       .ticket-stake-col { justify-self: start; }
+      .pm-pick-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 10px;
+      }
+      .pm-pick-main { grid-column: 1; grid-row: 1; }
+      .pm-stake-clean { grid-column: 2; grid-row: 1; }
+      .pm-pick-metrics {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+      }
+      .pm-m-ev { text-align: left; }
+      .pm-pick-right {
+        grid-column: 1 / -1;
+        grid-row: 3;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+      }
+      .pm-head { flex-wrap: wrap; gap: 8px; }
+      .pm-context-body { grid-template-columns: 1fr; }
       .stat-row-card { grid-template-columns: 1fr; gap: 10px; }
       .stat-row-nums { justify-self: start; }
       .detail-pane {
@@ -3712,6 +4237,21 @@
     {% endif %}
   {% endmacro %}
 
+  {% macro league_icon(logo_url, logo_dark_url, badge, hue, cls='') %}
+    {% set bg_style = 'background:hsl(' ~ hue ~ ', 62%, 44%);' %}
+    {% if logo_url or logo_dark_url %}
+    {% set l_light = logo_url or logo_dark_url %}
+    {% set l_dark = logo_dark_url or logo_url %}
+    <span class="league-chip-badge {{ cls }} has-logo" style="{{ bg_style }}">
+      <img src="{{ l_light }}" alt="" class="league-logo-img league-logo-light" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.parentElement){var fb=this.parentElement.querySelector('.league-fallback'); if(fb) fb.style.display='inline'; this.parentElement.classList.remove('has-logo');}" />
+      <img src="{{ l_dark }}" alt="" class="league-logo-img league-logo-dark" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.parentElement){var fb=this.parentElement.querySelector('.league-fallback'); if(fb) fb.style.display='inline'; this.parentElement.classList.remove('has-logo');}" />
+      <span class="league-fallback" style="display:none;">{{ badge }}</span>
+    </span>
+    {% else %}
+    <span class="league-chip-badge {{ cls }}" style="{{ bg_style }}">{{ badge }}</span>
+    {% endif %}
+  {% endmacro %}
+
   {% macro render_val_rows(rows) %}
     {% for r in rows %}
     <tr class="val-row"
@@ -3895,7 +4435,7 @@
               {% for lg in leagues_meta %}
               <button type="button" class="rail-item" data-league-item="{{ lg.name }}">
                 <span class="rail-item-left">
-                  <span class="league-chip-badge" style="background:hsl({{ lg.hue }}, 62%, 44%);">{{ lg.badge }}</span>
+                  {{ league_icon(lg.logo, lg.logo_dark, lg.badge, lg.hue) }}
                   <span class="rail-item-label">{{ lg.name }}</span>
                 </span>
                 <span class="rail-item-right">
@@ -3926,7 +4466,7 @@
           <div class="league-group" data-league-group="{{ lg.name }}">
             <button type="button" class="league-group-head" aria-expanded="true">
               <span class="league-head-left">
-                <span class="league-chip-badge" style="background:hsl({{ lg.hue }}, 62%, 44%);">{{ lg.badge }}</span>
+                {{ league_icon(lg.logo, lg.logo_dark, lg.badge, lg.hue, 'lg-ico-md') }}
                 <span class="league-head-text">
                   {% if lg.country %}<span class="league-head-country">{{ lg.country }}</span>{% endif %}
                   <span class="league-head-name">{{ lg.name }}</span>
@@ -4045,7 +4585,7 @@
             <div class="detail-hero">
               <div class="detail-meta-row">
                 <div class="detail-meta-left">
-                  <span class="league-chip-badge" style="background:hsl({{ m.league_hue }}, 62%, 44%); width:auto; padding:0 6px;">{{ m.league_badge }}</span>
+                  {{ league_icon(m.league_logo, m.league_logo_dark, m.league_badge, m.league_hue, 'lg-ico-sm') }}
                   <span>{{ m.league_name }} · {{ m.date_display_es }} · {{ m.kickoff_cot }} COT</span>
                 </div>
                 <div style="display:flex; gap:5px; flex-wrap:wrap;">
@@ -4613,91 +5153,97 @@
 
     <!-- ==================== VISTA 2: PICKS Y GESTIÓN DE STAKE ==================== -->
     <section id="tab-radar" class="tab-panel">
-      {% set t_glob = paper_summary.by_tier.global %}
-      {% set t_prin = paper_summary.by_tier.principal %}
-      {% set t_sec = paper_summary.by_tier.secundario %}
-      {% set t_comb = paper_summary.by_tier.combinada %}
-
-      <!-- 4 TARJETAS INTERACTIVAS DE BALANCE (CLIC FILTRA EL FEED O ENFOCA COMBINADAS) -->
-      <div class="tier-strip" id="radar-tier-cards">
-        {% for tkey, rtier_val, tcard, badge_html in [
-          ('global', 'all', t_glob, '<span class="badge accent">TOTAL</span>'),
-          ('principal', 'principal', t_prin, '<span class="badge principal">★ #1</span>'),
-          ('secundario', 'secundario', t_sec, '<span class="badge secondary">#2+</span>'),
-          ('combinada', 'combinada', t_comb, '<span class="badge ok">⚡ 2P</span>')
-        ] %}
-        {% set wr_pct = (tcard.win_rate * 100)|round(1) if tcard.win_rate is not none else 0 %}
-        <button type="button" class="tier-tile {% if rtier_val == 'all' %}active{% endif %}" data-rtier-card="{{ rtier_val }}">
-          <div class="tier-tile-head">
-            <span>{{ tcard.label }}</span>
-            {{ badge_html|safe }}
-          </div>
-          <div class="tier-tile-main">
-            <span class="tier-tile-pnl {% if tcard.pnl_kelly > 0 %}pos{% elif tcard.pnl_kelly < 0 %}neg{% else %}neutral{% endif %}">
-              {{ "%+.2f"|format(tcard.pnl_kelly) }} u
-            </span>
-            {% if tcard.yield_kelly is not none %}
-              <span class="badge {% if tcard.yield_kelly >= 0 %}ok{% else %}danger{% endif %}">Yield {{ "%+.1f"|format(tcard.yield_kelly * 100) }}%</span>
-            {% else %}
-              <span class="badge muted">Sin liquidados</span>
-            {% endif %}
-          </div>
-          <div class="tier-wr-row">
-            <span>{{ tcard.won }}G · {{ tcard.lost }}P · {{ tcard.void }}N</span>
-            <strong>{% if tcard.win_rate is not none %}{{ "%.1f"|format(wr_pct) }}% acierto{% else %}—{% endif %}</strong>
-          </div>
-          <div class="mini-bar-track">
-            {% if tcard.win_rate is not none %}
-              <div class="mini-bar-fill-green" style="width: {{ wr_pct }}%"></div>
-              <div class="mini-bar-fill-red" style="width: {{ (100 - wr_pct)|round(1) }}%"></div>
-            {% endif %}
-          </div>
-          <div class="tier-tile-foot">
-            <span>En juego: <strong>{{ tcard.pending_picks }}</strong> ({{ tcard.open_kelly|round(0)|int }} u)</span>
-            <span>Stake fijo 1u: <strong>{{ "%+.2f"|format(tcard.pnl_flat) }} u</strong></span>
-          </div>
-        </button>
-        {% endfor %}
-      </div>
-
-      <!-- WORKSPACE 2 COLUMNAS: FEED DE TICKETS + RAIL LATERAL DE STAKE -->
+      <!-- WORKSPACE 2 COLUMNAS: RAIL IZQUIERDO (JORNADA + COMPETICIONES) + FEED MINIMALISTA -->
       <div class="picks-workspace">
-        <div class="picks-feed-col">
-          <div class="picks-toolbar">
-            <div class="filter-group">
-              <div class="segmented-ctrl" id="radar-date-filters" role="group" aria-label="Filtrar picks por fecha">
-                <button type="button" class="seg-btn {% if today_active_picks %}active{% endif %}" data-rdate="today">Hoy ({{ today_active_picks|length }})</button>
-                <button type="button" class="seg-btn {% if not today_active_picks %}active{% endif %}" data-rdate="all">Próximos {{ days_ahead }}d ({{ active_picks|length }})</button>
-              </div>
-              <div class="segmented-ctrl" id="radar-tier-filters" role="group" aria-label="Filtrar picks por tipo">
-                <button type="button" class="seg-btn active" data-rtier="all">Todos</button>
-                <button type="button" class="seg-btn" data-rtier="principal">★ Principales</button>
-                <button type="button" class="seg-btn" data-rtier="secundario">Secundarios</button>
-                <button type="button" class="seg-btn" data-rtier="sgp">⚡ Combinadas</button>
-              </div>
+        <!-- COLUMNA 1: RAIL IZQUIERDO (SIMÉTRICO A LA VISTA DE PARTIDOS) -->
+        <aside class="left-rail" aria-label="Filtrar picks por jornada y competición">
+          <div class="rail-card">
+            <div class="rail-title">
+              <span>Jornada</span>
+              <span>{{ days_ahead }} días</span>
             </div>
-
-            <div class="filter-group" style="margin-left:auto;">
-              <select id="radar-league-select" class="league-select" aria-label="Filtrar picks por liga" style="min-width:165px; padding:5px 10px; font-size:0.79rem;">
-                <option value="all">Todas las ligas</option>
-                {% for lg in leagues %}
-                  <option value="{{ lg }}">{{ lg }}</option>
-                {% endfor %}
-              </select>
-              <span class="picks-toolbar-meta" id="radar-counter"></span>
+            <div class="rail-list" id="radar-rail-date-filters">
+              <button type="button" class="rail-item {% if today_active_picks %}active{% endif %}" data-rdate="today">
+                <span class="rail-item-left"><span class="rail-item-label">Hoy</span></span>
+                <span class="rail-item-right"><span class="rail-count" id="radar-rail-today-count">{{ today_active_picks|length }}</span></span>
+              </button>
+              <button type="button" class="rail-item {% if not today_active_picks %}active{% endif %}" data-rdate="all">
+                <span class="rail-item-left"><span class="rail-item-label">Próximos {{ days_ahead }} días</span></span>
+                <span class="rail-item-right"><span class="rail-count" id="radar-rail-all-days-count">{{ active_picks|length }}</span></span>
+              </button>
             </div>
           </div>
 
-          <!-- COMBINADAS MULTI-PARTIDO SUGERIDAS (MÁXIMO 2 PARTIDOS) -->
+          <div class="rail-card">
+            <div class="rail-title">
+              <span>Competiciones</span>
+              <span>{{ active_picks_by_league|length }}</span>
+            </div>
+            <div class="rail-list" id="radar-rail-league-filters">
+              <button type="button" class="rail-item active" data-rleague-item="all">
+                <span class="rail-item-left">
+                  <span class="league-chip-badge" style="background:var(--brand);">ALL</span>
+                  <span class="rail-item-label">Todas las ligas</span>
+                </span>
+                <span class="rail-item-right"><span class="rail-count" id="radar-rail-all-count">{{ active_picks|length }}</span></span>
+              </button>
+              {% for lg in active_picks_by_league %}
+              <button type="button" class="rail-item" data-rleague-item="{{ lg.name }}">
+                <span class="rail-item-left">
+                  {{ league_icon(lg.logo, lg.logo_dark, lg.badge, lg.hue) }}
+                  <span class="rail-item-label">{{ lg.name }}</span>
+                </span>
+                <span class="rail-item-right">
+                  <span class="rail-count radar-rail-lg-count">{{ lg.picks_count }}</span>
+                </span>
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+        </aside>
+
+        <div class="picks-feed-col">
+          <!-- SELECTORES COMPACTOS SOLO EN MÓVIL/TABLET (<= 1180px) -->
+          <div class="radar-compact-filters">
+            <select id="radar-date-select" class="league-select" aria-label="Filtrar picks por jornada">
+              <option value="today" {% if today_active_picks %}selected{% endif %}>Hoy ({{ today_active_picks|length }})</option>
+              <option value="all" {% if not today_active_picks %}selected{% endif %}>Próximos {{ days_ahead }} días ({{ active_picks|length }})</option>
+            </select>
+            <select id="radar-league-select" class="league-select" aria-label="Filtrar picks por liga">
+              <option value="all">Todas las ligas</option>
+              {% for lg in leagues %}
+                <option value="{{ lg }}">{{ lg }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <!-- BARRA CENTRAL MINIMALISTA (1 FILA SIN CAJA) -->
+          <div class="picks-toolbar">
+            <div class="segmented-ctrl" id="radar-tier-filters" role="group" aria-label="Filtrar picks por tipo">
+              <button type="button" class="seg-btn active" data-rtier="all">Todos</button>
+              <button type="button" class="seg-btn" data-rtier="principal">★ Principales</button>
+              <button type="button" class="seg-btn" data-rtier="secundario">Secundarios</button>
+              <button type="button" class="seg-btn" data-rtier="sgp">⚡ Combinadas</button>
+            </div>
+
+            <div class="picks-toolbar-right">
+              <span class="picks-toolbar-meta" id="radar-counter"></span>
+              <button type="button" class="live-ctrl-btn" id="radar-live-filter-btn" aria-pressed="false" title="Filtrar solo los partidos que se están jugando en este momento">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span id="radar-live-label">En vivo</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- COMBINADAS MULTI-PARTIDO SUGERIDAS (VISIBLE SOLO EN ⚡ COMBINADAS) -->
           <div class="parlay-suggest-panel hidden" id="suggested-parlays-section">
             <div class="parlay-suggest-head">
               <div class="parlay-suggest-title">
-                <h3>⚡ Dobles Multi-Partido Sugeridas <span class="badge ok" id="suggested-parlays-scope">Prob + Valor</span></h3>
-                <span id="suggested-parlays-subtitle">Máximo 2 partidos independientes optimizados por probabilidad real y EV · 1 clic para editar en el Combinador</span>
+                <h3>⚡ Dobles Multi-Partido <span class="badge ok" id="suggested-parlays-scope">Prob + Valor</span></h3>
               </div>
               <div class="parlay-suggest-controls">
-                <span class="badge accent" id="sp-count-multi-pill">0 dobles</span>
-                <button type="button" class="detail-ctrl-btn" id="toggle-suggested-parlays-btn" aria-expanded="true">Ocultar</button>
+                <span class="picks-lg-meta" id="sp-count-multi-pill">0 dobles</span>
+                <button type="button" class="detail-ctrl-btn" id="toggle-suggested-parlays-btn" aria-expanded="true">Ocultar ▴</button>
               </div>
             </div>
             <div class="parlay-suggest-grid" id="suggested-parlays-grid"></div>
@@ -4710,234 +5256,215 @@
           <div id="radar-empty-state" class="empty-state hidden">
             Ningún pick coincide con los filtros seleccionados.
           </div>
-          <div class="pick-tickets-list" id="pick-tickets-list">
+          <div class="picks-leagues-list" id="pick-tickets-list">
             {% for lg in active_picks_by_league %}
-            <div class="picks-league-group" data-radar-league-group="{{ lg.name }}">
+            <section class="picks-league-group" data-radar-league-group="{{ lg.name }}">
               <button type="button" class="picks-league-head" aria-expanded="true">
                 <span class="league-head-left">
-                  <span class="league-chip-badge" style="background:hsl({{ lg.hue }}, 62%, 44%);">{{ lg.badge }}</span>
-                  <span class="league-head-text">
-                    {% if lg.country %}<span class="league-head-country">{{ lg.country }} · Orden: Stake ↓ → Hora ↑</span>{% else %}<span class="league-head-country">Orden: Stake ↓ → Hora ↑</span>{% endif %}
-                    <span class="league-head-name">{{ lg.name }}</span>
-                  </span>
+                  {{ league_icon(lg.logo, lg.logo_dark, lg.badge, lg.hue, 'lg-ico-sm') }}
+                  <span class="league-head-name" style="font-size:0.9rem;">{{ lg.name }}</span>
                 </span>
                 <span class="league-head-right">
-                  <span class="badge accent radar-lg-stake-badge">{{ lg.total_stake|round(0)|int }} u</span>
-                  <span class="rail-count radar-lg-count">{{ lg.picks_count }}</span>
-                  <svg class="league-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <span class="picks-lg-meta">
+                    <span class="radar-lg-count">{{ lg.picks_count }} {{ 'pick' if lg.picks_count == 1 else 'picks' }}</span> · <span class="radar-lg-stake-badge">{{ lg.total_stake|round(0)|int }} u</span>
+                  </span>
+                  <svg class="league-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="6 9 12 15 18 9"></polyline>
                   </svg>
                 </span>
               </button>
 
               <div class="picks-league-body">
-                {% for pk in lg.picks %}
-                <article class="pick-ticket radar-row {% if pk.is_sgp %}is-sgp{% elif pk.is_principal %}is-principal{% else %}is-secondary{% endif %}"
+                {% for mc in lg.matches %}
+                <article class="picks-match-card"
+                         data-picks-match-card="{{ mc.event_id }}"
+                         data-league="{{ mc.league_name }}"
+                         data-is-today="{{ '1' if mc.is_today else '0' }}"
+                         data-event-date="{{ mc.event_date }}"
+                         data-kickoff="{{ mc.kickoff_sort_key }}"
+                         data-kickoff-utc="{{ mc.kickoff_iso_utc }}"
+                         data-espn-id="{{ mc.espn_id }}"
+                         data-espn-slug="{{ mc.espn_slug }}"
+                         data-db-status="{{ mc.db_status }}"
+                         data-home-name="{{ mc.home_name }}"
+                         data-away-name="{{ mc.away_name }}"
+                         data-home-score="{{ mc.home_score if mc.home_score is not none else '' }}"
+                         data-away-score="{{ mc.away_score if mc.away_score is not none else '' }}"
+                         data-time-phase="pre"
+                         data-search="{{ (mc.match ~ ' ' ~ mc.league_name)|lower }}">
+                  <header class="pm-head">
+                    <div class="pm-head-left">
+                      <span class="pm-kickoff-txt" title="{{ mc.date_display_es }} · {{ mc.kickoff_cot }} COT">{% if not mc.is_today %}{{ mc.date_short_es }} · {% endif %}{{ mc.kickoff_cot }}</span>
+                      <button type="button" class="pm-match-btn match-jump-link" data-jump-event="{{ mc.event_id }}" title="Abrir partido en el centro de análisis">
+                        <span class="ticket-crest-pair" aria-hidden="true">
+                          {{ team_crest(mc.home_logo, mc.home_monogram, mc.home_hue, 'crest-sm') }}
+                          {{ team_crest(mc.away_logo, mc.away_monogram, mc.away_hue, 'crest-sm') }}
+                        </span>
+                        <span class="pm-match-name">{{ mc.match }}</span>
+                        <span class="pm-jump-hint">↗</span>
+                      </button>
+                      <span class="pm-live-pill hidden"></span>
+                    </div>
+
+                    <div class="pm-head-right">
+                      <span class="pm-live-score hidden" aria-label="Marcador en vivo"></span>
+                      <span class="pm-summary-meta">
+                        <span class="pm-match-count">{{ mc.picks_count }} {{ 'pick' if mc.picks_count == 1 else 'picks' }}</span> · <span class="pm-match-stake">{{ mc.total_stake|round(0)|int }} u</span>
+                      </span>
+                      <button type="button" class="pm-collapse-btn" aria-expanded="true" title="Colapsar o expandir picks de este partido">
+                        <svg class="pm-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                      </button>
+                    </div>
+                  </header>
+
+                  <div class="pm-picks-list">
+                    {% for pk in mc.picks %}
+                    <div class="pm-pick-row radar-row {% if pk.status == 'won' %}is-won{% elif pk.status == 'lost' %}is-lost{% endif %}"
+                         data-pick-uid="{{ pk.event_id }}_{{ pk.market }}_{{ pk.selection }}"
                          data-is-today="{{ '1' if pk.is_today else '0' }}"
                          data-tier="{{ pk.tier }}"
                          data-league="{{ pk.league_name }}"
+                         data-market="{{ pk.market }}"
+                         data-selection="{{ pk.selection }}"
+                         data-is-sgp="{{ '1' if pk.is_sgp else '0' }}"
+                         {% if pk.is_sgp and pk.sgp_legs %}data-sgp-legs="{{ pk.sgp_legs|tojson|forceescape }}"{% endif %}
+                         data-status="{{ pk.status }}"
                          data-stake="{{ '%.4f'|format(pk.stake_kelly) }}"
-                         data-kickoff="{{ pk.kickoff_sort_key }}">
-                  <!-- Col 1: Fecha, Hora y Partido clickable -->
-                  <div class="ticket-match-col">
-                    <div class="ticket-meta-line">
-                      {% if pk.is_today %}<span class="badge ok" style="padding:1px 6px; font-size:0.65rem;">HOY</span>{% else %}<span>{{ pk.date_short_es }}</span>{% endif %}
-                      <span><strong>{{ pk.kickoff_cot }} COT</strong></span>
-                      {% if pk.is_sgp %}
-                        <span class="badge ok" style="padding:1px 6px; font-size:0.66rem;">⚡ Combinada Partido</span>
-                      {% elif pk.is_principal %}
-                        <span class="badge principal" style="padding:1px 6px; font-size:0.66rem;">★ Principal</span>
-                      {% else %}
-                        <span class="badge secondary" style="padding:1px 6px; font-size:0.66rem;">Secundario #{{ pk.pick_rank }}</span>
-                      {% endif %}
-                    </div>
-                    <button type="button" class="ticket-match-btn match-jump-link" data-jump-event="{{ pk.event_id }}" title="Abrir partido en el centro de análisis">
-                      <span class="ticket-crest-pair" aria-hidden="true">
-                        {{ team_crest(pk.home_logo, pk.home_monogram, pk.home_hue, 'crest-sm') }}
-                        {{ team_crest(pk.away_logo, pk.away_monogram, pk.away_hue, 'crest-sm') }}
-                      </span>
-                      <span class="ticket-match-text">{{ pk.match }}</span>
-                      <span style="color:var(--muted); font-size:0.75rem; flex-shrink:0;">↗</span>
-                    </button>
-                  </div>
-
-                  <!-- Col 2: Mercado, Selección y Métricas -->
-                  <div class="ticket-pick-col">
-                    <div class="ticket-selection-row">
-                      <span class="badge {% if pk.is_sgp %}accent{% else %}ok{% endif %}">{{ pk.market_label }}</span>
-                      <span class="ticket-selection-title">{{ pk.selection_label }}</span>
-                    </div>
-                    <div class="ticket-metrics-strip">
-                      <span class="metric-chip">Prob <strong>{{ "%.1f"|format(pk.model_prob * 100) }}%</strong></span>
-                      {% if pk.is_sgp %}
-                        <span class="metric-chip" title="Cuota justa sin vig; busca en tu casa al menos @{{ '%.2f'|format(pk.min_value_odds) }}">Justa <strong>@{{ "%.2f"|format(pk.market_odds) }}</strong> (≥ @{{ "%.2f"|format(pk.min_value_odds) }})</span>
-                        <span class="metric-chip ev-chip">Edge {{ "%+.1f"|format(pk.edge * 100) }}% · EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
-                      {% else %}
-                        <span class="metric-chip">Cuota <strong>{{ "%.2f"|format(pk.market_odds) }}</strong></span>
-                        <span class="metric-chip ev-chip">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
-                      {% endif %}
-                      {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
-                        <span class="badge warn" title="{{ pk.context_note or 'Stake ajustado por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
-                      {% endif %}
-                    </div>
-                  </div>
-
-                  <!-- Col 3: Stake visual + Estado / Combinador -->
-                  <div class="ticket-stake-col">
-                    <div class="ticket-stake-box">
-                      <div class="ticket-stake-top">
-                        <span class="stake-bars" aria-hidden="true">
-                          {% for bi in range(1, 6) %}<span class="stake-bar {% if bi <= (pk.stake_bars|default(1)) %}{% if pk.stake_kelly >= 4 %}on-high{% elif pk.stake_kelly >= 2 %}on-mid{% else %}on-base{% endif %}{% endif %}"></span>{% endfor %}
-                        </span>
-                        <span class="ticket-stake-val">Stake {{ pk.stake_kelly|round(0)|int }}</span>
+                         data-odds="{{ '%.4f'|format(pk.market_odds) }}"
+                         data-ev="{{ '%.5f'|format(pk.ev) }}"
+                         data-confidence="{{ pk.confidence_label }}"
+                         data-kickoff="{{ pk.kickoff_sort_key }}"
+                         data-search="{{ (pk.match ~ ' ' ~ pk.league_name ~ ' ' ~ pk.market_label ~ ' ' ~ pk.selection_label)|lower }}">
+                      <!-- Col 1: Selección y mercado en texto limpio -->
+                      <div class="pm-pick-main">
+                        <div class="pm-sel-line">
+                          {% if pk.is_principal %}<span class="pm-star" title="Pick Principal">★</span>{% endif %}
+                          <span class="pm-sel-title {% if not pk.is_principal and not pk.is_sgp %}is-sec{% endif %}">{{ pk.selection_label }}</span>
+                        </div>
+                        <div class="pm-sel-sub">
+                          {% if pk.is_sgp %}
+                            <span class="pm-sgp-kicker">⚡ Combinada Partido</span>
+                          {% else %}
+                            <span>{{ pk.market_label }}</span>
+                          {% endif %}
+                          {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
+                            <span>·</span>
+                            <span class="pm-ctx-warn" title="{{ pk.context_note or 'Stake ajustado por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
+                          {% endif %}
+                        </div>
                       </div>
-                      <span class="ticket-stake-sub">{{ pk.stake_kelly|round(0)|int }} u {% if pk.is_sgp %}(est. s/vig){% else %}({{ pk.stake_kelly|round(0)|int }}% bank){% endif %}</span>
-                    </div>
 
-                    {% if pk.is_sgp %}
-                      <button type="button"
-                              class="ps-load-btn open-sgp-combo-btn"
-                              style="width:auto; padding:5px 9px; font-size:0.71rem;"
-                              data-combo-event="{{ pk.event_id }}"
-                              data-sgp-legs="{{ pk.sgp_legs|tojson|forceescape }}"
-                              title="Abrir esta combinada en el Combinador para confirmar tu cuota">
-                        Combinador &rarr;
-                      </button>
-                    {% elif pk.status == 'won' %}<span class="badge ok">GANADO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
-                    {% elif pk.status == 'lost' %}<span class="badge danger">PERDIDO {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
-                    {% elif pk.status == 'void' %}<span class="badge warn">NULO 0.00 u</span>
-                    {% else %}<span class="badge accent">PEND.</span>{% endif %}
+                      <!-- Col 2: Prob | Cuota (Justa) | EV — tipografía alineada sin cajas -->
+                      <div class="pm-pick-metrics">
+                        <span class="pm-m-prob prob-{{ pk.prob_tone|default('mid') }}" title="Probabilidad del modelo: {{ '%.1f'|format(pk.model_prob * 100) }}% (Verde ≥65%, Ámbar 50–64%, Gris <50%)">
+                          <span class="prob-dot" aria-hidden="true"></span>{{ "%.0f"|format(pk.model_prob * 100) }}%
+                        </span>
+                        {% if pk.is_sgp %}
+                          <span class="pm-m-odds odds-compare-chip" title="Cuota justa sin vig; busca en tu casa al menos @{{ '%.2f'|format(pk.min_value_odds) }}">
+                            <strong>Justa @{{ "%.2f"|format(pk.market_odds) }}</strong>
+                            <span class="fair-sub">≥@{{ "%.2f"|format(pk.min_value_odds) }}</span>
+                          </span>
+                          <span class="pm-m-ev" title="Edge {{ '%+.1f'|format(pk.edge * 100) }}% · EV {{ '%+.1f'|format(pk.ev * 100) }}%">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                        {% else %}
+                          <span class="pm-m-odds odds-compare-chip" title="Cuota real de mercado vs. cuota justa estimada por el modelo (1 / Prob)">
+                            <strong>@{{ "%.2f"|format(pk.market_odds) }}</strong>
+                            <span class="fair-sub">Justa @{{ "%.2f"|format(pk.fair_odds) }}</span>
+                          </span>
+                          <span class="pm-m-ev" title="Valor esperado (EV) · Edge {{ '%+.1f'|format((pk.edge or 0) * 100) }}%">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
+                        {% endif %}
+                      </div>
+
+                      <!-- Col 3: Stake limpio -->
+                      <span class="pm-stake-clean" title="Stake {{ pk.stake_kelly|round(0)|int }} u ({{ 'estimado sin vig' if pk.is_sgp else (pk.stake_kelly|round(0)|int ~ '% del bank') }})">{{ pk.stake_kelly|round(0)|int }} u</span>
+
+                      <!-- Col 4: Solo visible si está en vivo, resuelto o es SGP -->
+                      <div class="pm-pick-right">
+                        {% if pk.status == 'pending' or pk.is_sgp %}
+                          <span class="pm-live-pick-badge hidden"></span>
+                        {% endif %}
+                        {% if pk.is_sgp %}
+                          <button type="button"
+                                  class="pm-ghost-link open-sgp-combo-btn"
+                                  data-combo-event="{{ pk.event_id }}"
+                                  data-sgp-legs="{{ pk.sgp_legs|tojson|forceescape }}"
+                                  title="Abrir esta combinada en el Combinador para confirmar tu cuota">
+                            Combinador →
+                          </button>
+                        {% elif pk.status == 'won' %}<span class="pm-res-txt is-won">✓ {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
+                        {% elif pk.status == 'lost' %}<span class="pm-res-txt is-lost">✗ {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
+                        {% elif pk.status == 'void' %}<span class="pm-res-txt is-void">Nulo</span>{% endif %}
+                      </div>
+                    </div>
+                    {% endfor %}
                   </div>
+
+                  {% if mc.has_context_preview %}
+                  {% set pa = mc.principal_analysis %}
+                  <details class="pm-context-drawer">
+                    <summary class="pm-context-summary">
+                      <span class="pm-context-summary-left">
+                        <span>Tesis del Pick Principal</span>
+                        {% if mc.total_med_players > 0 %}
+                          <span class="pm-context-inj-note">· {{ mc.total_med_players }} baja(s)</span>
+                        {% elif mc.injuries_short %}
+                          <span class="pm-context-inj-note">· bajas clave</span>
+                        {% endif %}
+                      </span>
+                      <span class="pm-context-summary-right">▾</span>
+                    </summary>
+                    <div class="pm-context-body">
+                      {% if pa %}
+                        <div class="pm-ctx-block full">
+                          <span class="pm-ctx-lbl">Lectura del Pick Principal</span>
+                          <p>{{ pa.tesis_del_pick }}</p>
+                        </div>
+                        <div class="pm-ctx-block">
+                          <span class="pm-ctx-lbl">Momento reciente</span>
+                          <p><strong>{{ mc.home_name }}:</strong> {{ pa.momento_local }}</p>
+                          <p><strong>{{ mc.away_name }}:</strong> {{ pa.momento_visitante }}</p>
+                        </div>
+                        <div class="pm-ctx-block">
+                          <span class="pm-ctx-lbl">Riesgos y Bajas</span>
+                          <p>{{ pa.riesgo_principal }}</p>
+                          {% if mc.injuries_short %}
+                          <ul class="pm-ctx-inj-list">
+                            {% for inj in mc.injuries_short %}
+                              <li>{{ inj }}</li>
+                            {% endfor %}
+                          </ul>
+                          {% endif %}
+                        </div>
+                      {% elif mc.injuries_short %}
+                        <div class="pm-ctx-block full">
+                          <span class="pm-ctx-lbl">Bajas y contexto reportado</span>
+                          <ul class="pm-ctx-inj-list">
+                            {% for inj in mc.injuries_short %}
+                              <li>{{ inj }}</li>
+                            {% endfor %}
+                          </ul>
+                        </div>
+                      {% endif %}
+                      <div class="pm-ctx-foot">
+                        <span style="font-size:0.7rem; color:var(--muted);">
+                          {{ 'Editorial IA + Datos SQLite' if (pa and pa.source_tier and pa.source_tier.startswith('B_llm')) else 'Fact-Sheet Determinista SQLite' }}
+                        </span>
+                        <button type="button" class="picks-mini-link match-jump-link" data-jump-event="{{ mc.event_id }}">Abrir análisis completo ↗</button>
+                      </div>
+                    </div>
+                  </details>
+                  {% endif %}
                 </article>
                 {% endfor %}
               </div>
-            </div>
+            </section>
             {% endfor %}
           </div>
           {% else %}
           <div class="empty-state">No hay picks sellados que superen las 4 compuertas de calidad en esta ventana.</div>
           {% endif %}
-
-          {% if value_signals %}
-          <details class="app-card" style="padding:11px 14px; margin-top:4px;">
-            <summary style="cursor:pointer; font-weight:700; color:var(--muted); font-size:0.81rem;">
-              Explorar señales EV+ brutas sin filtro de stake ({{ value_signals|length }})
-            </summary>
-            <div class="table-wrap" style="margin-top:10px; margin-bottom:0;">
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th class="left">Fecha</th>
-                    <th class="left">Liga · Partido</th>
-                    <th class="left">Mercado · Selección</th>
-                    <th>Prob.</th>
-                    <th>Justa</th>
-                    <th>Cuota</th>
-                    <th>Edge</th>
-                    <th>EV</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {% for vs in value_signals[:60] %}
-                  <tr>
-                    <td class="left">{{ vs.event_date }}</td>
-                    <td class="left wrap-col">
-                      <span style="color:var(--muted);">{{ vs.league_name }}</span> ·
-                      <button type="button" class="match-jump-link" data-jump-event="{{ vs.event_id }}">{{ vs.match }}</button>
-                    </td>
-                    <td class="left wrap-col">{{ vs.market_label }} — <strong>{{ vs.selection_label }}</strong></td>
-                    <td>{{ "%.1f"|format(vs.model_prob * 100) }}%</td>
-                    <td style="color:var(--brand-text);">{{ "%.2f"|format(vs.fair_odds) if vs.fair_odds else "—" }}</td>
-                    <td><strong>{{ "%.2f"|format(vs.market_odds) }}</strong></td>
-                    <td class="ev-pos">{{ "%+.1f"|format(vs.edge * 100) }}%</td>
-                    <td class="ev-pos">{{ "%+.1f"|format(vs.ev * 100) }}%</td>
-                  </tr>
-                  {% endfor %}
-                </tbody>
-              </table>
-            </div>
-          </details>
-          {% endif %}
         </div>
-
-        <!-- RAIL DERECHO STICKY: RESUMEN DE STAKE -->
-        <aside class="picks-rail" aria-label="Distribución de stake activo">
-          <div class="rail-card">
-            <div class="rail-title">
-              <span>Stake Activo Total</span>
-              <button type="button" class="help-tip" data-tip-key="stake">?</button>
-            </div>
-            <div class="exposure-hero">
-              <span class="exposure-val">{{ picks_sidebar.total_stake|round(0)|int }} u</span>
-              <span class="badge accent">{{ picks_sidebar.total_picks }} picks</span>
-            </div>
-            <div class="stat-meter-row">
-              <div class="stat-meter-labels" style="font-size:0.73rem;">
-                <span>★ Princ. {{ picks_sidebar.principal_stake|round(0)|int }} u ({{ picks_sidebar.principal_count }})</span>
-                <span>Sec. {{ picks_sidebar.secondary_stake|round(0)|int }} u ({{ picks_sidebar.secondary_count }})</span>
-              </div>
-              <div class="mini-bar-track">
-                <div class="mini-bar-fill-amber" style="width: {{ picks_sidebar.principal_share_pct }}%"></div>
-                <div class="mini-bar-fill-brand" style="width: {{ (100 - picks_sidebar.principal_share_pct)|round(1) }}%"></div>
-              </div>
-            </div>
-            <div class="exposure-mini-grid">
-              <div class="exposure-mini-box">
-                <span class="exposure-mini-lbl">Cuota Media</span>
-                <span class="exposure-mini-num">{{ "%.2f"|format(picks_sidebar.avg_odds) if picks_sidebar.avg_odds else "—" }}</span>
-              </div>
-              <div class="exposure-mini-box">
-                <span class="exposure-mini-lbl">EV Medio</span>
-                <span class="exposure-mini-num" style="color:var(--green-text);">{{ "%+.1f"|format(picks_sidebar.avg_ev_pct) ~ "%" if picks_sidebar.avg_ev_pct is not none else "—" }}</span>
-              </div>
-            </div>
-          </div>
-
-          {% if picks_sidebar.by_league %}
-          <div class="rail-card">
-            <div class="rail-title">
-              <span>Stake por Liga</span>
-              <span>Clic filtra</span>
-            </div>
-            <div class="rail-list" id="radar-sidebar-leagues">
-              {% for blg in picks_sidebar.by_league %}
-              <button type="button" class="rail-bar-item" data-rleague-bar="{{ blg.name }}">
-                <div class="rail-bar-top">
-                  <span class="rail-bar-left">
-                    <span class="league-chip-badge" style="background:hsl({{ blg.hue }}, 62%, 44%); width:26px; height:18px;">{{ blg.badge }}</span>
-                    <span>{{ blg.name }}</span>
-                  </span>
-                  <span>{{ blg.stake|round(0)|int }} u <span style="color:var(--muted); font-weight:600;">({{ blg.count }})</span></span>
-                </div>
-                <div class="mini-bar-track">
-                  <div style="width: {{ blg.bar_pct }}%; background: hsl({{ blg.hue }}, 62%, 48%);"></div>
-                </div>
-              </button>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
-
-          <div class="rail-card">
-            <div class="rail-title">
-              <span>Niveles de Stake</span>
-              <span>1 u = 1% bank</span>
-            </div>
-            <div style="display:flex; flex-direction:column; gap:9px;">
-              {% for cf in picks_sidebar.by_confidence %}
-              <div class="stat-meter-row">
-                <div class="stat-meter-labels" style="font-size:0.75rem;">
-                  <span>{{ cf.label }}</span>
-                  <span><strong>{{ cf.count }}</strong> · {{ cf.stake|round(0)|int }} u</span>
-                </div>
-                <div class="mini-bar-track">
-                  <div style="width: {{ cf.share_pct }}%; background: {{ cf.color }};"></div>
-                </div>
-              </div>
-              {% endfor %}
-            </div>
-          </div>
-        </aside>
       </div>
     </section>
 
@@ -5349,9 +5876,13 @@
           <div class="stat-list" id="perf-leagues-list">
             {% for bl in paper_summary.by_league %}
             {% set l_wr = (bl.win_rate * 100)|round(1) if bl.win_rate is not none else none %}
+            {% set lg_info = league_logos.get(bl.label, {}) %}
             <div class="stat-row-card">
               <div class="stat-row-info">
-                <span class="stat-row-name">{{ bl.label }}</span>
+                <span class="stat-row-name" style="display:inline-flex; align-items:center; gap:7px;">
+                  {% if lg_info %}{{ league_icon(lg_info.logo, lg_info.logo_dark, lg_info.badge, lg_info.hue, 'lg-ico-sm') }}{% endif %}
+                  <span>{{ bl.label }}</span>
+                </span>
                 <span class="stat-row-sub">Jugado: {{ bl.staked_kelly|round(0)|int }} u · Stake fijo 1u: {{ "%+.2f"|format(bl.pnl_flat) }} u</span>
               </div>
               <div class="stat-row-bar-col">
@@ -5521,7 +6052,14 @@
                   {% elif rs.tier == 'principal' %}<span class="badge principal">★ Principal</span>
                   {% else %}<span class="badge secondary">Secundario</span>{% endif %}
                 </td>
-                <td class="left wrap-col"><strong>{{ rs.match_label }}</strong><div style="font-size:0.7rem; color:var(--muted);">{{ rs.league_name }}</div></td>
+                <td class="left wrap-col">
+                  <strong>{{ rs.match_label }}</strong>
+                  {% set rs_lg = league_logos.get(rs.league_name, {}) %}
+                  <div style="font-size:0.7rem; color:var(--muted); display:inline-flex; align-items:center; gap:5px; margin-top:2px;">
+                    {% if rs_lg %}{{ league_icon(rs_lg.logo, rs_lg.logo_dark, rs_lg.badge, rs_lg.hue, 'lg-ico-sm') }}{% endif %}
+                    <span>{{ rs.league_name }}</span>
+                  </div>
+                </td>
                 <td class="left wrap-col">{{ rs.selection_label }}<div style="font-size:0.7rem; color:var(--muted);">{{ rs.market_label }}</div></td>
                 <td>{{ rs.score }}</td>
                 <td>@{{ "%.2f"|format(rs.market_odds) }}</td>
@@ -5622,7 +6160,11 @@
       <div class="filter-bar">
         <div class="filter-group" id="audit-league-filters">
           {% for lg in audit_leagues %}
-            <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-audit-league="{{ lg }}">{{ lg }}</button>
+            {% set alg_info = league_logos.get(lg, {}) %}
+            <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-audit-league="{{ lg }}" style="display:inline-flex; align-items:center; gap:6px;">
+              {% if alg_info %}{{ league_icon(alg_info.logo, alg_info.logo_dark, alg_info.badge, alg_info.hue, 'lg-ico-sm') }}{% endif %}
+              <span>{{ lg }}</span>
+            </button>
           {% endfor %}
         </div>
       </div>
@@ -5759,6 +6301,23 @@
       const SUGGESTED_PARLAYS = {{ suggested_parlays_json|safe }};
       const SUGGESTED_MATCH_SGPS = {{ suggested_match_sgps_json|safe }};
       const PERF_PERIODS = {{ perf_periods_json|safe }};
+      const ESPN_LIVE_CONFIG = {{ espn_live_config_json|safe }};
+      const LEAGUE_LOGOS = {{ league_logos_json|safe }};
+
+      function renderLeagueIconHtml(leagueName, badge, hue, cls = 'lg-ico-sm') {
+        const info = (LEAGUE_LOGOS && LEAGUE_LOGOS[leagueName]) || {};
+        const bg = `hsl(${Number(hue || info.hue || 220)}, 62%, 44%)`;
+        const bTxt = badge || info.badge || 'LIG';
+        const lLight = info.logo || info.logo_dark || '';
+        const lDark = info.logo_dark || info.logo || '';
+        const okUrl = (u) => u && /^https:\/\/(a|a1|s)\.espncdn\.com\//.test(String(u));
+        if (okUrl(lLight) || okUrl(lDark)) {
+          const srcL = okUrl(lLight) ? lLight : lDark;
+          const srcD = okUrl(lDark) ? lDark : lLight;
+          return `<span class="league-chip-badge ${cls} has-logo" style="background:${bg};"><img src="${escapeHtml(srcL)}" alt="" class="league-logo-img league-logo-light" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.parentElement){var fb=this.parentElement.querySelector('.league-fallback'); if(fb) fb.style.display='inline'; this.parentElement.classList.remove('has-logo');}" /><img src="${escapeHtml(srcD)}" alt="" class="league-logo-img league-logo-dark" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none'; if(this.parentElement){var fb=this.parentElement.querySelector('.league-fallback'); if(fb) fb.style.display='inline'; this.parentElement.classList.remove('has-logo');}" /><span class="league-fallback" style="display:none;">${escapeHtml(bTxt)}</span></span>`;
+        }
+        return `<span class="league-chip-badge ${cls}" style="background:${bg}; width:auto; padding:0 5px;">${escapeHtml(bTxt)}</span>`;
+      }
 
       function renderTeamCrestHtml(logoUrl, monogram, hue, cls = 'crest-sm') {
         const bg = `hsl(${Number(hue || 210)}, 58%, 42%)`;
@@ -5886,6 +6445,7 @@
         });
         tabPanels.forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tabName));
         if (detailPane) detailPane.classList.remove('mobile-open');
+        if (tabName === 'radar' && typeof applyRadarFilters === 'function') applyRadarFilters();
       }
 
       document.addEventListener('click', (e) => {
@@ -6212,6 +6772,11 @@
         searchBox.addEventListener('input', (e) => {
           searchTerm = e.target.value.trim().toLowerCase();
           syncSearchClear();
+          const radarPanel = document.getElementById('tab-radar');
+          if (radarPanel && radarPanel.classList.contains('active')) {
+            if (typeof applyRadarFilters === 'function') applyRadarFilters();
+            return;
+          }
           if (searchTerm) {
             const matchesPanel = document.getElementById('tab-matches');
             if (matchesPanel && !matchesPanel.classList.contains('active')) {
@@ -6227,28 +6792,29 @@
           searchTerm = '';
           syncSearchClear();
           applyFilters();
+          if (typeof applyRadarFilters === 'function') applyRadarFilters();
           searchBox.focus();
         });
       }
 
-      // ==================== RADAR (TAB 2) FILTERS, LEAGUE GROUPS & DOBLES MULTI-PARTIDO ====================
+      // ==================== RADAR (TAB 2) MATCH-GROUPED CHRONOLOGICAL FEED & LIVE SIDEBAR ====================
       let radarDateFilter = '{{ "today" if today_active_picks else "all" }}';
       let radarTierFilter = 'all';
       let radarLeagueFilter = 'all';
+      let radarConfFilter = 'all';
+      let radarLiveOnly = false;
+      let liveBackoffUntilMs = 0;
       let suggestedParlaysCollapsed = false;
       let suggestedParlaysExpanded = false;
+      const liveMatchState = {};
       const SUGGESTED_INITIAL_LIMIT = 6;
+
       const radarCounter = document.getElementById('radar-counter');
       const radarEmptyBox = document.getElementById('radar-empty-state');
+      const radarDateSelect = document.getElementById('radar-date-select');
       const radarLeagueSelect = document.getElementById('radar-league-select');
       const radarLeagueGroups = Array.from(document.querySelectorAll('.picks-league-group'));
-      const suggestedParlaysSection = document.getElementById('suggested-parlays-section');
-      const suggestedParlaysGrid = document.getElementById('suggested-parlays-grid');
-      const suggestedParlaysScope = document.getElementById('suggested-parlays-scope');
-      const suggestedParlaysMoreBar = document.getElementById('suggested-parlays-more-bar');
-      const suggestedParlaysMoreBtn = document.getElementById('suggested-parlays-more-btn');
-      const spCountMultiPill = document.getElementById('sp-count-multi-pill');
-      const toggleSuggestedParlaysBtn = document.getElementById('toggle-suggested-parlays-btn');
+      const radarMatchCards = Array.from(document.querySelectorAll('.picks-match-card'));
 
       document.querySelectorAll('.picks-league-head').forEach((head) => {
         head.addEventListener('click', () => {
@@ -6258,16 +6824,39 @@
           head.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
         });
       });
+      const radarLiveFilterBtn = document.getElementById('radar-live-filter-btn');
+      const radarLiveLabelEl = document.getElementById('radar-live-label');
+      const suggestedParlaysSection = document.getElementById('suggested-parlays-section');
+      const suggestedParlaysGrid = document.getElementById('suggested-parlays-grid');
+      const suggestedParlaysScope = document.getElementById('suggested-parlays-scope');
+      const suggestedParlaysMoreBar = document.getElementById('suggested-parlays-more-bar');
+      const suggestedParlaysMoreBtn = document.getElementById('suggested-parlays-more-btn');
+      const spCountMultiPill = document.getElementById('sp-count-multi-pill');
+      const toggleSuggestedParlaysBtn = document.getElementById('toggle-suggested-parlays-btn');
+
+      document.querySelectorAll('.picks-match-card .pm-collapse-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const card = btn.closest('.picks-match-card');
+          if (!card) return;
+          const isCollapsed = card.classList.toggle('collapsed');
+          btn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+        });
+      });
+
+      function syncParlaysToggleUI() {
+        if (!toggleSuggestedParlaysBtn || !suggestedParlaysGrid) return;
+        suggestedParlaysGrid.classList.toggle('hidden', suggestedParlaysCollapsed);
+        if (suggestedParlaysMoreBar) {
+          suggestedParlaysMoreBar.classList.toggle('hidden', suggestedParlaysCollapsed || !suggestedParlaysMoreBar.dataset.hasMore);
+        }
+        toggleSuggestedParlaysBtn.textContent = suggestedParlaysCollapsed ? 'Ver dobles ▾' : 'Ocultar ▴';
+        toggleSuggestedParlaysBtn.setAttribute('aria-expanded', suggestedParlaysCollapsed ? 'false' : 'true');
+      }
 
       if (toggleSuggestedParlaysBtn && suggestedParlaysGrid) {
         toggleSuggestedParlaysBtn.addEventListener('click', () => {
           suggestedParlaysCollapsed = !suggestedParlaysCollapsed;
-          suggestedParlaysGrid.classList.toggle('hidden', suggestedParlaysCollapsed);
-          if (suggestedParlaysMoreBar) {
-            suggestedParlaysMoreBar.classList.toggle('hidden', suggestedParlaysCollapsed || !suggestedParlaysMoreBar.dataset.hasMore);
-          }
-          toggleSuggestedParlaysBtn.textContent = suggestedParlaysCollapsed ? 'Mostrar' : 'Ocultar';
-          toggleSuggestedParlaysBtn.setAttribute('aria-expanded', suggestedParlaysCollapsed ? 'false' : 'true');
+          syncParlaysToggleUI();
         });
       }
 
@@ -6280,22 +6869,29 @@
 
       function getScopedList(bucket) {
         if (!bucket) return [];
+        const useToday = radarDateFilter === 'today';
         if (radarLeagueFilter !== 'all') {
-          const map = radarDateFilter === 'today' ? (bucket.today_by_league || {}) : (bucket.by_league || {});
+          const map = useToday ? (bucket.today_by_league || {}) : (bucket.by_league || {});
           return map[radarLeagueFilter] || [];
         }
-        return radarDateFilter === 'today' ? (bucket.today || []) : (bucket.all || []);
+        return useToday ? (bucket.today || []) : (bucket.all || []);
       }
 
       function getActiveSuggestedScopeLabel() {
+        const dLbl = radarDateFilter === 'today' ? 'Hoy' : '{{ days_ahead }} días';
         if (radarLeagueFilter !== 'all') {
-          return `${radarLeagueFilter} · ${radarDateFilter === 'today' ? 'Hoy' : '7 días'}`;
+          return `${radarLeagueFilter} · ${dLbl}`;
         }
-        return radarDateFilter === 'today' ? 'Hoy · Prob + Valor' : 'Próximos días · Prob + Valor';
+        return `${dLbl} · Prob + Valor`;
       }
 
       function renderSuggestedParlays() {
         if (!suggestedParlaysSection || !suggestedParlaysGrid) return;
+        // Opción A: Dobles Multi-Partido visibles únicamente en la vista ⚡ Combinadas
+        if (radarTierFilter !== 'sgp') {
+          suggestedParlaysSection.classList.add('hidden');
+          return;
+        }
         const multiList = getScopedList(SUGGESTED_PARLAYS);
         const scopeLabel = getActiveSuggestedScopeLabel();
 
@@ -6314,15 +6910,14 @@
         const hasMore = multiList.length > SUGGESTED_INITIAL_LIMIT;
 
         suggestedParlaysGrid.innerHTML = '';
-        suggestedParlaysGrid.classList.toggle('hidden', suggestedParlaysCollapsed);
 
         if (suggestedParlaysMoreBar && suggestedParlaysMoreBtn) {
           suggestedParlaysMoreBar.dataset.hasMore = hasMore ? '1' : '';
-          suggestedParlaysMoreBar.classList.toggle('hidden', suggestedParlaysCollapsed || !hasMore);
           suggestedParlaysMoreBtn.textContent = suggestedParlaysExpanded
             ? 'Ver menos (top 6)'
             : `Ver todas (${multiList.length})`;
         }
+        syncParlaysToggleUI();
 
         shownList.forEach((combo, idx) => {
           const card = document.createElement('article');
@@ -6331,8 +6926,8 @@
           const legsHtml = (combo.legs || []).map((lg) => `
             <div class="ps-leg-row">
               <div class="ps-leg-left">
-                <span class="ps-leg-match">
-                  <span class="league-chip-badge" style="background:hsl(${Number(lg.league_hue || 220)}, 62%, 44%); width:auto; height:14px; padding:0 4px; font-size:0.55rem; margin-right:4px;">${escapeHtml(lg.league_badge)}</span>${lg.is_today ? 'HOY' : escapeHtml(lg.date_short_es)} ${escapeHtml(lg.kickoff_cot)} · ${escapeHtml(lg.match)}
+                <span class="ps-leg-match" style="display:inline-flex; align-items:center; gap:5px;">
+                  ${renderLeagueIconHtml(lg.league_name, lg.league_badge, lg.league_hue, 'lg-ico-sm')}<span>${lg.is_today ? 'HOY' : escapeHtml(lg.date_short_es)} ${escapeHtml(lg.kickoff_cot)} · ${escapeHtml(lg.match)}</span>
                 </span>
                 <span class="ps-leg-sel">${escapeHtml(lg.selection_label)}</span>
               </div>
@@ -6389,13 +6984,31 @@
         });
       }
 
+      function rowConfKey(r) {
+        const cfRaw = (r.dataset.confidence || 'Base').toLowerCase();
+        return cfRaw.includes('alta') ? 'alta' : (cfRaw.includes('media') ? 'media' : 'base');
+      }
+
+      function rowMatchesDate(r, card) {
+        if (radarLiveOnly) return Boolean(card && card.dataset.timePhase === 'live');
+        if (radarDateFilter === 'all') return true;
+        return r.dataset.isToday === '1';
+      }
+
+      function setRadarDate(val) {
+        radarDateFilter = val;
+        if (radarDateSelect && radarDateSelect.value !== radarDateFilter) {
+          radarDateSelect.value = radarDateFilter;
+        }
+        document.querySelectorAll('#radar-rail-date-filters [data-rdate]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.rdate === radarDateFilter);
+        });
+      }
+
       function setRadarTier(val) {
         radarTierFilter = val;
         document.querySelectorAll('#radar-tier-filters [data-rtier]').forEach((b) => {
           b.classList.toggle('active', b.dataset.rtier === radarTierFilter);
-        });
-        document.querySelectorAll('#radar-tier-cards [data-rtier-card]').forEach((c) => {
-          c.classList.toggle('active', c.dataset.rtierCard === radarTierFilter);
         });
       }
 
@@ -6404,75 +7017,604 @@
         if (radarLeagueSelect && radarLeagueSelect.value !== radarLeagueFilter) {
           radarLeagueSelect.value = radarLeagueFilter;
         }
+        document.querySelectorAll('#radar-rail-league-filters [data-rleague-item]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.rleagueItem === radarLeagueFilter);
+        });
         document.querySelectorAll('#radar-sidebar-leagues [data-rleague-bar]').forEach((el) => {
           el.classList.toggle('active', el.dataset.rleagueBar === radarLeagueFilter);
         });
       }
 
+      function setRadarConf(val) {
+        radarConfFilter = val;
+        document.querySelectorAll('#radar-sidebar-conf [data-rconf-bar]').forEach((el) => {
+          el.classList.toggle('active', el.dataset.rconfBar === radarConfFilter);
+        });
+      }
+
+      function updateRadarSidebar(visibleRows) {
+        let totalStake = 0;
+        let prinCount = 0, prinStake = 0;
+        let secCount = 0, secStake = 0;
+        let oddsSum = 0, evSum = 0;
+
+        visibleRows.forEach((r) => {
+          const st = parseFloat(r.dataset.stake || '0') || 0;
+          const od = parseFloat(r.dataset.odds || '0') || 0;
+          const ev = parseFloat(r.dataset.ev || '0') || 0;
+          const tier = r.dataset.tier || 'secundario';
+
+          totalStake += st;
+          oddsSum += od;
+          evSum += ev;
+          if (tier === 'principal') { prinCount++; prinStake += st; }
+          else { secCount++; secStake += st; }
+        });
+
+        const n = visibleRows.length;
+        const scopePill = document.getElementById('rail-scope-pill');
+        if (scopePill) {
+          const dLbl = radarLiveOnly ? 'En vivo' : (radarDateFilter === 'today' ? 'Hoy' : '{{ days_ahead }}d');
+          const parts = [dLbl];
+          if (radarTierFilter !== 'all') parts.push(radarTierFilter === 'sgp' ? 'Combinadas' : radarTierFilter);
+          if (radarConfFilter !== 'all') parts.push(`Stake ${radarConfFilter}`);
+          if (radarLeagueFilter !== 'all') parts.push(radarLeagueFilter);
+          scopePill.textContent = `(${parts.join(' · ')})`;
+        }
+
+        const elTotStake = document.getElementById('rail-total-stake');
+        const elTotPicks = document.getElementById('rail-total-picks');
+        if (elTotStake) elTotStake.textContent = `${Math.round(totalStake)} u`;
+        if (elTotPicks) elTotPicks.textContent = `${n} ${n === 1 ? 'pick' : 'picks'}`;
+
+        const prinPct = totalStake > 0 ? Math.round((prinStake / totalStake) * 1000) / 10 : 0;
+        const elPrinText = document.getElementById('rail-prin-text');
+        const elSecText = document.getElementById('rail-sec-text');
+        const elPrinBar = document.getElementById('rail-prin-bar');
+        const elSecBar = document.getElementById('rail-sec-bar');
+        if (elPrinText) elPrinText.textContent = `★ Princ. ${Math.round(prinStake)} u (${prinCount})`;
+        if (elSecText) elSecText.textContent = `Sec/SGP ${Math.round(secStake)} u (${secCount})`;
+        if (elPrinBar) elPrinBar.style.width = `${prinPct}%`;
+        if (elSecBar) elSecBar.style.width = `${totalStake > 0 ? Math.max(0, 100 - prinPct).toFixed(1) : 0}%`;
+
+        const elAvgOdds = document.getElementById('rail-avg-odds');
+        const elAvgEv = document.getElementById('rail-avg-ev');
+        if (elAvgOdds) elAvgOdds.textContent = n > 0 ? (oddsSum / n).toFixed(2) : '—';
+        if (elAvgEv) elAvgEv.textContent = n > 0 ? `${(evSum / n) >= 0 ? '+' : ''}${((evSum / n) * 100).toFixed(1)}%` : '—';
+
+        // Conteos independientes para En vivo, Competiciones y Niveles de Stake
+        const lgScopeTotals = {};
+        const confScopeTotals = {
+          alta: { count: 0, stake: 0 },
+          media: { count: 0, stake: 0 },
+          base: { count: 0, stake: 0 },
+        };
+        let confTotalCount = 0;
+        const liveMatchesCount = radarMatchCards.filter((c) => c.dataset.timePhase === 'live').length;
+
+        document.querySelectorAll('.pm-pick-row.radar-row').forEach((r) => {
+          const card = r.closest('.picks-match-card');
+          const okDate = rowMatchesDate(r, card);
+          const okTier = radarTierFilter === 'all' || r.dataset.tier === radarTierFilter;
+          const okLeague = radarLeagueFilter === 'all' || r.dataset.league === radarLeagueFilter;
+          const ck = rowConfKey(r);
+          const okConf = radarConfFilter === 'all' || ck === radarConfFilter;
+          const okSearch = !searchTerm || (r.dataset.search || '').includes(searchTerm);
+          const st = parseFloat(r.dataset.stake || '0') || 0;
+
+          if (okDate && okTier && okConf && okSearch) {
+            const lg = r.dataset.league || '';
+            if (!lgScopeTotals[lg]) lgScopeTotals[lg] = { count: 0, stake: 0 };
+            lgScopeTotals[lg].count++;
+            lgScopeTotals[lg].stake += st;
+          }
+          if (okDate && okTier && okLeague && okSearch) {
+            confScopeTotals[ck].count++;
+            confScopeTotals[ck].stake += st;
+            confTotalCount++;
+          }
+        });
+
+        if (radarLiveFilterBtn) {
+          radarLiveFilterBtn.classList.toggle('is-synced', liveMatchesCount > 0);
+        }
+        if (radarLiveLabelEl) {
+          radarLiveLabelEl.textContent = liveMatchesCount > 0 ? `En vivo (${liveMatchesCount})` : 'En vivo';
+        }
+
+        ['alta', 'media', 'base'].forEach((ck) => {
+          const metaEl = document.getElementById(`rail-conf-${ck}-meta`);
+          const barEl = document.getElementById(`rail-conf-${ck}-bar`);
+          if (metaEl) metaEl.innerHTML = `<strong>${confScopeTotals[ck].count}</strong> · ${Math.round(confScopeTotals[ck].stake)} u`;
+          if (barEl) barEl.style.width = `${confTotalCount > 0 ? ((confScopeTotals[ck].count / confTotalCount) * 100).toFixed(1) : 0}%`;
+        });
+
+        const maxLgStake = Math.max(1, ...Object.values(lgScopeTotals).map((v) => v.stake));
+        let totalRailCount = 0;
+        Object.values(lgScopeTotals).forEach((v) => { totalRailCount += v.count; });
+        const railAllCnt = document.getElementById('radar-rail-all-count');
+        if (railAllCnt) railAllCnt.textContent = String(totalRailCount);
+        document.querySelectorAll('#radar-rail-league-filters [data-rleague-item]').forEach((btn) => {
+          const lg = btn.dataset.rleagueItem;
+          if (lg === 'all') return;
+          const stat = lgScopeTotals[lg] || { count: 0, stake: 0 };
+          const cntEl = btn.querySelector('.radar-rail-lg-count');
+          if (cntEl) cntEl.textContent = String(stat.count);
+        });
+        document.querySelectorAll('#radar-sidebar-leagues [data-rleague-bar]').forEach((btn) => {
+          const lg = btn.dataset.rleagueBar;
+          const stat = lgScopeTotals[lg] || { count: 0, stake: 0 };
+          const valEl = btn.querySelector('.rail-lg-val');
+          const fillEl = btn.querySelector('.rail-lg-fill');
+          if (valEl) valEl.innerHTML = `${Math.round(stat.stake)} u <span style="color:var(--muted); font-weight:600;">(${stat.count})</span>`;
+          if (fillEl) fillEl.style.width = `${((stat.stake / maxLgStake) * 100).toFixed(1)}%`;
+        });
+      }
+
+      // ==================== #7 CAPA 1 (RELOJ LOCAL) + CAPA 2 (ESPN EN VIVO) ====================
+      function evaluatePickLiveStatus(market, selection, h, a, isFinal) {
+        const tot = h + a;
+        if (market === '1x2') {
+          const win = (selection === 'home' && h > a) || (selection === 'draw' && h === a) || (selection === 'away' && a > h);
+          if (isFinal) return win ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-miss', label: '✗ Fallado (FT)' };
+          return win ? { cls: 'live-winning', label: 'En verde' } : { cls: 'live-losing', label: 'En contra' };
+        }
+        if (market === 'double_chance') {
+          const win = (selection === '1x' && h >= a) || (selection === '2x' && a >= h) || (selection === '12' && h !== a);
+          if (isFinal) return win ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-miss', label: '✗ Fallado (FT)' };
+          return win ? { cls: 'live-winning', label: 'En verde' } : { cls: 'live-losing', label: 'En contra' };
+        }
+        if (market === 'dnb') {
+          if (h === a) {
+            return isFinal ? { cls: 'live-void', label: 'Nulo (FT)' } : { cls: 'live-void', label: 'Nulo parcial' };
+          }
+          const win = (selection === 'home' && h > a) || (selection === 'away' && a > h);
+          if (isFinal) return win ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-miss', label: '✗ Fallado (FT)' };
+          return win ? { cls: 'live-winning', label: 'En verde' } : { cls: 'live-losing', label: 'En contra' };
+        }
+        if (market === 'btts') {
+          const both = h >= 1 && a >= 1;
+          if (selection === 'yes') {
+            if (both) return { cls: 'live-hit', label: isFinal ? '✓ Acertado (FT)' : '✓ Cumplido' };
+            return isFinal ? { cls: 'live-miss', label: '✗ Fallado (FT)' } : { cls: 'live-losing', label: 'En espera' };
+          }
+          if (both) return { cls: 'live-miss', label: isFinal ? '✗ Fallado (FT)' : '✗ Caído' };
+          return isFinal ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-winning', label: 'En verde' };
+        }
+        const goalsMap = { total_goals: tot, home_goals: h, away_goals: a };
+        if (market in goalsMap) {
+          const g = goalsMap[market];
+          const m = /^(over|under)_(\d{2})$/.exec(String(selection || ''));
+          if (m) {
+            const dir = m[1];
+            const line = parseInt(m[2], 10) / 10.0;
+            if (dir === 'over') {
+              if (g > line) return { cls: 'live-hit', label: isFinal ? '✓ Acertado (FT)' : '✓ Cumplido' };
+              return isFinal ? { cls: 'live-miss', label: '✗ Fallado (FT)' } : { cls: 'live-losing', label: 'En espera' };
+            }
+            if (g > line) return { cls: 'live-miss', label: isFinal ? '✗ Fallado (FT)' : '✗ Caído' };
+            return isFinal ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-winning', label: 'En verde' };
+          }
+        }
+        return null;
+      }
+
+      function evaluateSgpLiveStatus(legs, h, a, isFinal) {
+        if (!Array.isArray(legs) || !legs.length) return null;
+        const results = legs
+          .map((lg) => (Array.isArray(lg) && lg.length >= 2 ? evaluatePickLiveStatus(lg[0], lg[1], h, a, isFinal) : null))
+          .filter(Boolean);
+        if (results.length !== legs.length) return null;
+        if (results.some((r) => r.cls === 'live-miss')) {
+          return { cls: 'live-miss', label: isFinal ? '✗ Fallado (FT)' : '✗ Caído' };
+        }
+        if (isFinal) {
+          if (results.every((r) => r.cls === 'live-hit')) return { cls: 'live-hit', label: '✓ Acertado (FT)' };
+          if (results.some((r) => r.cls === 'live-void')) return { cls: 'live-void', label: 'Nulo / Parcial (FT)' };
+          return { cls: 'live-miss', label: '✗ Fallado (FT)' };
+        }
+        if (results.every((r) => r.cls === 'live-hit')) return { cls: 'live-hit', label: '✓ Cumplido' };
+        if (results.every((r) => r.cls === 'live-hit' || r.cls === 'live-winning')) return { cls: 'live-winning', label: 'En verde' };
+        if (results.some((r) => r.cls === 'live-void') && !results.some((r) => r.cls === 'live-losing')) {
+          return { cls: 'live-void', label: 'Nulo parcial' };
+        }
+        return { cls: 'live-losing', label: 'En contra' };
+      }
+
+      function applyCardLiveVisuals(card, stateObj) {
+        const pill = card.querySelector('.pm-live-pill');
+        const scoreEl = card.querySelector('.pm-live-score');
+        if (!pill) return;
+
+        card.dataset.timePhase = stateObj.phase || 'pre';
+        pill.className = 'pm-live-pill';
+        if (stateObj.pillClass) pill.classList.add(stateObj.pillClass);
+        pill.textContent = stateObj.pillText || '';
+        pill.classList.toggle('hidden', !stateObj.pillText);
+
+        const hasScore = Number.isFinite(stateObj.homeScore) && Number.isFinite(stateObj.awayScore) && stateObj.phase !== 'pre';
+        if (scoreEl) {
+          scoreEl.className = 'pm-live-score';
+          if (stateObj.phase === 'live') scoreEl.classList.add('is-live');
+          if (hasScore) {
+            scoreEl.textContent = `${stateObj.homeScore} - ${stateObj.awayScore}`;
+            scoreEl.classList.remove('hidden');
+          } else {
+            scoreEl.textContent = '';
+            scoreEl.classList.add('hidden');
+          }
+        }
+
+        const isFinal = stateObj.phase === 'post';
+        card.querySelectorAll('.pm-pick-row').forEach((row) => {
+          const liveBadge = row.querySelector('.pm-live-pick-badge');
+          if (!liveBadge) return;
+          const isSgp = row.dataset.isSgp === '1';
+          const dbSt = row.dataset.status || 'pending';
+          if (dbSt !== 'won' && dbSt !== 'lost') {
+            row.classList.remove('is-won', 'is-lost');
+          }
+          const canEval = hasScore && (isSgp || dbSt === 'pending');
+          const sgpBtn = isSgp ? row.querySelector('.open-sgp-combo-btn') : null;
+          if (!canEval) {
+            liveBadge.className = 'pm-live-pick-badge hidden';
+            liveBadge.textContent = '';
+            if (sgpBtn) sgpBtn.classList.remove('hidden');
+            return;
+          }
+          let res = null;
+          if (isSgp) {
+            try {
+              const legs = JSON.parse(row.dataset.sgpLegs || '[]');
+              res = evaluateSgpLiveStatus(legs, stateObj.homeScore, stateObj.awayScore, isFinal);
+            } catch (e) { res = null; }
+          } else {
+            res = evaluatePickLiveStatus(row.dataset.market, row.dataset.selection, stateObj.homeScore, stateObj.awayScore, isFinal);
+          }
+          if (!res) {
+            liveBadge.className = 'pm-live-pick-badge hidden';
+            liveBadge.textContent = '';
+            if (sgpBtn) sgpBtn.classList.remove('hidden');
+            return;
+          }
+          liveBadge.className = `pm-live-pick-badge ${res.cls}`;
+          liveBadge.textContent = res.label;
+          if (res.cls === 'live-hit') row.classList.add('is-won');
+          else if (res.cls === 'live-miss') row.classList.add('is-lost');
+          if (sgpBtn) sgpBtn.classList.add('hidden');
+        });
+      }
+
+      function updateClockMatchStates() {
+        const nowMs = Date.now();
+        radarMatchCards.forEach((card) => {
+          const eid = card.dataset.picksMatchCard;
+          if (eid && liveMatchState[eid]) {
+            applyCardLiveVisuals(card, liveMatchState[eid]);
+            return;
+          }
+          const dbStatus = card.dataset.dbStatus || 'scheduled';
+          const hDb = card.dataset.homeScore !== '' ? parseInt(card.dataset.homeScore, 10) : NaN;
+          const aDb = card.dataset.awayScore !== '' ? parseInt(card.dataset.awayScore, 10) : NaN;
+          if (dbStatus === 'finished') {
+            applyCardLiveVisuals(card, {
+              phase: 'post',
+              pillClass: 'is-post',
+              pillText: 'Finalizado',
+              homeScore: hDb,
+              awayScore: aDb,
+            });
+            return;
+          }
+
+          const koStr = card.dataset.kickoffUtc || '';
+          const koMs = koStr ? Date.parse(koStr) : NaN;
+          if (!Number.isFinite(koMs)) {
+            applyCardLiveVisuals(card, { phase: 'pre', pillClass: '', pillText: '' });
+            return;
+          }
+
+          const diffMin = Math.round((koMs - nowMs) / 60000);
+          if (diffMin > 0) {
+            let txt = '';
+            let cls = '';
+            if (diffMin <= 45) {
+              txt = `⏳ En ${diffMin} min`;
+              cls = 'is-soon';
+            } else if (diffMin < 24 * 60) {
+              const hrs = Math.floor(diffMin / 60);
+              const mins = diffMin % 60;
+              txt = mins > 0 ? `En ${hrs}h ${mins}m` : `En ${hrs}h`;
+            } else {
+              const days = Math.floor(diffMin / (24 * 60));
+              txt = `En ${days}d`;
+            }
+            applyCardLiveVisuals(card, { phase: 'pre', pillClass: cls, pillText: txt });
+            return;
+          }
+
+          const elapsedMin = -diffMin;
+          if (elapsedMin <= 115) {
+            const estMinute = elapsedMin <= 47 ? `${Math.max(1, elapsedMin)}'` : (elapsedMin <= 62 ? 'HT' : `${Math.min(90, elapsedMin - 15)}'`);
+            applyCardLiveVisuals(card, {
+              phase: 'live',
+              pillClass: estMinute === 'HT' ? 'is-ht' : 'is-live',
+              pillText: `● En juego (~${estMinute})`,
+            });
+            return;
+          }
+
+          applyCardLiveVisuals(card, {
+            phase: 'post',
+            pillClass: 'is-post',
+            pillText: 'Finalizado (est.)',
+          });
+        });
+      }
+
+      async function fetchEspnLiveScores(opts = {}) {
+        const isInitial = Boolean(opts.initial);
+        const nowMs = Date.now();
+        if (!isInitial && nowMs < liveBackoffUntilMs) return;
+
+        const cfg = ESPN_LIVE_CONFIG || {};
+        const sportPath = cfg.sport_path || 'soccer';
+        const queries = new Map();
+
+        radarMatchCards.forEach((card) => {
+          const slug = card.dataset.espnSlug;
+          const evDate = card.dataset.eventDate;
+          if (!slug || !evDate) return;
+          const eid = card.dataset.picksMatchCard;
+          const known = eid ? liveMatchState[eid] : null;
+          // FinOps/escalabilidad: no volver a consultar ligas cuyos partidos ya están confirmados como finalizados (FT)
+          if (!isInitial && known && known.phase === 'post') return;
+          const koMs = card.dataset.kickoffUtc ? Date.parse(card.dataset.kickoffUtc) : NaN;
+          const alreadyStartedOrImminent = Number.isFinite(koMs) && koMs <= (nowMs + (isInitial ? 30 : 5) * 60000);
+          const stillActiveWindow = Number.isFinite(koMs) && koMs >= (nowMs - 3 * 3600000);
+          if ((isInitial && card.dataset.isToday === '1' && alreadyStartedOrImminent) || (!isInitial && alreadyStartedOrImminent && stillActiveWindow)) {
+            const ymd = evDate.replace(/-/g, '');
+            queries.set(`${slug}|${ymd}`, { slug, ymd });
+          }
+        });
+
+        if (!queries.size) return;
+
+        let okResponses = 0;
+        let hadRateOrNetError = false;
+        try {
+          await Promise.all(
+            Array.from(queries.values()).map(async ({ slug, ymd }) => {
+              const ctrl = new AbortController();
+              const timer = setTimeout(() => ctrl.abort(), 6000);
+              try {
+                const url = `https://site.api.espn.com/apis/site/v2/sports/${encodeURIComponent(sportPath)}/${encodeURIComponent(slug)}/scoreboard?dates=${encodeURIComponent(ymd)}`;
+                const resp = await fetch(url, { signal: ctrl.signal });
+                if (!resp.ok) {
+                  hadRateOrNetError = true;
+                  return;
+                }
+                const payload = await resp.json();
+                okResponses++;
+                const events = Array.isArray(payload.events) ? payload.events : [];
+                events.forEach((ev) => {
+                  const evIdStr = String(ev.id || '');
+                  const comp = Array.isArray(ev.competitions) && ev.competitions[0] ? ev.competitions[0] : null;
+                  if (!comp) return;
+                  const comps = Array.isArray(comp.competitors) ? comp.competitors : [];
+                  const homeComp = comps.find((c) => c.homeAway === 'home');
+                  const awayComp = comps.find((c) => c.homeAway === 'away');
+                  if (!homeComp || !awayComp) return;
+
+                  const espnHome = String((homeComp.team && (homeComp.team.displayName || homeComp.team.shortDisplayName)) || '').toLowerCase();
+                  const espnAway = String((awayComp.team && (awayComp.team.displayName || awayComp.team.shortDisplayName)) || '').toLowerCase();
+
+                  const targetCard = radarMatchCards.find((card) => {
+                    if (card.dataset.espnSlug !== slug) return false;
+                    if (card.dataset.espnId && evIdStr && card.dataset.espnId === evIdStr) return true;
+                    const ch = (card.dataset.homeName || '').toLowerCase();
+                    const ca = (card.dataset.awayName || '').toLowerCase();
+                    return ch && ca && espnHome.includes(ch.slice(0, 6)) && espnAway.includes(ca.slice(0, 6));
+                  });
+                  if (!targetCard) return;
+
+                  const stObj = (comp.status && comp.status.type) || (ev.status && ev.status.type) || {};
+                  const rawState = String(stObj.state || 'pre');
+                  const shortDetail = String(stObj.shortDetail || stObj.description || '').trim();
+                  const hScore = parseInt(homeComp.score, 10);
+                  const aScore = parseInt(awayComp.score, 10);
+
+                  let phase = 'pre';
+                  let pillClass = '';
+                  let pillText = '';
+                  if (rawState === 'in') {
+                    phase = 'live';
+                    const isHt = shortDetail.toUpperCase() === 'HT' || shortDetail.toLowerCase().includes('half');
+                    pillClass = isHt ? 'is-ht' : 'is-live';
+                    pillText = isHt ? '● Entretiempo' : `● ${shortDetail || 'En vivo'}`;
+                  } else if (rawState === 'post') {
+                    phase = 'post';
+                    pillClass = 'is-post';
+                    pillText = shortDetail || 'Finalizado';
+                  } else {
+                    phase = 'pre';
+                    const koMs = targetCard.dataset.kickoffUtc ? Date.parse(targetCard.dataset.kickoffUtc) : NaN;
+                    const diffMin = Number.isFinite(koMs) ? Math.round((koMs - Date.now()) / 60000) : NaN;
+                    if (Number.isFinite(diffMin) && diffMin > 0 && diffMin <= 45) {
+                      pillClass = 'is-soon';
+                      pillText = `⏳ En ${diffMin} min`;
+                    }
+                  }
+
+                  const cardEid = targetCard.dataset.picksMatchCard;
+                  liveMatchState[cardEid] = {
+                    phase,
+                    pillClass,
+                    pillText,
+                    homeScore: Number.isFinite(hScore) ? hScore : NaN,
+                    awayScore: Number.isFinite(aScore) ? aScore : NaN,
+                  };
+                });
+              } catch (err) {
+                hadRateOrNetError = true;
+              } finally {
+                clearTimeout(timer);
+              }
+            })
+          );
+
+          if (hadRateOrNetError && okResponses === 0) {
+            liveBackoffUntilMs = Date.now() + 5 * 60000;
+          }
+          if (okResponses > 0) {
+            updateClockMatchStates();
+            applyRadarFilters();
+          }
+        } catch (e) {
+          liveBackoffUntilMs = Date.now() + 5 * 60000;
+        }
+      }
+
+      function hasUnresolvedLiveMatches() {
+        const nowMs = Date.now();
+        return radarMatchCards.some((card) => {
+          const eid = card.dataset.picksMatchCard;
+          const known = eid ? liveMatchState[eid] : null;
+          if (known && known.phase === 'post') return false;
+          const koMs = card.dataset.kickoffUtc ? Date.parse(card.dataset.kickoffUtc) : NaN;
+          return Number.isFinite(koMs) && koMs >= (nowMs - 3 * 3600000) && koMs <= (nowMs + 5 * 60000);
+        });
+      }
+
       function applyRadarFilters() {
         suggestedParlaysExpanded = false;
+        let visMatches = 0;
         let visCount = 0;
         let visStake = 0;
+        const visibleRows = [];
 
-        radarLeagueGroups.forEach((grp) => {
-          const rows = Array.from(grp.querySelectorAll('.radar-row'));
-          let grpCount = 0;
-          let grpStake = 0;
-          rows.forEach((r) => {
-            const okDate = radarDateFilter === 'all' || r.dataset.isToday === '1';
-            const okTier = radarTierFilter === 'all' || r.dataset.tier === radarTierFilter;
-            const okLeague = radarLeagueFilter === 'all' || r.dataset.league === radarLeagueFilter;
-            const show = okDate && okTier && okLeague;
-            r.classList.toggle('hidden', !show);
-            if (show) {
-              const st = parseFloat(r.dataset.stake || '0') || 0;
-              grpCount++;
-              grpStake += st;
-              visCount++;
-              visStake += st;
+        radarLeagueGroups.forEach((lgGrp) => {
+          const cards = Array.from(lgGrp.querySelectorAll('.picks-match-card'));
+          let lgMatches = 0;
+          let lgPicks = 0;
+          let lgStake = 0;
+
+          cards.forEach((card) => {
+            const rows = Array.from(card.querySelectorAll('.radar-row'));
+            let mCount = 0;
+            let mStake = 0;
+
+            rows.forEach((r) => {
+              const okDate = rowMatchesDate(r, card);
+              const okTier = radarTierFilter === 'all' || r.dataset.tier === radarTierFilter;
+              const okLeague = radarLeagueFilter === 'all' || r.dataset.league === radarLeagueFilter;
+              const okConf = radarConfFilter === 'all' || rowConfKey(r) === radarConfFilter;
+              const okSearch = !searchTerm || (r.dataset.search || '').includes(searchTerm);
+              const show = okDate && okTier && okLeague && okConf && okSearch;
+              r.classList.toggle('hidden', !show);
+              if (show) {
+                const st = parseFloat(r.dataset.stake || '0') || 0;
+                mCount++;
+                mStake += st;
+                visCount++;
+                visStake += st;
+                visibleRows.push(r);
+              }
+            });
+
+            card.classList.toggle('hidden', mCount === 0);
+            if (mCount > 0) {
+              lgMatches++;
+              visMatches++;
+              lgPicks += mCount;
+              lgStake += mStake;
+              const mcCnt = card.querySelector('.pm-match-count');
+              if (mcCnt) mcCnt.textContent = `${mCount} ${mCount === 1 ? 'pick' : 'picks'}`;
+              const mcStk = card.querySelector('.pm-match-stake');
+              if (mcStk) mcStk.textContent = `${Math.round(mStake)} u`;
             }
           });
-          grp.classList.toggle('hidden', grpCount === 0);
-          const cntEl = grp.querySelector('.radar-lg-count');
-          if (cntEl) cntEl.textContent = String(grpCount);
-          const stkEl = grp.querySelector('.radar-lg-stake-badge');
-          if (stkEl) stkEl.textContent = `${Math.round(grpStake)} u`;
+
+          lgGrp.classList.toggle('hidden', lgPicks === 0);
+          const cntEl = lgGrp.querySelector('.radar-lg-count');
+          if (cntEl) cntEl.textContent = `${lgPicks} ${lgPicks === 1 ? 'pick' : 'picks'}`;
+          const stkEl = lgGrp.querySelector('.radar-lg-stake-badge');
+          if (stkEl) stkEl.textContent = `${Math.round(lgStake)} u`;
         });
 
         if (radarCounter) {
-          radarCounter.textContent = `${visCount} picks · ${Math.round(visStake)} u`;
+          radarCounter.textContent = `${visMatches} part. · ${visCount} picks · ${Math.round(visStake)} u`;
         }
         if (radarEmptyBox) {
+          radarEmptyBox.textContent = radarLiveOnly
+            ? 'No hay partidos en juego en este momento con los filtros seleccionados.'
+            : 'Ningún pick coincide con los filtros seleccionados.';
           radarEmptyBox.classList.toggle('hidden', visCount > 0);
         }
+        updateRadarSidebar(visibleRows);
         renderSuggestedParlays();
       }
 
-      document.querySelectorAll('#radar-date-filters [data-rdate]').forEach((btn) => {
+      if (radarLiveFilterBtn) {
+        radarLiveFilterBtn.addEventListener('click', () => {
+          radarLiveOnly = !radarLiveOnly;
+          radarLiveFilterBtn.classList.toggle('active', radarLiveOnly);
+          radarLiveFilterBtn.setAttribute('aria-pressed', radarLiveOnly ? 'true' : 'false');
+          applyRadarFilters();
+        });
+      }
+
+      setInterval(() => {
+        if (!document.hidden) {
+          updateClockMatchStates();
+          if (radarLiveOnly) applyRadarFilters();
+        }
+      }, 30000);
+
+      // Actualización interna controlada (cada 90 s, solo si la pestaña está activa y hay partidos aún sin finalizar)
+      setInterval(() => {
+        if (!document.hidden && hasUnresolvedLiveMatches()) {
+          fetchEspnLiveScores({ initial: false });
+        }
+      }, 90000);
+
+      updateClockMatchStates();
+      fetchEspnLiveScores({ initial: true });
+
+      document.querySelectorAll('#radar-rail-date-filters [data-rdate]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          document.querySelectorAll('#radar-date-filters [data-rdate]').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          radarDateFilter = btn.dataset.rdate;
+          if (radarLiveOnly && radarLiveFilterBtn) {
+            radarLiveOnly = false;
+            radarLiveFilterBtn.classList.remove('active');
+            radarLiveFilterBtn.setAttribute('aria-pressed', 'false');
+          }
+          setRadarDate(btn.dataset.rdate);
           applyRadarFilters();
         });
       });
+      if (radarDateSelect) {
+        radarDateSelect.addEventListener('change', (e) => {
+          setRadarDate(e.target.value);
+          applyRadarFilters();
+        });
+      }
       document.querySelectorAll('#radar-tier-filters [data-rtier]').forEach((btn) => {
         btn.addEventListener('click', () => {
+          if (btn.dataset.rtier === 'sgp') suggestedParlaysCollapsed = false;
           setRadarTier(btn.dataset.rtier);
           applyRadarFilters();
         });
       });
-      document.querySelectorAll('#radar-tier-cards [data-rtier-card]').forEach((card) => {
-        card.addEventListener('click', () => {
-          if (card.dataset.rtierCard === 'combinada') {
-            suggestedParlaysCollapsed = false;
-            renderSuggestedParlays();
-            if (suggestedParlaysSection && !suggestedParlaysSection.classList.contains('hidden')) {
-              suggestedParlaysSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
-            return;
-          }
-          setRadarTier(card.dataset.rtierCard);
+      document.querySelectorAll('#radar-sidebar-conf [data-rconf-bar]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextCf = radarConfFilter === btn.dataset.rconfBar ? 'all' : btn.dataset.rconfBar;
+          setRadarConf(nextCf);
+          applyRadarFilters();
+        });
+      });
+      document.querySelectorAll('#radar-rail-league-filters [data-rleague-item]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setRadarLeague(btn.dataset.rleagueItem);
           applyRadarFilters();
         });
       });
@@ -6510,7 +7652,7 @@
         return (n >= 0 ? '+' : '') + n.toFixed(2) + ' u';
       }
 
-      function renderStatRowCardHtml(item, { isTier = false, featured = false } = {}) {
+      function renderStatRowCardHtml(item, { isTier = false, featured = false, isLeague = false } = {}) {
         const wr = item.win_rate != null ? (Number(item.win_rate) * 100) : null;
         const yld = item.yield_kelly != null ? (Number(item.yield_kelly) * 100) : null;
         const pnl = Number(item.pnl_kelly || 0);
@@ -6519,10 +7661,16 @@
           ? `${item.settled_picks} liquidados · ${item.pending_picks} pend. · Cuota media ${item.avg_odds != null ? Number(item.avg_odds).toFixed(2) : '—'} · Jugado ${Math.round(Number(item.staked_kelly || 0))} u`
           : `Jugado: ${Math.round(Number(item.staked_kelly || 0))} u · Stake fijo 1u: ${fmtSignedU(item.pnl_flat)}`;
         const flatPill = isTier ? `<span class="badge muted">1u: ${fmtSignedU(item.pnl_flat)}</span>` : '';
+        const lgIconHtml = (isLeague && LEAGUE_LOGOS && LEAGUE_LOGOS[item.label])
+          ? renderLeagueIconHtml(item.label, '', null, 'lg-ico-sm')
+          : '';
+        const nameHtml = lgIconHtml
+          ? `<span class="stat-row-name" style="display:inline-flex; align-items:center; gap:7px;">${lgIconHtml}<span>${escapeHtml(item.label)}</span></span>`
+          : `<span class="stat-row-name">${escapeHtml(item.label)}</span>`;
         return `
           <div class="stat-row-card${featured ? ' featured' : ''}">
             <div class="stat-row-info">
-              <span class="stat-row-name">${escapeHtml(item.label)}</span>
+              ${nameHtml}
               <span class="stat-row-sub">${escapeHtml(subTxt)}</span>
             </div>
             <div class="stat-row-bar-col">
@@ -6685,7 +7833,7 @@
         if (lgCard && lgList) {
           const lgs = data.by_league || [];
           lgCard.classList.toggle('hidden', !lgs.length);
-          lgList.innerHTML = lgs.map((bl) => renderStatRowCardHtml(bl)).join('');
+          lgList.innerHTML = lgs.map((bl) => renderStatRowCardHtml(bl, { isLeague: true })).join('');
         }
 
         const mktCont = document.getElementById('perf-markets-container');
@@ -6720,7 +7868,8 @@
                 : (rs.status === 'lost' ? '<span class="badge danger">PERDIDO</span>' : '<span class="badge warn">NULO</span>');
               const pVal = Number(rs.pnl_kelly || 0);
               const pStyle = pVal > 0 ? 'color:var(--green-text); font-weight:700;' : (pVal < 0 ? 'color:var(--red-text); font-weight:700;' : '');
-              return `<tr><td class="left">${escapeHtml(rs.event_date)}</td><td class="left">${tierBadge}</td><td class="left wrap-col"><strong>${escapeHtml(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.league_name)}</div></td><td class="left wrap-col">${escapeHtml(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.market_label)}</div></td><td>${escapeHtml(rs.score)}</td><td>@${Number(rs.market_odds).toFixed(2)}</td><td>${Math.round(Number(rs.stake_kelly || 0))} u</td><td>${stBadge}</td><td style="${pStyle}">${fmtSignedU(pVal)}</td></tr>`;
+              const rsLgIcon = (LEAGUE_LOGOS && LEAGUE_LOGOS[rs.league_name]) ? renderLeagueIconHtml(rs.league_name, '', null, 'lg-ico-sm') : '';
+              return `<tr><td class="left">${escapeHtml(rs.event_date)}</td><td class="left">${tierBadge}</td><td class="left wrap-col"><strong>${escapeHtml(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted); display:inline-flex; align-items:center; gap:5px; margin-top:2px;">${rsLgIcon}<span>${escapeHtml(rs.league_name)}</span></div></td><td class="left wrap-col">${escapeHtml(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.market_label)}</div></td><td>${escapeHtml(rs.score)}</td><td>@${Number(rs.market_odds).toFixed(2)}</td><td>${Math.round(Number(rs.stake_kelly || 0))} u</td><td>${stBadge}</td><td style="${pStyle}">${fmtSignedU(pVal)}</td></tr>`;
             }).join('');
             histCont.innerHTML = `<div class="table-wrap" style="margin-bottom:0;"><table class="data-table"><thead><tr><th class="left">Fecha</th><th class="left">Tipo</th><th class="left">Partido(s)</th><th class="left">Selección</th><th>Marcador</th><th>Cuota</th><th>Stake</th><th>Estado</th><th>PnL</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
           }
@@ -7079,7 +8228,7 @@
           const first = items[0];
           sec.innerHTML = `
             <div class="combo-lg-label">
-              <span class="league-chip-badge" style="background:hsl(${Number(first.league_hue || 220)}, 62%, 44%); width:auto; height:15px; padding:0 5px; font-size:0.56rem;">${escapeHtml(first.league_badge)}</span>
+              ${renderLeagueIconHtml(lgName, first.league_badge, first.league_hue, 'lg-ico-sm')}
               <span>${escapeHtml(lgName)}</span>
             </div>
           `;
@@ -7144,7 +8293,7 @@
           bannerEl.innerHTML = `
             <div class="cmb-top">
               <span style="display:inline-flex; align-items:center; gap:6px; font-weight:700;">
-                <span class="league-chip-badge" style="background:hsl(${Number(m.league_hue || 220)}, 62%, 44%); width:auto; padding:0 6px;">${escapeHtml(m.league_badge)}</span>
+                ${renderLeagueIconHtml(m.league_name, m.league_badge, m.league_hue, 'lg-ico-sm')}
                 <span>${escapeHtml(m.league_name)} · ${escapeHtml(m.date_display_es || m.date_short_es)} · ${escapeHtml(m.kickoff_cot)} COT</span>
               </span>
               ${xgPill}
@@ -7540,7 +8689,7 @@
           div.innerHTML = `
             <div class="slip-item-head">
               <span style="display:inline-flex; align-items:center; gap:5px; min-width:0; flex-wrap:wrap;">
-                <span class="league-chip-badge" style="background:hsl(${Number(m.league_hue || 220)}, 62%, 44%); width:auto; height:16px; padding:0 4px; font-size:0.55rem;">${escapeHtml(m.league_badge)}</span>
+                ${renderLeagueIconHtml(m.league_name, m.league_badge, m.league_hue, 'lg-ico-sm')}
                 <span>${escapeHtml(m.home_name)} vs ${escapeHtml(m.away_name)}</span>
                 ${typeBadge}
               </span>
