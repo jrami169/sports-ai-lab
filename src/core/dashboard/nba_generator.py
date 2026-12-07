@@ -35,6 +35,7 @@ from src.core.evals.picks import (
     ODDS_SOURCE_PRIORITY,
     build_suggested_parlays,
     classify_confidence_label,
+    format_stake_units,
     get_staking_config,
     rank_event_picks,
     summarize_paper_trading,
@@ -772,7 +773,9 @@ def collect_nba_dashboard_data(
         ):
             rank = pick_ranks.get(int(pk.id), idx_pk)
             st_lbl, st_cls = _STATUS_LABEL_MAP.get(pk.status, ("Pendiente", "pending"))
-            stake_int = max(1, int(round(float(pk.stake_kelly or 1.0))))
+            stake_val = round(float(pk.stake_kelly or 0.5), 2)
+            stake_int = max(1, int(math.ceil(stake_val)))
+            stake_display = format_stake_units(stake_val)
             item = {
                 "id": int(pk.id),
                 "event_id": eid,
@@ -791,14 +794,16 @@ def collect_nba_dashboard_data(
                 "selection": pk.selection,
                 "selection_label": pk.selection_label,
                 "model_prob": float(pk.model_prob),
+                "market_fair_prob": float(pk.market_fair_prob) if pk.market_fair_prob is not None else None,
                 "prob_pct": round(100.0 * float(pk.model_prob), 1),
                 "prob_tone": _prob_tone(float(pk.model_prob)),
                 "fair_odds": _fair_odds(float(pk.model_prob)),
                 "market_odds": round(float(pk.market_odds), 2),
                 "ev": float(pk.ev),
                 "edge": float(pk.edge),
-                "stake_kelly": float(pk.stake_kelly),
+                "stake_kelly": stake_val,
                 "stake_int": stake_int,
+                "stake_display": stake_display,
                 "pick_rank": rank,
                 "confidence": classify_confidence_label(float(pk.stake_kelly)),
                 "is_principal": rank == 1,

@@ -29,7 +29,7 @@ from src.core.db.models import (
     Prediction,
     Sport,
 )
-from src.core.evals.picks import MARKET_LABELS, rank_event_picks
+from src.core.evals.picks import MARKET_LABELS, format_stake_units, rank_event_picks
 from src.core.evals.score_matrix import evaluate_sgp_combo, matrix_from_predictions_dict
 
 logger = logging.getLogger(__name__)
@@ -279,7 +279,8 @@ def build_pick_factsheet(
         "market_odds": round(float(market_odds), 2) if market_odds else None,
         "ev": round(float(ev), 4) if ev is not None else None,
         "edge": round(float(edge), 4) if edge is not None else None,
-        "stake_kelly": int(round(float(stake_kelly))) if stake_kelly is not None else None,
+        "stake_kelly": round(float(stake_kelly), 2) if stake_kelly is not None else None,
+        "stake_display": format_stake_units(float(stake_kelly)) if stake_kelly is not None else None,
         "home_form": home_form,
         "away_form": away_form,
         "home_venue_form": home_venue_form,
@@ -307,8 +308,9 @@ def format_share_text(factsheet: dict[str, Any], card: dict[str, Any]) -> str:
         meta_line += f" | Cuota: @{odds:.2f}"
     if ev is not None:
         meta_line += f" | EV: {ev*100:+.1f}%"
-    if stake:
-        meta_line += f" | Stake: {stake} u"
+    if stake is not None and float(stake) > 0:
+        stake_str = factsheet.get("stake_display") or format_stake_units(float(stake))
+        meta_line += f" | Stake: {stake_str} u"
 
     lines = [
         f"{lg} {flag}",
@@ -368,8 +370,9 @@ def build_deterministic_pick_analysis(factsheet: dict[str, Any]) -> dict[str, An
     )
 
     veredicto = f"{factsheet['selection_label']}"
-    if stake:
-        veredicto += f" — Stake {stake} u"
+    if stake is not None and float(stake) > 0:
+        stake_str = factsheet.get("stake_display") or format_stake_units(float(stake))
+        veredicto += f" — Stake {stake_str} u"
 
     card = {
         "source_tier": "A_deterministic",

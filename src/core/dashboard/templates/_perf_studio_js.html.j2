@@ -572,7 +572,7 @@
               <td class="left">${qEsc(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${qEsc(rs.market_label)}</div></td>
               <td>${qEsc(rs.score)}</td>
               <td>@${Number(rs.market_odds || 0).toFixed(2)}</td>
-              <td>Stake ${Math.max(1, Math.round(pickStake(rs)))}</td>
+              <td>Stake ${(() => { const v = pickStake(rs); return Math.abs(v - Math.round(v)) < 1e-4 ? Math.round(v) : v.toFixed(1); })()}</td>
               <td>${lmHtml}</td>
               <td>${stBadge}</td>
               <td style="color:${pCol}; font-weight:800;">${qSigned(pv)}</td>

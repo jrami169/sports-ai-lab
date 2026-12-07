@@ -158,22 +158,31 @@ odds:
   value_min_edge: 0.02
 
 staking:
-  # Gestión de bankroll virtual en unidades absolutas enteras (Stake 1 = 1% del bankroll, escala 1..5)
+  # Motor v2 — Encogimiento Bayesiano + Kelly con Piso de Cuota + Tope Correlacionado por Partido
+  # Escala en medios puntos (0.5..4.0 u, donde 1.0 u = 1% del bankroll base)
   initial_bankroll_units: 100.0
-  kelly_fraction: 0.25
-  max_stake_pct: 0.05
-  min_stake_units: 1.0
+  bayesian_model_weight: 0.55   # p_post = 0.55 * p_model + 0.45 * p_market_fair (corrige Optimizer's Curse y vig)
+  min_ev_post: 0.005            # Exige EV posterior >= +0.5% ya descontado el vig efectivo del mercado
+  kelly_fraction: 0.35          # Kelly fraccional sobre EV_post (equivale aprox. a ~0.19x sobre EV crudo)
+  max_stake_pct: 0.04           # Tope individual 4.0 u (4% del bankroll base)
+  min_stake_units: 0.5          # Piso real 0.5 u (elimina salto brusco de redondeo entero en cuotas altas)
+  stake_step_units: 0.5         # Cuantización limpia en pasos de 0.5 u (0.5, 1, 1.5, ..., 4)
   flat_stake_units: 1.0
-  max_ev_for_kelly: 0.18  # Tope prudente de EV efectivo en Kelly (+18%); frena sobre-stake por extrapolación sin bloquear el pick
-  # Filtros anti-longshot: exige EV+, Edge+, probabilidad significativa y cuota razonable
+  max_ev_for_kelly: 0.12        # Tope prudente sobre EV_post (+12%, ~+25% EV crudo); frena extrapolación extrema
+  odds_b_floor: 0.65            # Piso en (cuota - 1) al dividir en Kelly: frena sobre-stake en cuotas 1.25–1.60
+  # Filtros base anti-longshot (pisos de sanidad complementarios a EV_post)
   min_ev: 0.03
   min_edge: 0.02
   min_model_prob: 0.40
   min_odds: 1.25
   max_odds: 3.50
-  # Tope por partido: 1 pick principal + máximo 3 secundarios sin mercados sobrepuestos
-  max_picks_per_event: 4
+  # Presupuesto correlacionado por partido: 1 principal + máx. 2 secundarios sin solapes, tope <= 6.0 u (o 6% bankroll)
+  max_picks_per_event: 3
+  max_event_stake_units: 6.0
+  max_event_stake_pct: 0.06
   deduplicate_overlapping_markets: true
+  # Combinadas dobles: usa p_post bayesiano para evitar inflación 3x de EV y doble vig (~7-9%)
+  combo_max_stake_units: 2.0
   # Opción A: Modulador determinista de stake Kelly según bajas confirmadas en context_signals (pre-partido)
   context_adjustments:
     enabled: true

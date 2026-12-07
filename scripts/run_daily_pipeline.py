@@ -106,7 +106,7 @@ def main() -> None:
         stages.append(
             (
                 "generate_picks",
-                [py, "scripts/generate_picks.py", "--days-ahead", str(args.days_ahead)],
+                [py, "scripts/generate_picks.py", "--days-ahead", str(args.days_ahead), "--prune-overlaps"],
                 True,
             )
         )

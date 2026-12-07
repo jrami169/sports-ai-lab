@@ -1550,8 +1550,8 @@
                         </div>
                       </div>
                       <div class="stake-hero">
-                        <span class="stake-hero-val">Stake {{ pp.stake_int }}</span>
-                        <span class="stake-hero-sub">{{ pp.stake_int }}% del bank</span>
+                        <span class="stake-hero-val">Stake {{ pp.stake_display|default(pp.stake_int) }}</span>
+                        <span class="stake-hero-sub">{{ pp.stake_display|default(pp.stake_int) }}% del bank</span>
                       </div>
                     </div>
 
@@ -1568,7 +1568,7 @@
                             <span style="color:var(--muted); font-size:0.75rem;">{{ "%.1f"|format(pk.model_prob * 100) }}% @ {{ "%.2f"|format(pk.market_odds) }}</span>
                           </div>
                           <div class="pick-row-right">
-                            <span class="stake-pill">Stake {{ pk.stake_int }}</span>
+                            <span class="stake-pill">Stake {{ pk.stake_display|default(pk.stake_int) }}</span>
                           </div>
                         </div>
                         {% endfor %}
@@ -1919,7 +1919,7 @@
               <div class="picks-match-card" style="padding:12px 14px;">
                 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
                   <strong style="font-size:0.84rem;">⚡ {{ cb.profile|default('Doble NBA') }}</strong>
-                  <span class="pm-stake-clean">Stake {{ cb.stake_units|default(1) }}</span>
+                  <span class="pm-stake-clean">Stake {{ cb.stake_display|default(cb.stake_units|default(1)) }}</span>
                 </div>
                 {% for lg in cb.legs %}
                 <div style="font-size:0.82rem; padding:3px 0;">
@@ -2013,7 +2013,7 @@
                         </span>
                       </div>
 
-                      <span class="pm-stake-clean">Stake {{ pk.stake_int }}</span>
+                      <span class="pm-stake-clean">Stake {{ pk.stake_display|default(pk.stake_int) }}</span>
 
                       <div class="pm-pick-right">
                         {% if pk.status == 'won' %}<span class="pm-status-label is-won">Ganado</span>

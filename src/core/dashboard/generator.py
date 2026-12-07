@@ -9,6 +9,7 @@ Regla de arquitectura:
 from __future__ import annotations
 
 import json
+import math
 import re
 import zlib
 from dataclasses import asdict
@@ -38,6 +39,7 @@ from src.core.evals.picks import (
     MARKET_LABELS,
     build_suggested_parlays,
     classify_confidence_label,
+    format_stake_units,
     get_staking_config,
     rank_event_picks,
     select_non_overlapping_event_picks,
@@ -124,8 +126,8 @@ def _league_badge_code(league_code: str, country: str, league_name: str) -> str:
 
 
 def _stake_bars(stake_units: float) -> int:
-    """Mapea el stake entero (1..5 u, donde 1 u = 1% del bank) a 1..5 barras visuales."""
-    return max(1, min(5, int(round(float(stake_units or 1.0)))))
+    """Mapea el stake (0.5..4.0 u v2 / 1..5 u legado) a 1..5 barras visuales."""
+    return max(1, min(5, int(math.ceil(float(stake_units or 0.5)))))
 
 
 def _prob_tone(prob: float) -> str:
@@ -598,6 +600,7 @@ def collect_dashboard_data(
                     "edge": pk.edge,
                     "ev": pk.ev,
                     "stake_kelly": pk.stake_kelly,
+                    "stake_display": format_stake_units(float(pk.stake_kelly)),
                     "stake_bars": _stake_bars(float(pk.stake_kelly)),
                     "stake_flat": pk.stake_flat,
                     "context_multiplier": float(pk.context_multiplier if pk.context_multiplier is not None else 1.0),
@@ -906,6 +909,7 @@ def collect_dashboard_data(
                     "edge": float(best_sgp_pick["edge"]),
                     "ev": float(best_sgp_pick["fair_ev"]),
                     "stake_kelly": float(best_sgp_pick["stake_kelly"]),
+                    "stake_display": format_stake_units(float(best_sgp_pick["stake_kelly"])),
                     "stake_bars": int(best_sgp_pick["stake_bars"]),
                     "stake_flat": 1.0,
                     "context_multiplier": 1.0,
@@ -1380,9 +1384,9 @@ def collect_dashboard_data(
 
     league_stake_map: dict[str, dict[str, Any]] = {}
     conf_stake_map: dict[str, dict[str, Any]] = {
-        "Alta": {"label": "Alta (Stake 4 – 5)", "count": 0, "stake": 0.0, "color": "var(--green)"},
-        "Media": {"label": "Media (Stake 2 – 3)", "count": 0, "stake": 0.0, "color": "var(--brand)"},
-        "Base": {"label": "Base (Stake 1)", "count": 0, "stake": 0.0, "color": "var(--amber)"},
+        "Alta": {"label": "Alta (Stake 3 – 4+)", "count": 0, "stake": 0.0, "color": "var(--green)"},
+        "Media": {"label": "Media (Stake 1.5 – 2.5)", "count": 0, "stake": 0.0, "color": "var(--brand)"},
+        "Base": {"label": "Base (Stake 0.5 – 1)", "count": 0, "stake": 0.0, "color": "var(--amber)"},
     }
     for p in all_active_picks:
         lg_n = p["league_name"]

@@ -4944,7 +4944,7 @@
                 <div class="row-right-col">
                   <div class="row-tags">
                     {% if m.principal_pick %}
-                      <span class="mini-tag pick" title="Pick Principal: {{ m.principal_pick.selection_label }}">★ Stake {{ m.principal_pick.stake_kelly|round(0)|int }}</span>
+                      <span class="mini-tag pick" title="Pick Principal: {{ m.principal_pick.selection_label }}">★ Stake {{ m.principal_pick.stake_display|default(m.principal_pick.stake_kelly|round(0)|int) }}</span>
                     {% elif m.best_sgp_pick %}
                       <span class="mini-tag val" title="Pick Combinado del Partido: {{ m.best_sgp_pick.label }}">⚡ Combinada</span>
                     {% elif m.has_value %}
@@ -5115,8 +5115,8 @@
                       </div>
                     </div>
                     <div class="stake-hero">
-                      <span class="stake-hero-val">Stake {{ pp.stake_kelly|round(0)|int }}</span>
-                      <span class="stake-hero-sub">{{ pp.stake_kelly|round(0)|int }}% del bank <button type="button" class="help-tip" data-tip-key="stake">?</button></span>
+                      <span class="stake-hero-val">Stake {{ pp.stake_display|default(pp.stake_kelly|round(0)|int) }}</span>
+                      <span class="stake-hero-sub">{{ pp.stake_display|default(pp.stake_kelly|round(0)|int) }}% del bank <button type="button" class="help-tip" data-tip-key="stake">?</button></span>
                     </div>
                   </div>
 
@@ -5162,7 +5162,7 @@
                           <span style="color:var(--muted); font-size:0.75rem;">{{ "%.1f"|format(pk.model_prob * 100) }}% @ {{ "%.2f"|format(pk.market_odds) }}</span>
                         </div>
                         <div class="pick-row-right">
-                          <span class="stake-pill">Stake {{ pk.stake_kelly|round(0)|int }}</span>
+                          <span class="stake-pill">Stake {{ pk.stake_display|default(pk.stake_kelly|round(0)|int) }}</span>
                         </div>
                       </div>
                       {% endfor %}
@@ -5184,7 +5184,7 @@
                           <span class="badge accent">{{ sgp.profile }}</span>
                           <button type="button" class="help-tip" data-tip="Combinación de 2 selecciones del mismo partido que supera nuestros umbrales estrictos de probabilidad (≥54%) y ventaja frente al mercado sin vig (Edge ≥+5%, EV ≥+9%). Confirma siempre la cuota final en tu casa.">?</button>
                         </div>
-                        <span class="stake-pill">Stake {{ sgp.stake_kelly|round(0)|int }}</span>
+                        <span class="stake-pill">Stake {{ sgp.stake_display|default(sgp.stake_kelly|round(0)|int) }}</span>
                       </div>
                       <div class="sgp-match-pick-title">{{ sgp.label }}</div>
                       <div class="sgp-match-metrics">
@@ -5861,7 +5861,7 @@
                       </div>
 
                       <!-- Col 3: Stake -->
-                      <span class="pm-stake-clean" title="Stake sugerido {{ pk.stake_kelly|round(0)|int }} sobre 5">Stake {{ pk.stake_kelly|round(0)|int }}</span>
+                      <span class="pm-stake-clean" title="Stake sugerido {{ pk.stake_display|default(pk.stake_kelly|round(0)|int) }} u">Stake {{ pk.stake_display|default(pk.stake_kelly|round(0)|int) }}</span>
 
                       <!-- Col 4: Estado estandarizado (Ganado / Perdido / Nulo / Pendiente) -->
                       <div class="pm-pick-right">
@@ -6177,8 +6177,8 @@
         <div class="example">Ejemplo: si la probabilidad estimada es 50%, la Cuota Justa es @2.00. Si tu casa ofrece @2.15, paga por encima de lo justo.</div>
       </div>
       <div class="metric-def">
-        <h4>Escala de Stake (1 a 5)</h4>
-        <p>Indica el nivel de confianza y el tamaño sugerido de jugada del <strong>Stake 1</strong> (menor exposición, 1% del bankroll) al <strong>Stake 5</strong> (máxima confianza, 5% del bankroll).</p>
+        <h4>Escala de Stake (0.5 a 4 u · tope 6 u/partido)</h4>
+        <p>Indica el tamaño sugerido en pasos de <strong>0.5 u</strong> del <strong>Stake 0.5</strong> (0.5% del bankroll) al <strong>Stake 4</strong> (máxima confianza individual, 4%), con un límite correlacionado de <strong>6 u</strong> por partido.</p>
       </div>
       <div class="metric-def">
         <h4>Estados de los Picks</h4>
@@ -6261,7 +6261,7 @@
         merc: 'Probabilidad real implícita del mercado tras quitar el margen (vig) de la casa.',
         edge: 'Ventaja probabilística: Prob. Modelo menos Prob. Mercado sin margen.',
         ev: 'Valor Esperado = (Prob. Modelo × Cuota) − 1. Marcamos VALOR desde +3.0% con Edge ≥ +2.0%.',
-        stake: 'Unidades enteras del 1 al 5 (sin decimales), donde Stake 1 representa el 1% del bankroll y Stake 5 el 5% máximo.',
+        stake: 'Unidades en pasos de 0.5 u (de Stake 0.5 a Stake 4 máximo por pick y 6 u por partido), calibradas con Kelly bayesiano.',
         yield: 'Rentabilidad porcentual sobre el total de unidades arriesgadas en picks ya liquidados.',
         clv: 'Closing Line Value: compara nuestra cuota sellada frente a la cuota de cierre justo antes del partido.',
         flat: 'Simulación paralela apostando exactamente 1.0 unidad en todos los picks para evaluar el acierto puro.'
@@ -6869,7 +6869,7 @@
                   <span class="ps-rank-pill">#${idx + 1}</span>
                   <span class="badge ${escapeHtml(tone)}">${escapeHtml(combo.profile)} · 2 part.</span>
                 </span>
-                <span class="stake-pill">Stake ${Number(combo.stake_units || 1)}</span>
+                <span class="stake-pill">Stake ${combo.stake_display || (Math.abs(Number(combo.stake_units || 1) - Math.round(Number(combo.stake_units || 1))) < 1e-4 ? Math.round(Number(combo.stake_units || 1)) : Number(combo.stake_units || 1).toFixed(1))}</span>
               </div>
               <div class="ps-card-hint">${escapeHtml(combo.profile_hint || '')}</div>
               <div class="ps-legs-list">${legsHtml}</div>
@@ -7895,7 +7895,9 @@
             if (inSlip) {
               rightTag = '<span class="badge ok" style="font-size:0.62rem; padding:1px 6px;">✓ Boleto</span>';
             } else if (m.principal_pick) {
-              rightTag = `<span class="mini-tag pick" title="${escapeHtml(m.principal_pick.selection_label)}">★ ${Math.round(m.principal_pick.stake_kelly)}u</span>`;
+              const _skv = Number(m.principal_pick.stake_kelly || 0);
+              const _skTxt = Math.abs(_skv - Math.round(_skv)) < 1e-4 ? String(Math.round(_skv)) : _skv.toFixed(1);
+              rightTag = `<span class="mini-tag pick" title="${escapeHtml(m.principal_pick.selection_label)}">★ ${_skTxt}u</span>`;
             } else if (m.best_sgp_pick) {
               rightTag = `<span class="badge accent" style="font-size:0.62rem; padding:1px 6px;" title="${escapeHtml(m.best_sgp_pick.label)}">⚡ SGP</span>`;
             } else if (m.quick_1x2 && m.quick_1x2.home_pct != null) {

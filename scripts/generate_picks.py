@@ -16,6 +16,7 @@ from src.core.db.session import init_db, session_scope
 from src.core.evals.picks import (
     generate_and_seal_paper_picks,
     prune_redundant_pending_picks,
+    recalibrate_pending_picks_v2,
     summarize_paper_trading,
 )
 
@@ -35,7 +36,12 @@ def main() -> None:
     parser.add_argument(
         "--prune-overlaps",
         action="store_true",
-        help="Limpia picks pendientes sobrepuestos o >4 en partidos aún no iniciados antes de generar nuevos.",
+        help="Limpia picks pendientes sobrepuestos o excedentes en partidos aún no iniciados antes de generar nuevos.",
+    )
+    parser.add_argument(
+        "--recalibrate-v2",
+        action="store_true",
+        help="Recalibra picks y combinadas pendientes estrictamente futuros al Motor v2 (Bayesiano + tope por partido).",
     )
     args = parser.parse_args()
 
@@ -44,7 +50,18 @@ def main() -> None:
     ref_today = date.fromisoformat(args.date) if args.date else None
 
     with session_scope() as session:
-        if args.prune_overlaps:
+        if args.recalibrate_v2:
+            rec_res = recalibrate_pending_picks_v2(session, sport_code=args.sport)
+            print(
+                f"Recalibración v2 pre-partido: eventos={rec_res.get('events_checked', 0)} | "
+                f"ajustados={rec_res.get('events_adjusted', 0)} | "
+                f"picks_eliminados={rec_res.get('picks_removed', 0)} | "
+                f"picks_actualizados={rec_res.get('picks_updated', 0)} | "
+                f"combos_elim={rec_res.get('combos_removed', 0)} | "
+                f"combos_act={rec_res.get('combos_updated', 0)} | "
+                f"exposición={rec_res.get('stake_before', 0.0):.1f}u -> {rec_res.get('stake_after', 0.0):.1f}u"
+            )
+        elif args.prune_overlaps:
             prune_res = prune_redundant_pending_picks(session, sport_code=args.sport)
             print(
                 f"Limpieza pre-partido: eventos_revisados={prune_res.get('events_checked', 0)} | "
@@ -68,7 +85,7 @@ def main() -> None:
         f"ajustados_contexto={res.get('context_adjusted', 0)}"
     )
     print(
-        f"Bankroll virtual : Kelly 0.25x (máx 5%)={summary.get('bankroll_kelly', 100.0):.2f} u | "
+        f"Bankroll virtual : Kelly v2 (Bayes w=0.55, máx 4u/pick, 6u/part.)={summary.get('bankroll_kelly', 100.0):.2f} u | "
         f"Flat 1u={summary.get('bankroll_flat', 100.0):.2f} u | "
         f"Total picks={summary.get('total_picks', 0)} (pendientes={summary.get('pending_picks', 0)}, "
         f"liquidados={summary.get('settled_picks', 0)})"

@@ -1710,6 +1710,196 @@ def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: 
     assert "Caída Máx." not in html
 
 
+def test_motor_v2_bayesian_shrinkage_b_floor_event_cap_and_recalibrate_zero_leakage(tmp_path: Path):
+    """Verifica todas las invariantes del Motor v2: encogimiento bayesiano, b_floor, pasos 0.5u,
+    tope correlacionado por partido (<=6u y dinámico por bankroll), narrativa 0.5u y recalibración pre-kickoff."""
+    import pytest
+    from src.core.db.models import Base, Event, EventStat, League, ModelRun, PaperCombo, PaperPick, Participant, Prediction, Sport
+    from src.core.evals.pick_narrative import build_deterministic_pick_analysis, build_pick_factsheet
+    from src.core.evals.picks import (
+        apply_event_stake_cap,
+        apply_integer_context_stake,
+        build_suggested_parlays,
+        compute_effective_event_stake_cap,
+        compute_kelly_stake,
+        compute_posterior_ev,
+        evaluate_pick_eligibility,
+        format_stake_units,
+        generate_and_seal_paper_picks,
+        recalibrate_pending_picks_v2,
+    )
+
+    # 1. Identidad bayesiana y rechazo de picks marginales absorbidos por el vig (Optimizer's Curse)
+    ok_weak, reason_weak, ev_weak, _ = evaluate_pick_eligibility(
+        0.54, 1.92, 0.50,
+        bayesian_model_weight=0.55, min_ev_post=0.005,
+    )
+    assert ev_weak is not None and ev_weak > 0.03
+    assert ok_weak is False and reason_weak == "posterior_ev_below_threshold"
+
+    ok_strong, reason_strong, _, _ = evaluate_pick_eligibility(
+        0.62, 1.92, 0.50,
+        bayesian_model_weight=0.55, min_ev_post=0.005,
+    )
+    assert ok_strong is True and reason_strong is None
+    assert compute_posterior_ev(0.62, 1.92, 0.50, model_weight=0.55) == pytest.approx(0.08672, abs=1e-4)
+
+    # 2. Piso odds_b_floor=0.65 frena explosión en cuotas cortas y pasos 0.5u funcionan sin redondeo bancario
+    s_no_floor = compute_kelly_stake(
+        0.81, 1.35, 100.0,
+        kelly_fraction=0.35, max_stake_pct=0.04, min_stake_units=0.5,
+        stake_step=0.5, market_fair_prob=0.71, bayesian_model_weight=0.55,
+    )
+    s_with_floor = compute_kelly_stake(
+        0.81, 1.35, 100.0,
+        kelly_fraction=0.35, max_stake_pct=0.04, min_stake_units=0.5,
+        stake_step=0.5, odds_b_floor=0.65, market_fair_prob=0.71, bayesian_model_weight=0.55,
+    )
+    assert s_with_floor < s_no_floor and s_with_floor <= 4.0
+    assert format_stake_units(0.5) == "0.5"
+    assert format_stake_units(1.5) == "1.5"
+    assert format_stake_units(2.0) == "2"
+    assert apply_integer_context_stake(2.5, 0.75, min_stake_units=0.5, stake_step=0.5) == 2.0
+
+    # 3. Presupuesto correlacionado dinámico por bankroll y prorrateo estricto
+    assert compute_effective_event_stake_cap(138.0, max_event_stake_units=6.0, max_event_stake_pct=0.06) == 6.0
+    assert compute_effective_event_stake_cap(50.0, max_event_stake_units=6.0, max_event_stake_pct=0.06) == 3.0
+    capped = apply_event_stake_cap([("a", 4.0), ("b", 3.5), ("c", 2.5)], cap_units=6.0, stake_step=0.5, min_stake_units=0.5)
+    assert sum(capped.values()) <= 6.0 + 1e-6
+    assert capped["a"] >= capped["b"] >= capped["c"] >= 0.5
+
+    # 4. Narrativa preserva Stake 0.5 u (sin desaparecer por round(0.5) == 0)
+    db_file = tmp_path / "motor_v2.db"
+    engine = create_engine(f"sqlite:///{db_file}")
+    Base.metadata.create_all(engine)
+    Session = sessionmaker(bind=engine)
+    now_utc = datetime.now(timezone.utc)
+    ko_future = now_utc + timedelta(hours=8)
+    ko_started = now_utc - timedelta(hours=1)
+
+    with Session() as s:
+        sp = Sport(code="football", name="Football")
+        lg = League(sport=sp, code="ENG-Premier League", name="Premier League", country="England")
+        t1 = Participant(sport=sp, canonical_name="Arsenal")
+        t2 = Participant(sport=sp, canonical_name="Brighton")
+        t3 = Participant(sport=sp, canonical_name="Liverpool")
+        t4 = Participant(sport=sp, canonical_name="Everton")
+        s.add_all([sp, lg, t1, t2, t3, t4])
+        s.flush()
+        run = ModelRun(sport_id=sp.id, run_type="production", model_name="ensemble_hybrid_prod", model_version="v2")
+        ev_fut = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_future.date(), event_datetime_utc=ko_future,
+            home_id=t1.id, away_id=t2.id, status="scheduled",
+        )
+        ev_old = Event(
+            sport_id=sp.id, league_id=lg.id, season="2026-27",
+            event_date=ko_started.date(), event_datetime_utc=ko_started,
+            home_id=t3.id, away_id=t4.id, status="scheduled",
+        )
+        s.add_all([run, ev_fut, ev_old])
+        s.flush()
+
+        empty_form = {"n": 0, "wins": 0, "draws": 0, "losses": 0, "gf": 0, "ga": 0, "clean_sheets": 0, "clean_sheet_streak": 0, "results": []}
+        fs = build_pick_factsheet(
+            league_code="ENG-Premier League", league_name="Premier League",
+            home_name="Arsenal", away_name="Brighton",
+            event_date_str=ko_future.date().isoformat(),
+            market="total_goals", selection="under_25", selection_label="Total - 2.5 goles",
+            model_prob=0.55, fair_odds=1.82, market_odds=2.05, ev=0.1275, edge=0.07,
+            stake_kelly=0.5,
+            home_form=empty_form, away_form=empty_form,
+            home_venue_form=empty_form, away_venue_form=empty_form,
+            score_matrix=None,
+        )
+        card = build_deterministic_pick_analysis(fs)
+        assert fs["stake_kelly"] == 0.5
+        assert "Stake: 0.5 u" in card["share_text"]
+        assert "Stake 0.5 u" in card["veredicto_resumido"]
+
+        # 5. Recalibración v2: respeta cero fuga (no toca partido ya iniciado ni liquidados) y acota futuro a <=3 picks & <=6.0u
+        # Partido ya iniciado con 5u legacy: debe quedar 100% intacto
+        pk_started = PaperPick(
+            event_id=ev_old.id, model_run_id=run.id, market="1x2", selection="home",
+            selection_label="Gana Liverpool", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+            model_prob=0.54, market_odds=1.92, market_fair_prob=0.50, edge=0.04, ev=0.0368,
+            stake_kelly=5.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=ko_started - timedelta(hours=2),
+        )
+        # Partido futuro con 5 picks legacy (1 solapado, 1 marginal EV_post<0, suma = 19u!)
+        legacy_future = [
+            PaperPick(
+                event_id=ev_fut.id, model_run_id=run.id, market="1x2", selection="home",
+                selection_label="Gana Arsenal", odds_key="odds_1x2_home", odds_source="oddspapi_pinnacle",
+                model_prob=0.68, market_odds=1.90, market_fair_prob=0.50, edge=0.18, ev=0.292,
+                stake_kelly=5.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=now_utc - timedelta(hours=1),
+            ),
+            PaperPick(
+                event_id=ev_fut.id, model_run_id=run.id, market="dnb", selection="home",
+                selection_label="Arsenal (DNB)", odds_key="odds_dnb_home", odds_source="oddspapi_pinnacle",
+                model_prob=0.80, market_odds=1.55, market_fair_prob=0.62, edge=0.18, ev=0.240,
+                stake_kelly=5.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=now_utc - timedelta(hours=1),
+            ),
+            PaperPick(
+                event_id=ev_fut.id, model_run_id=run.id, market="total_goals", selection="under_35",
+                selection_label="Total - 3.5 goles", odds_key="odds_total_under_35", odds_source="oddspapi_pinnacle",
+                model_prob=0.72, market_odds=1.80, market_fair_prob=0.53, edge=0.19, ev=0.296,
+                stake_kelly=5.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=now_utc - timedelta(hours=1),
+            ),
+            PaperPick(
+                event_id=ev_fut.id, model_run_id=run.id, market="btts", selection="no",
+                selection_label="Ambos anotan: No", odds_key="odds_btts_no", odds_source="oddspapi_pinnacle",
+                model_prob=0.62, market_odds=2.10, market_fair_prob=0.45, edge=0.17, ev=0.302,
+                stake_kelly=3.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=now_utc - timedelta(hours=1),
+            ),
+            PaperPick(
+                event_id=ev_fut.id, model_run_id=run.id, market="away_goals", selection="over_05",
+                selection_label="Brighton + 0.5 goles", odds_key="odds_away_over_05", odds_source="oddspapi_pinnacle",
+                model_prob=0.54, market_odds=1.92, market_fair_prob=0.50, edge=0.04, ev=0.0368,
+                stake_kelly=1.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=now_utc - timedelta(hours=1),
+            ),
+        ]
+        s.add(pk_started)
+        s.add_all(legacy_future)
+        s.commit()
+
+        rec = recalibrate_pending_picks_v2(s, sport_code="football", now_utc=now_utc)
+        assert rec["skipped_started_picks"] == 1
+        assert rec["picks_removed"] >= 2
+        assert rec["stake_after"] <= 6.0 + 1e-6
+
+        # Partido iniciado intacto
+        still_started = s.scalars(select(PaperPick).where(PaperPick.event_id == ev_old.id)).all()
+        assert len(still_started) == 1 and still_started[0].stake_kelly == 5.0
+
+        # Partido futuro limpio (<=3 picks, <=6.0u, sin solape 1x2/dnb)
+        fut_after = s.scalars(select(PaperPick).where(PaperPick.event_id == ev_fut.id)).all()
+        assert 1 <= len(fut_after) <= 3
+        assert sum(p.stake_kelly for p in fut_after) <= 6.0 + 1e-6
+        assert all(p.stake_kelly <= 4.0 for p in fut_after)
+        assert sum(1 for p in fut_after if p.market in ("1x2", "dnb")) <= 1
+
+        # 6. Combinadas bayesianas respetan tope <= 2.0u
+        parlays = build_suggested_parlays(
+            [
+                {
+                    "event_id": 101, "status": "pending", "market": "total_goals", "selection": "under_35",
+                    "selection_label": "Total - 3.5", "model_prob": 0.72, "market_fair_prob": 0.56,
+                    "market_odds": 1.72, "ev": 0.238, "stake_kelly": 3.0, "context_multiplier": 1.0,
+                },
+                {
+                    "event_id": 102, "status": "pending", "market": "1x2", "selection": "home",
+                    "selection_label": "Gana Local", "model_prob": 0.68, "market_fair_prob": 0.53,
+                    "market_odds": 1.82, "ev": 0.238, "stake_kelly": 3.0, "context_multiplier": 1.0,
+                },
+            ],
+            kelly_fraction=0.35,
+        )
+        assert len(parlays) == 1
+        assert 0.5 <= parlays[0]["stake_units"] <= 2.0
+        assert parlays[0]["ev_post"] < parlays[0]["ev"]
+
+
+
 
 
 
