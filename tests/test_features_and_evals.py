@@ -212,3 +212,90 @@ def test_features_multiday_scheduled_rest_and_penaltyblog_expectation() -> None:
     m.fit()
     pred = _grid_to_single_pred(m.predict("A", "B"))
     assert np.isclose(pred["exp_total_goals"], pred["exp_home_goals"] + pred["exp_away_goals"], atol=1e-4)
+
+
+def test_load_football_matches_filters_only_football_sport(tmp_path) -> None:
+    """Verifica que load_football_matches excluye eventos de otros deportes (p. ej. NBA)."""
+    from datetime import date
+
+    from sqlalchemy.orm import Session
+
+    from src.core.db import Base, Event, League, Participant, Sport, build_engine
+    from src.sports.football.features import load_football_matches
+
+    db_url = f"sqlite:///{tmp_path / 'multi_sport.db'}"
+    eng = build_engine(db_url)
+    Base.metadata.create_all(eng)
+
+    with Session(eng) as session:
+        sp_fb = Sport(code="football", name="Football")
+        sp_nba = Sport(code="nba", name="NBA")
+        session.add_all([sp_fb, sp_nba])
+        session.flush()
+
+        lg_pl = League(sport_id=sp_fb.id, code="E0", name="Premier League", country="England")
+        lg_nba = League(sport_id=sp_nba.id, code="NBA", name="NBA", country="USA")
+        session.add_all([lg_pl, lg_nba])
+        session.flush()
+
+        ars = Participant(sport_id=sp_fb.id, canonical_name="Arsenal")
+        che = Participant(sport_id=sp_fb.id, canonical_name="Chelsea")
+        lal = Participant(sport_id=sp_nba.id, canonical_name="Los Angeles Lakers")
+        bos = Participant(sport_id=sp_nba.id, canonical_name="Boston Celtics")
+        session.add_all([ars, che, lal, bos])
+        session.flush()
+
+        session.add_all(
+            [
+                Event(
+                    sport_id=sp_fb.id,
+                    league_id=lg_pl.id,
+                    season="2026-27",
+                    event_date=date(2026, 12, 5),
+                    home_id=ars.id,
+                    away_id=che.id,
+                    status="finished",
+                    home_score=2,
+                    away_score=1,
+                ),
+                Event(
+                    sport_id=sp_fb.id,
+                    league_id=lg_pl.id,
+                    season="2026-27",
+                    event_date=date(2026, 12, 8),
+                    home_id=che.id,
+                    away_id=ars.id,
+                    status="scheduled",
+                ),
+                Event(
+                    sport_id=sp_nba.id,
+                    league_id=lg_nba.id,
+                    season="2026-27",
+                    event_date=date(2026, 12, 5),
+                    home_id=lal.id,
+                    away_id=bos.id,
+                    status="finished",
+                    home_score=115,
+                    away_score=108,
+                ),
+                Event(
+                    sport_id=sp_nba.id,
+                    league_id=lg_nba.id,
+                    season="2026-27",
+                    event_date=date(2026, 12, 8),
+                    home_id=bos.id,
+                    away_id=lal.id,
+                    status="scheduled",
+                ),
+            ]
+        )
+        session.commit()
+
+    df_fin = load_football_matches(engine=eng, include_scheduled=False)
+    df_all = load_football_matches(engine=eng, include_scheduled=True)
+
+    assert len(df_fin) == 1
+    assert set(df_fin["league"].unique()) == {"Premier League"}
+    assert len(df_all) == 2
+    assert set(df_all["league"].unique()) == {"Premier League"}
+    eng.dispose()

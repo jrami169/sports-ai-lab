@@ -46,9 +46,9 @@ def load_football_matches(
     """
     eng = engine or build_engine()
     where_clause = (
-        "WHERE (e.home_score IS NOT NULL AND e.away_score IS NOT NULL) OR e.status = 'scheduled'"
+        "WHERE sp.code = 'football' AND ((e.home_score IS NOT NULL AND e.away_score IS NOT NULL) OR e.status = 'scheduled')"
         if include_scheduled
-        else "WHERE e.home_score IS NOT NULL AND e.away_score IS NOT NULL"
+        else "WHERE sp.code = 'football' AND e.home_score IS NOT NULL AND e.away_score IS NOT NULL"
     )
     query = text(
         f"""
@@ -93,6 +93,7 @@ def load_football_matches(
             MAX(CASE WHEN s.metric_name='xpts' AND s.side='home' THEN s.metric_value END) AS xpts_home,
             MAX(CASE WHEN s.metric_name='xpts' AND s.side='away' THEN s.metric_value END) AS xpts_away
         FROM events e
+        JOIN sports sp ON sp.id = e.sport_id
         JOIN leagues l ON l.id = e.league_id
         JOIN participants ph ON ph.id = e.home_id
         JOIN participants pa ON pa.id = e.away_id
