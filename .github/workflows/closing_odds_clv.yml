@@ -3,12 +3,12 @@ name: Sports AI Lab — Closing Odds Capture (CLV $0)
 on:
   schedule:
     # Ventanas previas a los bloques reales de kickoff europeo (UTC):
-    # - 11:00 UTC -> partidos tempranos Serie A / Premier / LaLiga (11:30–13:30 UTC)
+    # - 11:20 UTC -> partidos tempranos Serie A / Premier / LaLiga (11:30–13:30 UTC; escalonado tras pipelines 11:00/11:10 UTC)
     # - 13:45 UTC -> bloque principal europeo (14:00–16:30 UTC, >50% de la jornada)
     # - 17:00 UTC -> bloque tarde (17:00–19:30 UTC)
     # - 19:15 UTC -> bloque noche (19:30–20:15 UTC)
     # FinOps guard: 0 requests a OddsPapi si no hay picks pendientes en los próximos 180 min.
-    - cron: "0 11 * * *"
+    - cron: "20 11 * * *"
     - cron: "45 13 * * *"
     - cron: "0 17 * * *"
     - cron: "15 19 * * *"

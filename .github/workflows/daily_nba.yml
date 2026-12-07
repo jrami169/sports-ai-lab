@@ -2,10 +2,8 @@ name: Sports AI Lab — Daily NBA Pipeline & Dashboard ($0 Cloud)
 
 on:
   schedule:
-    # Lunes a Viernes: 21:30 UTC = 16:30 America/Bogota (tras reportes de lesionados NBA)
-    - cron: "30 21 * * 1-5"
-    # Sábados y Domingos: 15:30 UTC = 10:30 America/Bogota (cubre matinees de fin de semana)
-    - cron: "30 15 * * 6,0"
+    # 11:10 UTC = 06:10 AM America/Bogota (todos los días; escalonado +10 min tras Fútbol para evitar colisión en cola de concurrencia)
+    - cron: "10 11 * * *"
   workflow_dispatch:
     inputs:
       days_ahead:
