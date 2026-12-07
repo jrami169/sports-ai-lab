@@ -505,7 +505,7 @@
       position: static;
       max-height: none;
       overflow: visible;
-      max-width: 1080px;
+      max-width: 1220px;
       width: 100%;
       margin: 0 auto;
     }
@@ -1499,6 +1499,250 @@
     }
     .sgp-match-pick-foot .combo-scores-row {
       margin: 0;
+    }
+
+    /* Rachas, Comparativa pre-partido, Splits, H2H y Clasificación */
+    .summary-sec-title {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .streaks-block {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .streak-pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .streak-pill {
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+    }
+    .streak-pill.pos {
+      background: var(--green-soft);
+      color: var(--green-text);
+      border-color: rgba(22, 199, 132, 0.25);
+    }
+    .streak-pill.warn {
+      background: var(--amber-soft);
+      color: var(--amber-text);
+      border-color: rgba(245, 184, 46, 0.25);
+    }
+    .streak-pill.neutral {
+      background: var(--surface-2);
+      color: var(--text-2);
+    }
+    .summary-analytics-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    .sofa-grid.detail-expanded .summary-analytics-grid {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr);
+      gap: 18px;
+    }
+    .analytics-card {
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-width: 0;
+    }
+    .cmp-teams-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .cmp-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .cmp-row-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.76rem;
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .cmp-val {
+      font-weight: 800;
+      min-width: 44px;
+      color: var(--text);
+    }
+    .cmp-val.right { text-align: right; }
+    .cmp-val.win { color: var(--green-text); }
+    .cmp-label {
+      color: var(--muted);
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-align: center;
+    }
+    .cmp-track {
+      display: flex;
+      height: 6px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--surface-2);
+      gap: 2px;
+    }
+    .cmp-bar-h { background: var(--brand); border-radius: 999px 0 0 999px; }
+    .cmp-bar-a { background: var(--green); border-radius: 0 999px 999px 0; }
+
+    .toggle-pill-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .toggle-pill-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .toggle-pill-btn:hover { background: var(--surface-hover); }
+    .toggle-pill-btn.active {
+      background: var(--brand-soft);
+      color: var(--brand-text);
+      border-color: var(--brand);
+    }
+    .splits-view-pane,
+    .h2h-view-pane { display: none; }
+    .splits-view-pane.active,
+    .h2h-view-pane.active { display: block; }
+    .splits-dual-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .split-team-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+    }
+    .split-team-title {
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--text);
+      margin-bottom: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .split-metric-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.74rem;
+      color: var(--text-2);
+      margin-bottom: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+    .split-metric-head strong { color: var(--text); font-weight: 800; }
+    .split-bar-bg {
+      height: 5px;
+      border-radius: 999px;
+      background: var(--surface-3);
+      overflow: hidden;
+    }
+    .split-bar-fill { height: 100%; border-radius: 999px; background: var(--brand); }
+    .split-bar-fill.green { background: var(--green); }
+    .split-bar-fill.amber { background: var(--amber); }
+    .split-bar-fill.red { background: var(--red); }
+
+    .h2h-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .h2h-avg-line {
+      font-size: 0.76rem;
+      color: var(--text-2);
+      font-variant-numeric: tabular-nums;
+    }
+    .h2h-summary-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .simple-data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.78rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .simple-data-table th,
+    .simple-data-table td {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-soft);
+      text-align: left;
+    }
+    .simple-data-table th {
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 0.69rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .simple-data-table tr:last-child td { border-bottom: none; }
+    .simple-data-table .num { text-align: right; }
+    .simple-data-table tr.hl-home { background: rgba(55, 77, 245, 0.14); font-weight: 700; }
+    .simple-data-table tr.hl-away { background: rgba(22, 199, 132, 0.14); font-weight: 700; }
+    .comp-init-badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      color: var(--text-2);
+      font-size: 0.69rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+    }
+    .h2h-score-cell {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      justify-content: flex-end;
+    }
+    .h2h-side-tag {
+      font-size: 0.69rem;
+      font-weight: 700;
+      color: var(--muted);
     }
 
     /* Visual Snapshot Cards inside Resumen sub-tab */
@@ -3604,6 +3848,15 @@
       .mobile-back-btn { display: inline-flex; }
       #detail-expand-btn { display: none !important; }
       .detail-tabs { position: sticky; top: 47px; }
+      .sofa-grid.detail-expanded .summary-analytics-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .splits-dual-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
 
     @media (max-width: 768px) {
@@ -4823,18 +5076,13 @@
               {% endif %}
             </div>
 
-            <!-- Sub-pestañas internas del partido -->
-            {% set total_match_picks = (m.picks|length) + (1 if m.best_sgp_pick else 0) %}
+            <!-- Sub-pestañas internas del partido (solo títulos limpios) -->
             <div class="detail-tabs" role="tablist">
-              <button type="button" class="detail-tab-btn active" data-dtab="summary" role="tab">
-                Resumen{% if total_match_picks %} <span class="dtab-badge">{{ total_match_picks }}</span>{% endif %}
-              </button>
-              <button type="button" class="detail-tab-btn" data-dtab="markets" role="tab">
-                6 Mercados{% if m.value_hits %} <span class="dtab-badge">{{ m.value_hits|length }}</span>{% endif %}
-              </button>
-              <button type="button" class="detail-tab-btn" data-dtab="context" role="tab">
-                Novedades{% if m.total_med_players > 0 or m.llm_alerts %} <span class="dtab-badge">{{ m.total_med_players + (m.llm_alerts|length) }}</span>{% endif %}
-              </button>
+              <button type="button" class="detail-tab-btn active" data-dtab="summary" role="tab">Resumen</button>
+              <button type="button" class="detail-tab-btn" data-dtab="h2h" role="tab">H2H</button>
+              <button type="button" class="detail-tab-btn" data-dtab="standings" role="tab">Clasificación</button>
+              <button type="button" class="detail-tab-btn" data-dtab="markets" role="tab">Mercados</button>
+              <button type="button" class="detail-tab-btn" data-dtab="context" role="tab">Novedades</button>
             </div>
 
             <div class="detail-pane-body">
@@ -4987,93 +5235,88 @@
                 </div>
                 {% endif %}
 
-                <!-- Tarjetas visuales de proyección rápida -->
-                {% if vt.get('total_goals') or vt.get('btts') or vt.get('dnb') %}
-                <div class="snapshot-grid">
-                  <div class="snap-card">
-                    <div class="snap-title">
-                      <span>Proyección de Goles</span>
-                      {% if eg.total is not none %}<strong style="color:var(--brand-text);">{{ "%.2f"|format(eg.total) }} g</strong>{% endif %}
-                    </div>
-                    {% if eg.home is not none and eg.away is not none %}
-                    {% set eg_sum = (eg.home + eg.away) if (eg.home + eg.away) > 0 else 1.0 %}
-                    <div class="stat-meter-row">
-                      <div class="stat-meter-labels">
-                        <span>{{ m.home_monogram }} {{ "%.2f"|format(eg.home) }}</span>
-                        <span>{{ "%.2f"|format(eg.away) }} {{ m.away_monogram }}</span>
-                      </div>
-                      <div class="meter-track">
-                        <div class="meter-fill-green" style="width: {{ ((eg.home / eg_sum) * 100)|round(1) }}%"></div>
-                        <div class="meter-fill-indigo" style="width: {{ ((eg.away / eg_sum) * 100)|round(1) }}%"></div>
-                      </div>
-                    </div>
-                    {% endif %}
-                    {% if m.predictions.get('total_goals') %}
-                    {% set o25_pct = (m.predictions['total_goals']['over_25'] * 100)|round(1) %}
-                    <div class="stat-meter-row">
-                      <div class="stat-meter-labels">
-                        <span>Más de 2.5 goles</span>
-                        <strong>{{ "%.1f"|format(o25_pct) }}%</strong>
-                      </div>
-                      <div class="meter-track">
-                        <div class="meter-fill-brand" style="width: {{ o25_pct }}%"></div>
-                      </div>
-                    </div>
-                    {% endif %}
-                  </div>
-
-                  <div class="snap-card">
-                    <div class="snap-title"><span>BTTS y Sin Empate</span></div>
-                    {% if m.predictions.get('btts') %}
-                    {% set btts_yes = (m.predictions['btts']['yes'] * 100)|round(1) %}
-                    <div class="stat-meter-row">
-                      <div class="stat-meter-labels">
-                        <span>Ambos anotan (Sí)</span>
-                        <strong>{{ "%.1f"|format(btts_yes) }}%</strong>
-                      </div>
-                      <div class="meter-track">
-                        <div class="meter-fill-amber" style="width: {{ btts_yes }}%"></div>
-                      </div>
-                    </div>
-                    {% endif %}
-                    {% if m.predictions.get('dnb') %}
-                    {% set dnb_h = (m.predictions['dnb']['home'] * 100)|round(1) %}
-                    <div class="stat-meter-row">
-                      <div class="stat-meter-labels">
-                        <span>DNB {{ m.home_monogram }} {{ "%.0f"|format(dnb_h) }}%</span>
-                        <span>{{ "%.0f"|format(100 - dnb_h) }}% {{ m.away_monogram }}</span>
-                      </div>
-                      <div class="meter-track">
-                        <div class="meter-fill-green" style="width: {{ dnb_h }}%"></div>
-                        <div class="meter-fill-indigo" style="width: {{ (100 - dnb_h)|round(1) }}%"></div>
-                      </div>
-                    </div>
-                    {% endif %}
+                <!-- Rachas recientes -->
+                {% if m.streaks %}
+                <div class="streaks-block">
+                  <div class="summary-sec-title" style="margin-bottom:0;">Rachas</div>
+                  <div class="streak-pill-list">
+                    {% for s in m.streaks %}
+                    <span class="streak-pill {{ s.tone }}">{{ s.text }}</span>
+                    {% endfor %}
                   </div>
                 </div>
                 {% endif %}
 
-                <!-- Vista previa rápida de contexto / alertas -->
-                {% if m.llm_alerts %}
-                <div class="alert-box">
-                  <strong>Alerta clave ({{ m.llm_alerts[0].participant_name }}):</strong> {{ m.llm_alerts[0].summary }}
-                </div>
-                {% elif m.brief and m.brief.status == 'OK' %}
-                <div class="brief-box">
-                  <h4>{{ m.brief.headline }}</h4>
-                  {% if m.brief.key_factors %}
-                    <ul><li>{{ m.brief.key_factors[0] }}</li></ul>
+                <!-- Comparativa pre-partido y Splits de localía / temporada (en paralelo en vista completa, apilados en móvil) -->
+                <div class="summary-analytics-grid">
+                  {% if m.comparison_bars %}
+                  <div class="analytics-card">
+                    <div class="summary-sec-title" style="margin-bottom:0;">Comparativa pre-partido</div>
+                    <div class="cmp-teams-head">
+                      <span>{{ m.home_name }}</span>
+                      <span>{{ m.away_name }}</span>
+                    </div>
+                    <div class="cmp-list">
+                      {% for b in m.comparison_bars %}
+                      <div>
+                        <div class="cmp-row-head">
+                          <span class="cmp-val {% if b.better == 'home' %}win{% endif %}">{{ b.home_display }}</span>
+                          <span class="cmp-label">{{ b.label }}</span>
+                          <span class="cmp-val right {% if b.better == 'away' %}win{% endif %}">{{ b.away_display }}</span>
+                        </div>
+                        <div class="cmp-track">
+                          <div class="cmp-bar-h" style="width:{{ b.home_pct }}%"></div>
+                          <div class="cmp-bar-a" style="width:{{ b.away_pct }}%"></div>
+                        </div>
+                      </div>
+                      {% endfor %}
+                    </div>
+                  </div>
                   {% endif %}
-                </div>
-                {% endif %}
 
-                <div class="detail-jump-row">
-                  <button type="button" class="soft-action-btn jump-detail-tab" data-target-dtab="markets">
-                    Ver 6 Mercados y Calculadora &rarr;
-                  </button>
-                  <button type="button" class="soft-action-btn jump-detail-tab" data-target-dtab="context">
-                    Novedades y Bajas ({{ m.total_med_players }}) &rarr;
-                  </button>
+                  {% if m.splits %}
+                  {% set sp_hv = m.splits.home_venue %}
+                  {% set sp_av = m.splits.away_venue %}
+                  {% set sp_ha = m.splits.home_all %}
+                  {% set sp_aa = m.splits.away_all %}
+                  <div class="analytics-card">
+                    <div class="toggle-pill-row" role="group" aria-label="Filtrar estadísticas de rendimiento">
+                      <button type="button" class="toggle-pill-btn splits-toggle-btn active" data-splits-target="venue">Solo Localía</button>
+                      <button type="button" class="toggle-pill-btn splits-toggle-btn" data-splits-target="all">Temporada Total</button>
+                    </div>
+
+                    {% for mode_key, h_sp, a_sp, h_lbl, a_lbl in [
+                      ('venue', sp_hv, sp_av, m.home_name ~ ' · Casa', m.away_name ~ ' · Fuera'),
+                      ('all', sp_ha, sp_aa, m.home_name ~ ' · Total', m.away_name ~ ' · Total')
+                    ] %}
+                    <div class="splits-view-pane {% if mode_key == 'venue' %}active{% endif %}" data-splits-view="{{ mode_key }}">
+                      <div class="splits-dual-grid">
+                        {% for team_lbl, sp in [(h_lbl, h_sp), (a_lbl, a_sp)] %}
+                        <div class="split-team-box">
+                          <div class="split-team-title">{{ team_lbl }}</div>
+                          {% for m_lbl, m_val, m_pct, m_cls in [
+                            ('PPG', "%.2f"|format(sp.ppg), ((sp.ppg / 3.0) * 100)|round(1), ''),
+                            ('Goles a favor / p', "%.2f"|format(sp.gf_avg), [100, (sp.gf_avg * 30)|round(1)]|min, 'green'),
+                            ('Goles en contra / p', "%.2f"|format(sp.gc_avg), [100, (sp.gc_avg * 30)|round(1)]|min, 'amber'),
+                            ('% Más de 1.5 goles', "%.0f"|format(sp.o15_pct) ~ '%', sp.o15_pct, ''),
+                            ('% Más de 2.5 goles', "%.0f"|format(sp.o25_pct) ~ '%', sp.o25_pct, ''),
+                            ('% Más de 3.5 goles', "%.0f"|format(sp.o35_pct) ~ '%', sp.o35_pct, ''),
+                            ('% Ambos anotan', "%.0f"|format(sp.btts_pct) ~ '%', sp.btts_pct, 'green'),
+                            ('% Portería a cero', "%.0f"|format(sp.cs_pct) ~ '%', sp.cs_pct, 'green'),
+                            ('% Sin marcar', "%.0f"|format(sp.fts_pct) ~ '%', sp.fts_pct, 'red')
+                          ] %}
+                          <div>
+                            <div class="split-metric-head"><span>{{ m_lbl }}</span><strong>{{ m_val }}</strong></div>
+                            <div class="split-bar-bg"><div class="split-bar-fill {{ m_cls }}" style="width:{{ m_pct }}%"></div></div>
+                          </div>
+                          {% endfor %}
+                        </div>
+                        {% endfor %}
+                      </div>
+                    </div>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
                 </div>
               </div>
 
@@ -5085,7 +5328,7 @@
                 </div>
 
                 <div class="market-filter-pills" role="group" aria-label="Filtrar mercado en detalle">
-                  <button type="button" class="mk-pill active" data-mk-filter="all">Todos (6)</button>
+                  <button type="button" class="mk-pill active" data-mk-filter="all">Todos</button>
                   <button type="button" class="mk-pill" data-mk-filter="1x2">1X2</button>
                   <button type="button" class="mk-pill" data-mk-filter="double_chance">1X / X2</button>
                   <button type="button" class="mk-pill" data-mk-filter="dnb">DNB</button>
@@ -5219,7 +5462,108 @@
                 {% endif %}
               </div>
 
-              <!-- SUB-TAB 3: NOVEDADES, BAJAS Y PARTE MÉDICO -->
+              <!-- SUB-TAB 3: H2H SIMPLIFICADO -->
+              <div class="detail-subpanel" data-dpanel="h2h">
+                {% if m.h2h %}
+                <div class="h2h-toolbar">
+                  <div class="toggle-pill-row" role="group" aria-label="Filtrar historial directo">
+                    <button type="button" class="toggle-pill-btn h2h-toggle-btn active" data-h2h-target="all">Todos</button>
+                    <button type="button" class="toggle-pill-btn h2h-toggle-btn" data-h2h-target="same_venue">Solo en este estadio</button>
+                  </div>
+                </div>
+
+                {% for h2h_key, h2h_bucket in [('all', m.h2h.all), ('same_venue', m.h2h.same_venue)] %}
+                {% set hs = h2h_bucket.summary %}
+                <div class="h2h-view-pane {% if h2h_key == 'all' %}active{% endif %}" data-h2h-view="{{ h2h_key }}">
+                  <div class="h2h-toolbar" style="margin-bottom:8px;">
+                    <div class="h2h-summary-chips" style="margin-bottom:0;">
+                      <span class="badge principal">{{ m.home_name }}: {{ hs.home_wins }} G</span>
+                      <span class="badge muted">Empates: {{ hs.draws }}</span>
+                      <span class="badge ok">{{ m.away_name }}: {{ hs.away_wins }} G</span>
+                    </div>
+                    <div class="h2h-avg-line">
+                      Prom. goles: <strong>{{ "%.2f"|format(hs.avg_goals) }}</strong> · BTTS: <strong>{{ "%.0f"|format(hs.btts_pct) }}%</strong> · O2.5: <strong>{{ "%.0f"|format(hs.o25_pct) }}%</strong>
+                    </div>
+                  </div>
+                  {% if h2h_bucket.matches %}
+                  {% set has_comp_col = h2h_bucket.matches[0].comp_code %}
+                  <div class="mini-table-wrap">
+                    <table class="simple-data-table">
+                      <thead>
+                        <tr>
+                          <th>Fecha</th>
+                          {% if has_comp_col %}<th>Comp.</th>{% endif %}
+                          <th class="num">Marcador</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for hx in h2h_bucket.matches %}
+                        <tr>
+                          <td>{{ hx.date }}</td>
+                          {% if has_comp_col %}<td><span class="comp-init-badge">{{ hx.comp_code }}</span></td>{% endif %}
+                          <td class="num">
+                            <span class="h2h-score-cell">
+                              <span class="h2h-side-tag">{{ hx.home_monogram }}</span>
+                              <strong>{{ hx.score_ft }}</strong>
+                              <span class="h2h-side-tag">{{ hx.away_monogram }}</span>
+                            </span>
+                          </td>
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                  {% else %}
+                  <div class="empty-state">Sin enfrentamientos previos registrados bajo este filtro.</div>
+                  {% endif %}
+                </div>
+                {% endfor %}
+                {% else %}
+                <div class="empty-state">Sin historial directo disponible.</div>
+                {% endif %}
+              </div>
+
+              <!-- SUB-TAB 4: CLASIFICACIÓN -->
+              <div class="detail-subpanel" data-dpanel="standings">
+                {% if m.standings and m.standings.rows %}
+                <div class="mini-table-wrap">
+                  <table class="simple-data-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Equipo</th>
+                        <th class="num">PJ</th>
+                        <th class="num">G</th>
+                        <th class="num">E</th>
+                        <th class="num">P</th>
+                        <th class="num">DG</th>
+                        <th class="num">Pts</th>
+                        <th class="num">PPG</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for st_row in m.standings.rows %}
+                      <tr class="{% if st_row.team_id == m.home_id %}hl-home{% elif st_row.team_id == m.away_id %}hl-away{% endif %}">
+                        <td>{{ st_row.pos }}</td>
+                        <td>{{ st_row.team_name }}</td>
+                        <td class="num">{{ st_row.pj }}</td>
+                        <td class="num">{{ st_row.g }}</td>
+                        <td class="num">{{ st_row.e }}</td>
+                        <td class="num">{{ st_row.p }}</td>
+                        <td class="num">{% if st_row.dg > 0 %}+{{ st_row.dg }}{% else %}{{ st_row.dg }}{% endif %}</td>
+                        <td class="num"><strong>{{ st_row.pts }}</strong></td>
+                        <td class="num">{{ "%.2f"|format(st_row.ppg) }}</td>
+                      </tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+                {% else %}
+                <div class="empty-state">Clasificación no disponible para esta liga.</div>
+                {% endif %}
+              </div>
+
+              <!-- SUB-TAB 5: NOVEDADES, BAJAS Y PARTE MÉDICO -->
               <div class="detail-subpanel" data-dpanel="context">
                 {% for al in m.llm_alerts %}
                 <div class="alert-box">
@@ -6568,6 +6912,20 @@
           if (jumpBtn) {
             switchDetailSubTab(panel, jumpBtn.dataset.targetDtab);
             detailPane.scrollTop = 0;
+            return;
+          }
+          const splitsBtn = e.target.closest('.splits-toggle-btn[data-splits-target]');
+          if (splitsBtn) {
+            const targetView = splitsBtn.dataset.splitsTarget;
+            panel.querySelectorAll('.splits-toggle-btn').forEach((b) => b.classList.toggle('active', b === splitsBtn));
+            panel.querySelectorAll('.splits-view-pane').forEach((p) => p.classList.toggle('active', p.dataset.splitsView === targetView));
+            return;
+          }
+          const h2hBtn = e.target.closest('.h2h-toggle-btn[data-h2h-target]');
+          if (h2hBtn) {
+            const targetH2h = h2hBtn.dataset.h2hTarget;
+            panel.querySelectorAll('.h2h-toggle-btn').forEach((b) => b.classList.toggle('active', b === h2hBtn));
+            panel.querySelectorAll('.h2h-view-pane').forEach((p) => p.classList.toggle('active', p.dataset.h2hView === targetH2h));
             return;
           }
           const mkPill = e.target.closest('.mk-pill[data-mk-filter]');

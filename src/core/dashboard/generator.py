@@ -56,6 +56,15 @@ from src.core.evals.score_matrix import (
     suggest_dynamic_sgp_combos,
     top_scores_from_matrix,
 )
+from src.core.dashboard.match_analytics import (
+    compute_comparison_bars,
+    compute_h2h,
+    compute_league_standings,
+    compute_soccerstats_splits,
+    compute_team_streaks,
+    load_football_history,
+    recent_match_stat_avgs,
+)
 from src.core.evals.value import evaluate_selection_value, remove_vig_proportional
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
@@ -395,6 +404,8 @@ def collect_dashboard_data(
     upcoming_rows = session.execute(
         select(
             Event.id,
+            Event.league_id,
+            Event.season,
             Event.event_date,
             Event.event_datetime_utc,
             Event.status,
@@ -448,7 +459,7 @@ def collect_dashboard_data(
         for pr in pred_rows:
             preds_by_event.setdefault(pr.event_id, {})[pr.market] = dict(pr.prediction_json)
 
-    # Cargar Elo pre-partido y cuotas de mercado coherentes por grupo completo y pre-kickoff
+    # Cargar Elo pre-partido y cuotas de mercado promediadas multi-casa por grupo completo y pre-kickoff
     elo_by_event: dict[int, dict[str, float]] = {}
     raw_odds_by_src: dict[int, dict[str, dict[str, float]]] = {}
     source_priority = {
@@ -457,19 +468,20 @@ def collect_dashboard_data(
         "the_odds_api": 2,
         "espn_draftkings": 1,
     }
-    market_groups: tuple[tuple[str, ...], ...] = (
-        ("odds_1x2_home", "odds_1x2_draw", "odds_1x2_away"),
-        ("odds_dnb_home", "odds_dnb_away"),
-        ("odds_btts_yes", "odds_btts_no"),
-        ("odds_total_over_15", "odds_total_under_15"),
-        ("odds_total_over_25", "odds_total_under_25"),
-        ("odds_total_over_35", "odds_total_under_35"),
-        ("odds_home_over_05", "odds_home_under_05"),
-        ("odds_home_over_15", "odds_home_under_15"),
-        ("odds_home_over_25", "odds_home_under_25"),
-        ("odds_away_over_05", "odds_away_under_05"),
-        ("odds_away_over_15", "odds_away_under_15"),
-        ("odds_away_over_25", "odds_away_under_25"),
+    market_groups: tuple[tuple[tuple[str, ...], float], ...] = (
+        (("odds_1x2_home", "odds_1x2_draw", "odds_1x2_away"), 1.0),
+        (("odds_dc_1x", "odds_dc_12", "odds_dc_2x"), 2.0),
+        (("odds_dnb_home", "odds_dnb_away"), 1.0),
+        (("odds_btts_yes", "odds_btts_no"), 1.0),
+        (("odds_total_over_15", "odds_total_under_15"), 1.0),
+        (("odds_total_over_25", "odds_total_under_25"), 1.0),
+        (("odds_total_over_35", "odds_total_under_35"), 1.0),
+        (("odds_home_over_05", "odds_home_under_05"), 1.0),
+        (("odds_home_over_15", "odds_home_under_15"), 1.0),
+        (("odds_home_over_25", "odds_home_under_25"), 1.0),
+        (("odds_away_over_05", "odds_away_under_05"), 1.0),
+        (("odds_away_over_15", "odds_away_under_15"), 1.0),
+        (("odds_away_over_25", "odds_away_under_25"), 1.0),
     )
 
     if event_ids:
@@ -507,13 +519,26 @@ def collect_dashboard_data(
     for eid_i, src_map in raw_odds_by_src.items():
         ranked_sources = sorted(src_map.keys(), key=lambda s: -source_priority.get(s, 0))
         chosen = odds_by_event.setdefault(eid_i, {})
-        for grp in market_groups:
+        for grp, t_sum in market_groups:
+            valid_sources: list[str] = []
             for src in ranked_sources:
                 s_odds = src_map[src]
                 if all(k in s_odds for k in grp):
-                    for k in grp:
-                        chosen[k] = (s_odds[k], src)
-                    break
+                    fps, _ = remove_vig_proportional([s_odds[k] for k in grp], target_sum=t_sum)
+                    if all(fp is not None for fp in fps):
+                        valid_sources.append(src)
+            if valid_sources:
+                src_label = (
+                    f"consensus_{len(valid_sources)}books"
+                    if len(valid_sources) > 1
+                    else valid_sources[0]
+                )
+                for k in grp:
+                    avg_val = round(
+                        sum(float(src_map[s][k]) for s in valid_sources) / len(valid_sources),
+                        4,
+                    )
+                    chosen[k] = (avg_val, src_label)
 
     signals_by_event: dict[int, list[ContextSignal]] = {}
     if event_ids:
@@ -584,6 +609,15 @@ def collect_dashboard_data(
             )
         for ev_list in picks_by_event.values():
             ev_list.sort(key=lambda item: (item["pick_rank"], item["id"]))
+
+    # Historial causal para Rachas, Comparativa pre-partido, Splits, H2H y Clasificación
+    if upcoming_rows:
+        finished_history, recent_match_stats, participants_by_id, leagues_by_id_hist = load_football_history(
+            session, sport_code=sport_code
+        )
+    else:
+        finished_history, recent_match_stats, participants_by_id, leagues_by_id_hist = [], {}, {}, {}
+    standings_cache: dict[tuple[int, str, date], dict[str, Any]] = {}
 
     matches: list[dict[str, Any]] = []
     leagues_present: set[str] = set()
@@ -939,9 +973,57 @@ def collect_dashboard_data(
                 )
                 principal_analysis = build_deterministic_pick_analysis(fs)
 
+        # Analítica pre-partido causal (Rachas, Comparativa, Splits, H2H, Clasificación)
+        lid_i = int(r["league_id"])
+        season_s = str(r["season"])
+        ev_date_d = r["event_date"]
+        hid_i = int(r["home_id"])
+        aid_i = int(r["away_id"])
+
+        st_key = (lid_i, season_s, ev_date_d)
+        if st_key not in standings_cache:
+            standings_cache[st_key] = compute_league_standings(
+                finished_history, participants_by_id, lid_i, season_s, ev_date_d
+            )
+        match_standings = standings_cache[st_key]
+        pos_map = {row_st["team_id"]: row_st["pos"] for row_st in match_standings["rows"]}
+
+        h_split_all = compute_soccerstats_splits(hid_i, finished_history, ev_date_d, season_s, venue=None)
+        a_split_all = compute_soccerstats_splits(aid_i, finished_history, ev_date_d, season_s, venue=None)
+        h_split_venue = compute_soccerstats_splits(hid_i, finished_history, ev_date_d, season_s, venue="home")
+        a_split_venue = compute_soccerstats_splits(aid_i, finished_history, ev_date_d, season_s, venue="away")
+
+        h_streaks = compute_team_streaks(home_name_str, hid_i, finished_history, ev_date_d, venue_role="home")
+        a_streaks = compute_team_streaks(away_name_str, aid_i, finished_history, ev_date_d, venue_role="away")
+        h_stats_10 = recent_match_stat_avgs(hid_i, finished_history, recent_match_stats, ev_date_d, limit=10)
+        a_stats_10 = recent_match_stat_avgs(aid_i, finished_history, recent_match_stats, ev_date_d, limit=10)
+        match_cmp_bars = compute_comparison_bars(
+            elo_home=m_elo.get("home"),
+            elo_away=m_elo.get("away"),
+            home_all=h_split_all,
+            away_all=a_split_all,
+            home_venue=h_split_venue,
+            away_venue=a_split_venue,
+            home_stats_10=h_stats_10,
+            away_stats_10=a_stats_10,
+        )
+        match_h2h = compute_h2h(
+            hid_i,
+            aid_i,
+            finished_history,
+            participants_by_id,
+            ev_date_d,
+            limit=8,
+            leagues_by_id=leagues_by_id_hist,
+        )
+
         matches.append(
             {
                 "event_id": eid,
+                "home_id": hid_i,
+                "away_id": aid_i,
+                "home_pos": pos_map.get(hid_i),
+                "away_pos": pos_map.get(aid_i),
                 "event_date": ev_date_str,
                 "date_short_es": date_meta["short_label"],
                 "date_display_es": date_meta["display_label"],
@@ -1001,6 +1083,16 @@ def collect_dashboard_data(
                 "medical_away": medical_away,
                 "llm_alerts": llm_alerts,
                 "has_context": has_context,
+                "streaks": h_streaks + a_streaks,
+                "comparison_bars": match_cmp_bars,
+                "splits": {
+                    "home_venue": h_split_venue,
+                    "away_venue": a_split_venue,
+                    "home_all": h_split_all,
+                    "away_all": a_split_all,
+                },
+                "h2h": match_h2h,
+                "standings": match_standings,
                 "search_blob": search_blob,
             }
         )

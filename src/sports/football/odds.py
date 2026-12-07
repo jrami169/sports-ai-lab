@@ -543,7 +543,12 @@ def _parse_oddspapi_fixture_markets(
             return ev["away_id"]
         return None
 
-    def _emit_group(mkt_obj: dict[str, Any], specs: list[tuple[str, str, str]]) -> bool:
+    def _emit_group(
+        mkt_obj: dict[str, Any],
+        specs: list[tuple[str, str, str]],
+        *,
+        target_sum: float = 1.0,
+    ) -> bool:
         prices: list[float] = []
         parsed: list[dict[str, Any]] = []
         for oid, metric_name, side in specs:
@@ -554,7 +559,7 @@ def _parse_oddspapi_fixture_markets(
             parsed.append(
                 _make_odd_row(ev["event_id"], metric_name, price, source, side, _pid_for_side(side))
             )
-        fair_probs, _ = remove_vig_proportional(prices)
+        fair_probs, _ = remove_vig_proportional(prices, target_sum=target_sum)
         if any(fp is None for fp in fair_probs):
             return False
         rows.extend(parsed)
@@ -565,7 +570,8 @@ def _parse_oddspapi_fixture_markets(
         mkt = markets_dict.get(market_id)
         if not isinstance(mkt, dict):
             continue
-        if _emit_group(mkt, outcome_specs) and market_id == "10214":
+        t_sum = 2.0 if market_id == "101902" else 1.0
+        if _emit_group(mkt, outcome_specs, target_sum=t_sum) and market_id == "10214":
             has_dnb = True
 
     # Fallback DNB: Asian Handicap 0.0 (market 1072) si la casa no publicó 10214 activo
