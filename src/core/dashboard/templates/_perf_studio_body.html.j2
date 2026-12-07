@@ -1,0 +1,303 @@
+      {% set wr_all = (paper_summary.win_rate * 100)|round(1) if paper_summary.win_rate is not none else none %}
+      {% set exp_wr_all = (paper_summary.expected_win_rate * 100)|round(1) if paper_summary.expected_win_rate is not none else none %}
+      {% set months_list = paper_summary.available_months if paper_summary.available_months is defined else (available_months if available_months is defined else []) %}
+
+      <!-- BARRA SUPERIOR: PERIODOS + SWITCH DINÁMICO/FIJO + SEMÁFORO MUESTRA -->
+      <div class="qs-top-bar">
+        <div class="qs-period-pills" id="perf-period-bar" role="group" aria-label="Filtrar balance de rendimiento por periodo">
+          <button type="button" class="qs-period-btn active" data-perf-period="all">
+            <span>Totalizado</span>
+            <span class="qs-period-pnl {% if paper_summary.pnl_kelly > 0 %}pos{% elif paper_summary.pnl_kelly < 0 %}neg{% endif %}" data-period-pnl-key="all">
+              {{ "%+.2f"|format(paper_summary.pnl_kelly|default(0.0)) }} u
+            </span>
+          </button>
+          {% for mo in months_list %}
+          <button type="button" class="qs-period-btn" data-perf-period="{{ mo.key }}" title="{{ mo.label }} ({{ mo.settled_picks }} liquidados, {{ mo.pending_picks }} pendientes)">
+            <span>{{ mo.short_label }}</span>
+            <span class="qs-period-pnl {% if mo.pnl_kelly > 0 %}pos{% elif mo.pnl_kelly < 0 %}neg{% endif %}" data-period-pnl-key="{{ mo.key }}">
+              {{ "%+.2f"|format(mo.pnl_kelly|default(0.0)) }} u
+            </span>
+          </button>
+          {% endfor %}
+        </div>
+
+        <div class="qs-top-controls">
+          <div class="qs-segmented" id="qs-mode-switch" role="group" aria-label="Modo de stake">
+            <button type="button" class="qs-seg-btn active" data-qs-mode="kelly">Stake Dinámico</button>
+            <button type="button" class="qs-seg-btn" data-qs-mode="flat">Stake Fijo 1 u</button>
+          </div>
+          <span class="qs-sample-pill {{ paper_summary.sample_tier|default('initial') }}" id="qs-sample-badge" title="Tamaño de muestra resuelta para calibrar el peso estadístico del periodo">
+            {% if paper_summary.sample_tier == 'solid' %}Muestra sólida{% elif paper_summary.sample_tier == 'validating' %}En validación{% else %}Muestra inicial{% endif %}
+          </span>
+        </div>
+      </div>
+
+      <!-- HERO 2 COLUMNAS: SCOREBOARD CUANTITATIVO + VISUALIZADOR INTERACTIVO -->
+      <div class="qs-hero-grid">
+        <div class="qs-card">
+          <div class="qs-card-head">
+            <span class="qs-card-title" id="qs-period-title">Balance · Totalizado</span>
+            <span class="qs-pill accent" id="qs-counts-badge">{{ paper_summary.settled_picks|default(0) }} resueltos · {{ paper_summary.pending_picks|default(0) }} pend.</span>
+          </div>
+
+          <div class="qs-balance-row">
+            <span class="qs-balance-val {% if (paper_summary.pnl_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-pnl-val">
+              {{ "%+.2f"|format(paper_summary.pnl_kelly|default(0.0)) }} u
+            </span>
+            <div class="qs-balance-meta">
+              <span class="qs-pill" id="qs-bankroll-pill">
+                Saldo <strong>{{ "%.2f"|format(paper_summary.bankroll_kelly|default(100.0)) }} u</strong> / {{ "%.0f"|format(paper_summary.initial_bankroll|default(100.0)) }} u
+              </span>
+              <span class="qs-pill {% if (paper_summary.roi_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-roi-pill">
+                ROI {{ "%+.1f"|format((paper_summary.roi_kelly|default(0.0)) * 100) }}%
+              </span>
+            </div>
+          </div>
+
+          <div class="qs-kpi-grid">
+            <div class="qs-kpi-tile">
+              <div class="qs-kpi-lbl">
+                <span>Acierto Real vs Esp.</span>
+              </div>
+              <div class="qs-kpi-val" id="qs-wr-val">{% if wr_all is not none %}{{ "%.1f"|format(wr_all) }}%{% else %}—{% endif %}</div>
+              <div class="qs-kpi-sub" id="qs-wr-sub">
+                {% if exp_wr_all is not none %}Esp. {{ "%.1f"|format(exp_wr_all) }}% · {% endif %}{{ paper_summary.won|default(0) }}G {{ paper_summary.lost|default(0) }}P {{ paper_summary.void|default(0) }}N
+              </div>
+              <div class="qs-bar-wrap" id="qs-wr-bar">
+                {% if wr_all is not none %}
+                  <div class="qs-bar-g" style="width:{{ wr_all }}%"></div>
+                  <div class="qs-bar-r" style="width:{{ (100 - wr_all)|round(1) }}%"></div>
+                {% endif %}
+                {% if exp_wr_all is not none %}
+                  <div class="qs-bar-marker" style="left:{{ exp_wr_all }}%" title="Acierto esperado del modelo: {{ '%.1f'|format(exp_wr_all) }}%"></div>
+                {% endif %}
+              </div>
+            </div>
+
+            <div class="qs-kpi-tile">
+              <div class="qs-kpi-lbl"><span>Yield · Expectancy</span></div>
+              <div class="qs-kpi-val {% if paper_summary.yield_kelly is not none and paper_summary.yield_kelly >= 0 %}pos{% elif paper_summary.yield_kelly is not none %}neg{% endif %}" id="qs-yield-val">
+                {% if paper_summary.yield_kelly is not none %}{{ "%+.1f"|format(paper_summary.yield_kelly * 100) }}%{% else %}—{% endif %}
+              </div>
+              <div class="qs-kpi-sub" id="qs-yield-sub">
+                {% if paper_summary.expectancy_kelly is not none %}{{ "%+.2f"|format(paper_summary.expectancy_kelly) }} u/pick{% else %}—{% endif %}
+                · PF {{ "%.2f"|format(paper_summary.profit_factor_kelly) if paper_summary.profit_factor_kelly is not none else "—" }}
+              </div>
+            </div>
+
+            <div class="qs-kpi-tile">
+              <div class="qs-kpi-lbl">
+                <span>Caída Máx. · Racha</span>
+                <span class="qs-pill" id="qs-streak-pill" style="padding:1px 6px; font-size:0.66rem;">—</span>
+              </div>
+              <div class="qs-kpi-val" id="qs-dd-val">{{ "%.1f"|format((paper_summary.max_drawdown_kelly|default(0.0)) * 100) }}%</div>
+              <div class="qs-kpi-sub" id="qs-dd-sub">Máx. {{ paper_summary.max_win_streak|default(0) }}G / {{ paper_summary.max_loss_streak|default(0) }}P</div>
+            </div>
+
+            <div class="qs-kpi-tile">
+              <div class="qs-kpi-lbl"><span>Sin Top 3 · En Juego</span></div>
+              <div class="qs-kpi-val {% if (paper_summary.pnl_ex_top3_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-extop3-val">
+                {{ "%+.2f"|format(paper_summary.pnl_ex_top3_kelly|default(0.0)) }} u
+              </div>
+              <div class="qs-kpi-sub" id="qs-open-sub">En juego: {{ "%.0f"|format(paper_summary.open_exposure_kelly|default(0.0)) }} u</div>
+            </div>
+          </div>
+
+          <div class="qs-ref-strip" id="qs-ref-strip">
+            <span><strong>Referencia Stake Fijo (1 u)</strong></span>
+            <span>
+              <strong style="color:{% if (paper_summary.pnl_flat|default(0)) >= 0 %}var(--green-text){% else %}var(--red-text){% endif %};">{{ "%+.2f"|format(paper_summary.pnl_flat|default(0.0)) }} u</strong>
+              · Saldo {{ "%.2f"|format(paper_summary.bankroll_flat|default(100.0)) }} u · DD {{ "%.1f"|format((paper_summary.max_drawdown_flat|default(0.0)) * 100) }}%
+            </span>
+          </div>
+        </div>
+
+        <div class="qs-card">
+          <div class="qs-card-head">
+            <div>
+              <div class="qs-card-title" id="qs-chart-title">Evolución del Bankroll (Base 100 u)</div>
+              <div class="qs-chart-legend" id="qs-chart-legend">
+                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Stake Dinámico</span>
+                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span>
+                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#818cf8;"></span>Stake Fijo 1 u</span>
+              </div>
+            </div>
+            <div class="qs-segmented" id="qs-chart-mode" role="group" aria-label="Tipo de gráfico">
+              <button type="button" class="qs-seg-btn active" data-chart-view="equity">Curva</button>
+              <button type="button" class="qs-seg-btn" data-chart-view="daily">PnL Diario</button>
+              <button type="button" class="qs-seg-btn" data-chart-view="drawdown">Drawdown</button>
+            </div>
+          </div>
+          <div class="qs-chart-stage" id="qs-chart-stage">
+            <div class="qs-empty">Cargando visualización interactiva...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-NAVEGACIÓN ANALÍTICA (5 VISTAS) -->
+      <div class="qs-subnav-bar">
+        <div class="qs-subnav" id="perf-subnav" role="tablist" aria-label="Desglose de rendimiento">
+          <button type="button" class="qs-tab-btn active" data-perf-tab="overview" role="tab">Resumen y Calendario</button>
+          <button type="button" class="qs-tab-btn" data-perf-tab="markets" role="tab">Por Mercado</button>
+          <button type="button" class="qs-tab-btn" data-perf-tab="quant" role="tab">Calibración y Matriz</button>
+          <button type="button" class="qs-tab-btn" data-perf-tab="bands" role="tab">Confianza y Cuotas</button>
+          <button type="button" class="qs-tab-btn" data-perf-tab="history" role="tab">Historial</button>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 1: RESUMEN, SALUD DEL MODELO, CALENDARIO HEATMAP Y TIPO/LIGA -->
+      <div class="qs-subpanel active" data-perf-panel="overview">
+        <div class="qs-two-col">
+          <div class="qs-card" id="qs-calendar-card">
+            <div class="qs-cal-head">
+              <div>
+                <div class="qs-card-title">Calendario de Resultados</div>
+                <div class="qs-card-sub">Clic en una jornada para filtrar sus picks en el historial</div>
+              </div>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <select class="qs-filter-select" id="qs-cal-month-select" aria-label="Mes del calendario"></select>
+              </div>
+            </div>
+            <div class="qs-cal-weekdays">
+              <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+            </div>
+            <div class="qs-cal-grid" id="qs-cal-grid"></div>
+            <div id="qs-cal-day-detail" class="qs-card-sub" style="padding-top:4px;"></div>
+          </div>
+
+          <div class="qs-card" id="qs-health-card">
+            <div class="qs-card-head">
+              <div>
+                <div class="qs-card-title">Salud del Modelo y Robustez</div>
+                <div class="qs-card-sub">Señales adelantadas de calidad más allá de la varianza de corto plazo</div>
+              </div>
+            </div>
+            <div class="qs-three-col" id="qs-health-grid"></div>
+            <div id="qs-health-alert"></div>
+          </div>
+        </div>
+
+        <div class="qs-card" style="margin-bottom:14px;">
+          <div class="qs-card-head">
+            <span class="qs-card-title">Clasificación de Picks</span>
+            <span class="qs-card-sub">Comparativa entre Picks Principales, Secundarios y Combinadas Dobles</span>
+          </div>
+          <div class="qs-stat-list" id="qs-tiers-list"></div>
+        </div>
+
+        <div class="qs-card" id="qs-leagues-card">
+          <div class="qs-card-head">
+            <span class="qs-card-title">Rendimiento por Liga</span>
+            <span class="qs-card-sub">Balance divergente y detalle por competición</span>
+          </div>
+          <div id="qs-leagues-bars"></div>
+          <div class="qs-stat-list" id="qs-leagues-list"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 2: POR MERCADO -->
+      <div class="qs-subpanel" data-perf-panel="markets">
+        <div class="qs-card" style="margin-bottom:14px;">
+          <div class="qs-card-head">
+            <span class="qs-card-title" id="qs-mkt-bars-title">Balance por Mercado (Aporte en Unidades)</span>
+            <span class="qs-card-sub">Verde suma al balance · Rojo resta · Marcador vertical = acierto esperado</span>
+          </div>
+          <div id="qs-markets-bars"></div>
+        </div>
+        <div class="qs-card">
+          <div class="qs-card-head">
+            <span class="qs-card-title">Detalle por Mercado</span>
+            <span class="qs-card-sub">Acierto Real vs Esperado del modelo, Yield y Balance</span>
+          </div>
+          <div class="qs-stat-list" id="qs-markets-list"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 3: CALIBRACIÓN (RELIABILITY PLOT) Y MATRIZ HEATMAP -->
+      <div class="qs-subpanel" data-perf-panel="quant">
+        <div class="qs-two-col">
+          <div class="qs-card">
+            <div class="qs-card-head">
+              <div>
+                <div class="qs-card-title">Curva de Calibración (Reliability Plot)</div>
+                <div class="qs-card-sub">Diagonal punteada = calibración perfecta · Tamaño del punto = volumen de picks</div>
+              </div>
+              <div class="qs-chart-legend">
+                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Modelo</span>
+                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#94a3b8;"></span>Mercado justo</span>
+              </div>
+            </div>
+            <div class="qs-chart-stage" id="qs-calplot-stage" style="min-height:240px;"></div>
+          </div>
+
+          <div class="qs-card">
+            <div class="qs-card-head">
+              <div>
+                <div class="qs-card-title">Tabla de Calibración por Probabilidad</div>
+                <div class="qs-card-sub">Contrasta la probabilidad asignada frente al acierto observado</div>
+              </div>
+            </div>
+            <div class="qs-table-wrap" id="qs-calplot-table"></div>
+          </div>
+        </div>
+
+        <div class="qs-card">
+          <div class="qs-card-head">
+            <div>
+              <div class="qs-card-title" id="qs-matrix-title">Matriz de Calor</div>
+              <div class="qs-card-sub">Celdas sombreadas según Yield · Muestra balance, récord y Yield por cruce</div>
+            </div>
+          </div>
+          <div class="qs-matrix-wrap" id="qs-matrix-host"></div>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 4: CONFIANZA Y RANGOS DE CUOTA -->
+      <div class="qs-subpanel" data-perf-panel="bands">
+        <div class="qs-two-col" style="margin-bottom:0;">
+          <div class="qs-card">
+            <div class="qs-card-head">
+              <span class="qs-card-title">Por Nivel de Stake (Confianza)</span>
+              <span class="qs-card-sub">Valida si mayor stake acierta más</span>
+            </div>
+            <div class="qs-stat-list" id="qs-conf-list"></div>
+          </div>
+          <div class="qs-card">
+            <div class="qs-card-head">
+              <span class="qs-card-title">Por Rango de Cuota</span>
+              <span class="qs-card-sub">Detecta zonas óptimas de precio</span>
+            </div>
+            <div class="qs-stat-list" id="qs-odds-list"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VISTA 5: HISTORIAL CON FILTROS INTERACTIVOS -->
+      <div class="qs-subpanel" data-perf-panel="history">
+        <div class="qs-card">
+          <div class="qs-card-head">
+            <span class="qs-card-title">Historial Liquidado</span>
+            <span class="qs-pill" id="qs-hist-count-pill">0 picks</span>
+          </div>
+          <div class="qs-filter-bar" id="qs-hist-filters">
+            <input type="search" class="qs-filter-input" id="qs-hist-search" placeholder="Buscar partido o selección..." aria-label="Buscar en historial" />
+            <select class="qs-filter-select" id="qs-hist-market" aria-label="Filtrar por mercado"><option value="">Todos los mercados</option></select>
+            <select class="qs-filter-select" id="qs-hist-league" aria-label="Filtrar por liga"><option value="">Todas las ligas</option></select>
+            <select class="qs-filter-select" id="qs-hist-tier" aria-label="Filtrar por tipo">
+              <option value="">Todos los tipos</option>
+              <option value="principal">★ Principal</option>
+              <option value="secundario">Secundario</option>
+              <option value="combinada">⚡ Combinada</option>
+            </select>
+            <select class="qs-filter-select" id="qs-hist-status" aria-label="Filtrar por estado">
+              <option value="">Todos los estados</option>
+              <option value="won">Ganado</option>
+              <option value="lost">Perdido</option>
+              <option value="void">Nulo</option>
+            </select>
+            <input type="text" class="qs-filter-input" id="qs-hist-date" placeholder="Fecha YYYY-MM-DD" style="max-width:132px; flex:0 0 auto;" aria-label="Filtrar por fecha" />
+            <button type="button" class="qs-filter-clear" id="qs-hist-clear">Limpiar</button>
+          </div>
+          <div class="qs-table-wrap" id="qs-history-host"></div>
+        </div>
+      </div>

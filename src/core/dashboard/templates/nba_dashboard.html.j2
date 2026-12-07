@@ -1155,6 +1155,7 @@
       .sofa-pre-grid { grid-template-columns: 40px 44px; gap: 3px; }
       .row-cell { width: 40px; font-size: 0.69rem; }
     }
+{% include '_perf_studio_css.html.j2' %}
   </style>
 </head>
 <body>
@@ -2099,73 +2100,7 @@
 
     <!-- ==================== TAB 4: RENDIMIENTO ==================== -->
     <section id="tab-perf" class="tab-panel hidden">
-      <div class="chip-bar" id="perf-period-bar">
-        <button type="button" class="chip active" data-period="all">Totalizado</button>
-        {% for mo in available_months %}
-        <button type="button" class="chip" data-period="{{ mo.key }}">{{ mo.short_label }}</button>
-        {% endfor %}
-      </div>
-
-      <div class="kpi-grid">
-        <div class="kpi-box">
-          <div class="kpi-label">Bankroll NBA</div>
-          <div class="kpi-value num" id="perf-bankroll">{{ "%.2f"|format(paper_summary.bankroll_kelly|default(100.0)) }} u</div>
-        </div>
-        <div class="kpi-box">
-          <div class="kpi-label">Balance</div>
-          <div class="kpi-value num" id="perf-pnl">{{ "%+.2f"|format(paper_summary.pnl_kelly|default(0.0)) }} u</div>
-        </div>
-        <div class="kpi-box">
-          <div class="kpi-label">ROI</div>
-          <div class="kpi-value num" id="perf-roi">{{ "%+.1f"|format(paper_summary.roi_kelly_pct|default(0.0)) }}%</div>
-        </div>
-        <div class="kpi-box">
-          <div class="kpi-label">Acierto</div>
-          <div class="kpi-value num" id="perf-hit">{{ "%.1f"|format(paper_summary.hit_rate_pct|default(0.0)) }}%</div>
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:14px;">
-        <div class="mkt-title"><span>Evolución Bankroll NBA (Independiente de Fútbol)</span><span id="perf-record" class="num"></span></div>
-        <div id="perf-svg-host">
-          {% if svg_curve.has_data %}
-          <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:170px;">
-            <line x1="18" y1="{{ svg_curve.base_y }}" x2="622" y2="{{ svg_curve.base_y }}" stroke="var(--border-strong)" stroke-dasharray="4 4" />
-            <polyline fill="none" stroke="{{ 'var(--green)' if svg_curve.positive else 'var(--red)' }}" stroke-width="2.5" points="{{ svg_curve.polyline }}" />
-          </svg>
-          {% else %}
-          <div class="empty-state" style="padding:20px;">La curva de bankroll NBA aparecerá cuando se liquiden los primeros picks.</div>
-          {% endif %}
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:14px;">
-        <div class="mkt-title"><span>Desglose por Mercado NBA</span></div>
-        <div style="overflow-x:auto;">
-          <table class="clean-table">
-            <thead>
-              <tr><th>Mercado</th><th>Picks</th><th>Ganados</th><th>Perdidos</th><th>Nulos</th><th>Balance</th><th>ROI</th></tr>
-            </thead>
-            <tbody id="perf-market-tbody">
-              <tr><td colspan="7" class="mkt-sub">Sin picks NBA liquidados aún.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="mkt-title"><span>Historial Liquidado NBA</span></div>
-        <div style="overflow-x:auto;">
-          <table class="clean-table">
-            <thead>
-              <tr><th>Fecha</th><th>Partido</th><th>Selección</th><th>Cuota</th><th>Stake</th><th>Estado</th><th>Balance</th></tr>
-            </thead>
-            <tbody id="perf-history-tbody">
-              <tr><td colspan="7" class="mkt-sub">Sin historial liquidado aún.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
+{% include '_perf_studio_body.html.j2' %}
     </section>
   </main>
 
@@ -2785,62 +2720,7 @@
     });
     renderComboBuilder();
 
-    // ==================== RENDIMIENTO POR PERIODO ====================
-    function renderPerfPeriod(key) {
-      const d = PERF_PERIODS[key] || PERF_PERIODS['all'];
-      if (!d) return;
-      document.getElementById('perf-bankroll').textContent = `${Number(d.bankroll_kelly).toFixed(2)} u`;
-      const pnlEl = document.getElementById('perf-pnl');
-      pnlEl.textContent = `${d.pnl_kelly >= 0 ? '+' : ''}${Number(d.pnl_kelly).toFixed(2)} u`;
-      pnlEl.className = 'kpi-value num ' + (d.pnl_kelly > 0 ? 'pos' : d.pnl_kelly < 0 ? 'neg' : '');
-      document.getElementById('perf-roi').textContent = `${d.roi_kelly_pct >= 0 ? '+' : ''}${Number(d.roi_kelly_pct).toFixed(1)}%`;
-      document.getElementById('perf-hit').textContent = `${Number(d.hit_rate_pct).toFixed(1)}%`;
-      document.getElementById('perf-record').textContent = `${d.won}G · ${d.lost}P · ${d.void}N · ${d.pending} Pend.`;
-
-      const mtb = document.getElementById('perf-market-tbody');
-      if (d.by_market && d.by_market.length) {
-        mtb.innerHTML = d.by_market.map(m => `
-          <tr>
-            <td><strong>${escapeHtml(m.market_label || m.market)}</strong></td>
-            <td class="num">${Number(m.settled || 0)}</td>
-            <td class="num">${Number(m.won || 0)}</td>
-            <td class="num">${Number(m.lost || 0)}</td>
-            <td class="num">${Number(m.void || 0)}</td>
-            <td class="num ${m.pnl_kelly >= 0 ? 'pos' : 'neg'}">${m.pnl_kelly >= 0 ? '+' : ''}${Number(m.pnl_kelly || 0).toFixed(2)} u</td>
-            <td class="num">${Number(m.roi_kelly_pct || 0).toFixed(1)}%</td>
-          </tr>
-        `).join('');
-      } else {
-        mtb.innerHTML = '<tr><td colspan="7" class="mkt-sub">Sin picks NBA liquidados en este periodo.</td></tr>';
-      }
-
-      const htb = document.getElementById('perf-history-tbody');
-      const stLabels = { won: ['Ganado', 'won'], lost: ['Perdido', 'lost'], void: ['Nulo', 'void'], pending: ['Pendiente', 'pending'] };
-      const hist = (d.history || []).filter(h => h.status !== 'pending');
-      if (hist.length) {
-        htb.innerHTML = hist.map(h => {
-          const [sl, sc] = stLabels[h.status] || ['Pendiente', 'pending'];
-          return `<tr>
-            <td class="num">${escapeHtml(h.event_date || '')}</td>
-            <td>${escapeHtml(h.match_label || '')}</td>
-            <td><strong>${escapeHtml(h.selection_label || '')}</strong></td>
-            <td class="num">${Number(h.market_odds || 0).toFixed(2)}</td>
-            <td class="num">Stake ${Math.max(1, Math.round(h.stake_kelly || 1))}</td>
-            <td><span class="status-pill ${sc}">${escapeHtml(sl)}</span></td>
-            <td class="num ${h.pnl_kelly >= 0 ? 'pos' : 'neg'}">${h.pnl_kelly >= 0 ? '+' : ''}${Number(h.pnl_kelly || 0).toFixed(2)} u</td>
-          </tr>`;
-        }).join('');
-      } else {
-        htb.innerHTML = '<tr><td colspan="7" class="mkt-sub">Sin historial liquidado en este periodo.</td></tr>';
-      }
-    }
-    document.querySelectorAll('#perf-period-bar .chip').forEach(c => {
-      c.addEventListener('click', () => {
-        document.querySelectorAll('#perf-period-bar .chip').forEach(x => x.classList.toggle('active', x === c));
-        renderPerfPeriod(c.dataset.period);
-      });
-    });
-    renderPerfPeriod('all');
+{% include '_perf_studio_js.html.j2' %}
 
     // ==================== LIVE ESPN NBA SCOREBOARD + CUARTOS ESTILO SOFASCORE ($0) ====================
     function formatSofaClock(comp, st) {

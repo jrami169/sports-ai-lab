@@ -1685,6 +1685,26 @@ def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: 
     res_dup = generate_and_seal_paper_combos(session, sport_code="football", days_ahead=3, today=date(2026, 12, 5))
     assert res_dup["combos_created"] == 0
 
+    # Verificar campos y componentes del Quant Performance Studio (Alternativa 3)
+    assert len(summary["daily_series"]) >= 2
+    assert len(summary["calibration_bins"]) >= 1
+    assert summary["heatmap_matrix"]["rows"]
+    assert "pnl_ex_top3_kelly" in summary
+    assert "profit_factor_kelly" in summary
+    assert summary["current_streak"]["count"] >= 1
+    assert summary["sample_tier"] in ("initial", "validating", "solid")
+    for token in (
+        'id="qs-mode-switch"',
+        'id="qs-chart-mode"',
+        'id="qs-cal-grid"',
+        'id="qs-calplot-stage"',
+        'id="qs-matrix-host"',
+        'id="qs-hist-filters"',
+        'data-perf-tab="quant"',
+    ):
+        assert token in html
+    assert 'data-perf-tab="calibration"' not in html
+
 
 
 

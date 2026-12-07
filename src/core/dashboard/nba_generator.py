@@ -976,34 +976,30 @@ def collect_nba_dashboard_data(
         for d, cnt in sorted(date_counts.items())
     ]
 
-    # Rendimiento NBA separado (Totalizado y Por Mes)
+    # Rendimiento NBA separado (Totalizado y Por Mes — mismo esquema completo del Studio Cuantitativo)
     by_period = paper_summary.get("by_period") or {}
     all_period = by_period.get("all") or {}
     svg_curve = _build_bankroll_svg(
-        all_period.get("curve") or paper_summary.get("bankroll_curve") or [],
+        all_period.get("equity_curve") or paper_summary.get("equity_curve") or [],
         initial_bankroll=float(paper_summary.get("initial_bankroll", 100.0)),
     )
 
     perf_periods_payload: dict[str, Any] = {}
     for pk_key, pdata in by_period.items():
-        perf_periods_payload[pk_key] = {
-            "label": pdata.get("label", pk_key),
-            "bankroll_kelly": pdata.get("bankroll_kelly", 100.0),
-            "pnl_kelly": pdata.get("pnl_kelly", 0.0),
-            "roi_kelly_pct": pdata.get("roi_kelly_pct", 0.0),
-            "hit_rate_pct": pdata.get("hit_rate_pct", 0.0),
-            "won": pdata.get("won", 0),
-            "lost": pdata.get("lost", 0),
-            "void": pdata.get("void", 0),
-            "pending": pdata.get("pending", 0),
-            "settled": pdata.get("settled", 0),
-            "max_drawdown_pct": pdata.get("max_drawdown_pct", 0.0),
-            "by_market": pdata.get("by_market") or [],
-            "history": pdata.get("history") or [],
-            "svg": _build_bankroll_svg(
-                pdata.get("curve") or [],
-                initial_bankroll=float(paper_summary.get("initial_bankroll", 100.0)),
-            ),
+        p_copy = {k: v for k, v in pdata.items() if k != "config"}
+        p_copy["svg_curve"] = _build_bankroll_svg(
+            pdata.get("equity_curve") or [],
+            initial_bankroll=float(paper_summary.get("initial_bankroll", 100.0)),
+        )
+        perf_periods_payload[pk_key] = p_copy
+    if "all" not in perf_periods_payload:
+        perf_periods_payload["all"] = {
+            **{
+                k: v
+                for k, v in paper_summary.items()
+                if k not in ("config", "by_period", "available_months")
+            },
+            "svg_curve": svg_curve,
         }
 
     return {
@@ -1029,10 +1025,10 @@ def collect_nba_dashboard_data(
         "today_active_picks": today_active_picks,
         "value_thresholds": {"min_ev_pct": round(min_ev * 100.0, 1), "min_edge_pct": round(min_edge * 100.0, 1)},
         "suggested_parlays": suggested_parlays,
-        "combo_matches_json": json.dumps(combo_matches, ensure_ascii=False),
+        "combo_matches_json": json.dumps(combo_matches, ensure_ascii=False).replace("</", "<\\/"),
         "paper_summary": paper_summary,
         "svg_curve": svg_curve,
-        "perf_periods_json": json.dumps(perf_periods_payload, ensure_ascii=False),
+        "perf_periods_json": json.dumps(perf_periods_payload, ensure_ascii=False).replace("</", "<\\/"),
         "available_months": paper_summary.get("available_months") or [],
         "kpis": {
             "upcoming_matches": len(matches),

@@ -2277,6 +2277,13 @@ def summarize_paper_trading(
             else (ev_dt.astimezone(timezone.utc) if ev_dt is not None else datetime.combine(ev_date, datetime.min.time(), tzinfo=timezone.utc))
         )
         is_prin = pick_ranks.get(int(pk.id), 1) == 1
+        mkt_fp = float(pk.market_fair_prob) if pk.market_fair_prob is not None else None
+        cls_fp = float(pk.closing_fair_prob) if pk.closing_fair_prob is not None else None
+        line_move_pp = (
+            round((cls_fp - mkt_fp) * 100.0, 2)
+            if (mkt_fp is not None and cls_fp is not None)
+            else None
+        )
         entries.append(
             {
                 "id": int(pk.id),
@@ -2292,6 +2299,9 @@ def summarize_paper_trading(
                 "market_label": MARKET_LABELS.get(pk.market, pk.market),
                 "selection_label": pk.selection_label,
                 "model_prob": float(pk.model_prob),
+                "market_fair_prob": mkt_fp,
+                "closing_fair_prob": cls_fp,
+                "line_move_pp": line_move_pp,
                 "market_odds": float(pk.market_odds),
                 "ev": float(pk.ev),
                 "stake_kelly": float(pk.stake_kelly),
@@ -2332,6 +2342,9 @@ def summarize_paper_trading(
                 "market_label": MARKET_LABELS.get(cb.combo_type or "parlay_2", "Combinada (2 Part.)"),
                 "selection_label": cb_sel,
                 "model_prob": float(cb.joint_prob),
+                "market_fair_prob": round(1.0 / float(cb.combined_odds), 5) if float(cb.combined_odds) > 1.0 else None,
+                "closing_fair_prob": None,
+                "line_move_pp": None,
                 "market_odds": float(cb.combined_odds),
                 "ev": float(cb.ev),
                 "stake_kelly": float(cb.stake_kelly),
@@ -2427,16 +2440,29 @@ def summarize_paper_trading(
                 "kelly": init_bk,
                 "kelly_principal": init_bk,
                 "flat": init_bk,
+                "drawdown_kelly": 0.0,
+                "drawdown_flat": 0.0,
+                "pnl_kelly": 0.0,
+                "pnl_flat": 0.0,
+                "label": "Inicio",
             }
         ]
         run_k = init_bk
         run_kp = init_bk
         run_f = init_bk
+        peak_k = init_bk
+        peak_f = init_bk
         for idx, e in enumerate(settled_entries, 1):
             run_k = round(max(run_k + e["pnl_kelly"], 0.0), 2)
             if e["tier"] == "principal":
                 run_kp = round(max(run_kp + e["pnl_kelly"], 0.0), 2)
             run_f = round(max(run_f + e["pnl_flat"], 0.0), 2)
+            if run_k > peak_k:
+                peak_k = run_k
+            if run_f > peak_f:
+                peak_f = run_f
+            dd_k = round(((run_k - peak_k) / peak_k) * 100.0, 2) if peak_k > 0 else 0.0
+            dd_f = round(((run_f - peak_f) / peak_f) * 100.0, 2) if peak_f > 0 else 0.0
             curve_k.append(run_k)
             curve_kp.append(run_kp)
             curve_f.append(run_f)
@@ -2447,6 +2473,154 @@ def summarize_paper_trading(
                     "kelly": run_k,
                     "kelly_principal": run_kp,
                     "flat": run_f,
+                    "drawdown_kelly": dd_k,
+                    "drawdown_flat": dd_f,
+                    "pnl_kelly": round(e["pnl_kelly"], 2),
+                    "pnl_flat": round(e["pnl_flat"], 2),
+                    "label": f"{e['match_label']} · {e['selection_label']}",
+                }
+            )
+
+        # Serie diaria (PnL por jornada + calendario heatmap)
+        daily_map: dict[str, dict[str, Any]] = {}
+        for e in settled_entries:
+            d_iso = e["event_date"].isoformat()
+            d_st = daily_map.setdefault(
+                d_iso,
+                {
+                    "date": d_iso,
+                    "month_key": e["month_key"],
+                    "settled": 0,
+                    "won": 0,
+                    "lost": 0,
+                    "void": 0,
+                    "pnl_kelly": 0.0,
+                    "pnl_flat": 0.0,
+                    "staked_kelly": 0.0,
+                    "staked_flat": 0.0,
+                },
+            )
+            d_st["settled"] += 1
+            if e["status"] == "won":
+                d_st["won"] += 1
+            elif e["status"] == "lost":
+                d_st["lost"] += 1
+            else:
+                d_st["void"] += 1
+            if e["status"] in ("won", "lost"):
+                d_st["staked_kelly"] += e["stake_kelly"]
+                d_st["staked_flat"] += e["stake_flat"]
+            d_st["pnl_kelly"] += e["pnl_kelly"]
+            d_st["pnl_flat"] += e["pnl_flat"]
+
+        daily_series: list[dict[str, Any]] = []
+        d_cum_k = init_bk
+        d_cum_f = init_bk
+        d_peak_k = init_bk
+        d_peak_f = init_bk
+        for d_iso in sorted(daily_map.keys()):
+            ds = daily_map[d_iso]
+            ds["pnl_kelly"] = round(ds["pnl_kelly"], 2)
+            ds["pnl_flat"] = round(ds["pnl_flat"], 2)
+            ds["staked_kelly"] = round(ds["staked_kelly"], 2)
+            ds["staked_flat"] = round(ds["staked_flat"], 2)
+            d_cum_k = round(max(d_cum_k + ds["pnl_kelly"], 0.0), 2)
+            d_cum_f = round(max(d_cum_f + ds["pnl_flat"], 0.0), 2)
+            if d_cum_k > d_peak_k:
+                d_peak_k = d_cum_k
+            if d_cum_f > d_peak_f:
+                d_peak_f = d_cum_f
+            ds["cum_kelly"] = d_cum_k
+            ds["cum_flat"] = d_cum_f
+            ds["drawdown_kelly"] = round(((d_cum_k - d_peak_k) / d_peak_k) * 100.0, 2) if d_peak_k > 0 else 0.0
+            ds["drawdown_flat"] = round(((d_cum_f - d_peak_f) / d_peak_f) * 100.0, 2) if d_peak_f > 0 else 0.0
+            daily_series.append(ds)
+
+        # Métricas cuantitativas avanzadas (Salud del Modelo, Rachas, Profit Factor, Concentración)
+        decided_entries = [e for e in settled_entries if e["status"] in ("won", "lost")]
+        expected_wr = (
+            round(sum(e["model_prob"] for e in decided_entries) / len(decided_entries), 4)
+            if decided_entries
+            else None
+        )
+        mkt_probs_dec = [e["market_fair_prob"] for e in decided_entries if e.get("market_fair_prob") is not None]
+        market_wr = (
+            round(sum(mkt_probs_dec) / len(mkt_probs_dec), 4)
+            if mkt_probs_dec
+            else None
+        )
+        moved_pp = [
+            float(e["line_move_pp"])
+            for e in settled_entries
+            if e.get("line_move_pp") is not None and abs(float(e["line_move_pp"])) > 1e-4
+        ]
+        avg_line_move_pp = round(sum(moved_pp) / len(moved_pp), 2) if moved_pp else None
+        line_move_beat_rate = (
+            round(sum(1 for v in moved_pp if v > 0) / len(moved_pp), 4) if moved_pp else None
+        )
+        sample_tier = "solid" if decided >= 120 else ("validating" if decided >= 30 else "initial")
+
+        # Rachas (ganadoras/perdedoras)
+        cur_type = "N"
+        cur_cnt = 0
+        max_w_streak = 0
+        max_l_streak = 0
+        run_w = 0
+        run_l = 0
+        for e in decided_entries:
+            if e["status"] == "won":
+                run_w += 1
+                run_l = 0
+                max_w_streak = max(max_w_streak, run_w)
+                cur_type, cur_cnt = "W", run_w
+            else:
+                run_l += 1
+                run_w = 0
+                max_l_streak = max(max_l_streak, run_l)
+                cur_type, cur_cnt = "L", run_l
+
+        # Profit Factor, Expectancy y Concentración (sin Top 3 ganadores)
+        gross_win_k = sum(e["pnl_kelly"] for e in decided_entries if e["pnl_kelly"] > 0)
+        gross_loss_k = abs(sum(e["pnl_kelly"] for e in decided_entries if e["pnl_kelly"] < 0))
+        gross_win_f = sum(e["pnl_flat"] for e in decided_entries if e["pnl_flat"] > 0)
+        gross_loss_f = abs(sum(e["pnl_flat"] for e in decided_entries if e["pnl_flat"] < 0))
+        pf_k = round(gross_win_k / gross_loss_k, 2) if gross_loss_k > 1e-6 else (99.0 if gross_win_k > 0 else None)
+        pf_f = round(gross_win_f / gross_loss_f, 2) if gross_loss_f > 1e-6 else (99.0 if gross_win_f > 0 else None)
+        exp_k = round(pnl_k / decided, 3) if decided > 0 else None
+        exp_f = round(pnl_f / decided, 3) if decided > 0 else None
+
+        pos_k_sorted = sorted((e["pnl_kelly"] for e in decided_entries if e["pnl_kelly"] > 0), reverse=True)
+        pos_f_sorted = sorted((e["pnl_flat"] for e in decided_entries if e["pnl_flat"] > 0), reverse=True)
+        top3_k = sum(pos_k_sorted[:3])
+        top3_f = sum(pos_f_sorted[:3])
+        pnl_ex_top3_k = round(pnl_k - top3_k, 2)
+        pnl_ex_top3_f = round(pnl_f - top3_f, 2)
+
+        # Calibración (Reliability Plot bins)
+        cal_specs = [
+            ("b_low", "< 45%", 0.0, 0.45),
+            ("b_45_55", "45 – 55%", 0.45, 0.55),
+            ("b_55_65", "55 – 65%", 0.55, 0.65),
+            ("b_65_75", "65 – 75%", 0.65, 0.75),
+            ("b_75p", "75%+", 0.75, 1.01),
+        ]
+        calibration_bins: list[dict[str, Any]] = []
+        for c_key, c_lbl, lo, hi in cal_specs:
+            sub_c = [e for e in decided_entries if lo <= e["model_prob"] < hi]
+            if not sub_c:
+                continue
+            c_won = sum(1 for e in sub_c if e["status"] == "won")
+            c_pred = sum(e["model_prob"] for e in sub_c) / len(sub_c)
+            c_mkts = [e["market_fair_prob"] for e in sub_c if e.get("market_fair_prob") is not None]
+            calibration_bins.append(
+                {
+                    "key": c_key,
+                    "label": c_lbl,
+                    "n": len(sub_c),
+                    "won": c_won,
+                    "pred_avg": round(c_pred, 4),
+                    "actual_rate": round(c_won / len(sub_c), 4),
+                    "market_avg": round(sum(c_mkts) / len(c_mkts), 4) if c_mkts else None,
                 }
             )
 
@@ -2470,6 +2644,9 @@ def summarize_paper_trading(
                         "pnl_kelly": 0.0,
                         "staked_flat": 0.0,
                         "pnl_flat": 0.0,
+                        "_sum_mod_p": 0.0,
+                        "_sum_mkt_p": 0.0,
+                        "_cnt_mkt_p": 0,
                     },
                 )
                 st["total"] += 1
@@ -2482,6 +2659,10 @@ def summarize_paper_trading(
                 if e["status"] in ("won", "lost"):
                     st["staked_kelly"] += e["stake_kelly"]
                     st["staked_flat"] += e["stake_flat"]
+                    st["_sum_mod_p"] += e["model_prob"]
+                    if e.get("market_fair_prob") is not None:
+                        st["_sum_mkt_p"] += float(e["market_fair_prob"])
+                        st["_cnt_mkt_p"] += 1
                 st["pnl_kelly"] += e["pnl_kelly"]
                 st["pnl_flat"] += e["pnl_flat"]
 
@@ -2489,6 +2670,13 @@ def summarize_paper_trading(
             for st in buckets.values():
                 dec = st["won"] + st["lost"]
                 st["win_rate"] = round(st["won"] / dec, 4) if dec > 0 else None
+                st["expected_win_rate"] = round(st["_sum_mod_p"] / dec, 4) if dec > 0 else None
+                st["market_win_rate"] = (
+                    round(st["_sum_mkt_p"] / st["_cnt_mkt_p"], 4) if st["_cnt_mkt_p"] > 0 else None
+                )
+                st.pop("_sum_mod_p", None)
+                st.pop("_sum_mkt_p", None)
+                st.pop("_cnt_mkt_p", None)
                 st["staked_kelly"] = round(st["staked_kelly"], 2)
                 st["staked_flat"] = round(st["staked_flat"], 2)
                 st["pnl_kelly"] = round(st["pnl_kelly"], 2)
@@ -2542,6 +2730,85 @@ def summarize_paper_trading(
             key=lambda x: x["key"],
         )
 
+        # Matriz Heatmap: Mercado × Liga (si >=2 ligas, ej. Fútbol) o Mercado × Rango de Cuota (ej. NBA)
+        single_settled = [e for e in settled_entries if not e["is_combo"]]
+        distinct_leagues = sorted({e["league_name"] for e in single_settled})
+        use_league_cols = len(distinct_leagues) >= 2
+        if use_league_cols:
+            hm_title = "Matriz Mercado × Liga"
+            hm_col_label = "Liga"
+            hm_cols = [{"key": lg_n, "label": lg_n} for lg_n in distinct_leagues]
+            col_fn = lambda e: e["league_name"]  # noqa: E731
+        else:
+            hm_title = "Matriz Mercado × Rango de Cuota"
+            hm_col_label = "Cuota"
+            hm_cols = [
+                {"key": "1_low", "label": "1.25–1.60"},
+                {"key": "2_mid", "label": "1.61–2.20"},
+                {"key": "3_high", "label": "2.21+"},
+            ]
+            col_fn = _odds_band
+
+        hm_row_keys = sorted(
+            {e["market"] for e in single_settled},
+            key=lambda mk: -sum(e["pnl_kelly"] for e in single_settled if e["market"] == mk),
+        )
+        hm_rows = [{"key": mk, "label": MARKET_LABELS.get(mk, mk)} for mk in hm_row_keys]
+        hm_cells: dict[str, dict[str, Any]] = {}
+        for e in single_settled:
+            ck = f"{e['market']}||{col_fn(e)}"
+            cell = hm_cells.setdefault(
+                ck,
+                {
+                    "n": 0,
+                    "won": 0,
+                    "lost": 0,
+                    "void": 0,
+                    "pnl_kelly": 0.0,
+                    "pnl_flat": 0.0,
+                    "staked_kelly": 0.0,
+                    "staked_flat": 0.0,
+                    "_sum_p": 0.0,
+                },
+            )
+            cell["n"] += 1
+            if e["status"] == "won":
+                cell["won"] += 1
+            elif e["status"] == "lost":
+                cell["lost"] += 1
+            else:
+                cell["void"] += 1
+            if e["status"] in ("won", "lost"):
+                cell["staked_kelly"] += e["stake_kelly"]
+                cell["staked_flat"] += e["stake_flat"]
+                cell["_sum_p"] += e["model_prob"]
+            cell["pnl_kelly"] += e["pnl_kelly"]
+            cell["pnl_flat"] += e["pnl_flat"]
+        for cell in hm_cells.values():
+            dec_c = cell["won"] + cell["lost"]
+            cell["pnl_kelly"] = round(cell["pnl_kelly"], 2)
+            cell["pnl_flat"] = round(cell["pnl_flat"], 2)
+            cell["yield_kelly"] = (
+                round(cell["pnl_kelly"] / cell["staked_kelly"], 4) if cell["staked_kelly"] > 0 else None
+            )
+            cell["yield_flat"] = (
+                round(cell["pnl_flat"] / cell["staked_flat"], 4) if cell["staked_flat"] > 0 else None
+            )
+            cell["win_rate"] = round(cell["won"] / dec_c, 4) if dec_c > 0 else None
+            cell["exp_win_rate"] = round(cell["_sum_p"] / dec_c, 4) if dec_c > 0 else None
+            cell.pop("_sum_p", None)
+            cell.pop("staked_kelly", None)
+            cell.pop("staked_flat", None)
+
+        heatmap_matrix = {
+            "title": hm_title,
+            "row_label": "Mercado",
+            "col_label": hm_col_label,
+            "rows": hm_rows,
+            "cols": hm_cols,
+            "cells": hm_cells,
+        }
+
         recent_settled = [
             {
                 "event_date": e["event_date"].isoformat(),
@@ -2549,6 +2816,7 @@ def summarize_paper_trading(
                 "league_name": e["league_name"],
                 "match_label": e["match_label"],
                 "score": e["score"],
+                "market": e["market"],
                 "market_label": e["market_label"],
                 "selection_label": e["selection_label"],
                 "tier": e["tier"],
@@ -2562,8 +2830,9 @@ def summarize_paper_trading(
                 "pnl_kelly": round(e["pnl_kelly"], 2),
                 "pnl_flat": round(e["pnl_flat"], 2),
                 "clv_pct": e["clv_pct"],
+                "line_move_pp": e.get("line_move_pp"),
             }
-            for e in reversed(settled_entries[-40:])
+            for e in reversed(settled_entries[-150:])
         ]
 
         return {
@@ -2580,18 +2849,36 @@ def summarize_paper_trading(
             "lost": lost,
             "void": void,
             "win_rate": round(won / decided, 4) if decided > 0 else None,
+            "expected_win_rate": expected_wr,
+            "market_win_rate": market_wr,
+            "sample_tier": sample_tier,
+            "current_streak": {"type": cur_type, "count": cur_cnt},
+            "max_win_streak": max_w_streak,
+            "max_loss_streak": max_l_streak,
             "bankroll_kelly": bk_k,
             "pnl_kelly": pnl_k,
             "roi_kelly": round(pnl_k / init_bk, 4) if init_bk > 0 else 0.0,
             "yield_kelly": round(pnl_k / staked_k, 4) if staked_k > 0 else None,
             "max_drawdown_kelly": _max_drawdown(curve_k),
+            "profit_factor_kelly": pf_k,
+            "expectancy_kelly": exp_k,
+            "pnl_ex_top3_kelly": pnl_ex_top3_k,
             "bankroll_flat": bk_f,
             "pnl_flat": pnl_f,
             "roi_flat": round(pnl_f / init_bk, 4) if init_bk > 0 else 0.0,
             "yield_flat": round(pnl_f / staked_f, 4) if staked_f > 0 else None,
             "max_drawdown_flat": _max_drawdown(curve_f),
+            "profit_factor_flat": pf_f,
+            "expectancy_flat": exp_f,
+            "pnl_ex_top3_flat": pnl_ex_top3_f,
             "avg_clv_pct": avg_clv,
+            "avg_line_move_pp": avg_line_move_pp,
+            "line_move_count": len(moved_pp),
+            "line_move_beat_rate": line_move_beat_rate,
             "equity_curve": equity_points,
+            "daily_series": daily_series,
+            "calibration_bins": calibration_bins,
+            "heatmap_matrix": heatmap_matrix,
             "by_tier": by_tier,
             "by_market": by_market_list,
             "by_league": by_league_list,
