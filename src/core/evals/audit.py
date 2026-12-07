@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from src.core.db.models import ContextSignal, EvalMetric, Event, ModelRun, Prediction, Sport
 from src.core.evals.metrics import evaluate_all_football_markets
+from src.core.evals.points_dist import evaluate_all_nba_markets
 
 
 def _is_sealed_before_event(pred: Prediction, event: Event) -> bool:
@@ -136,6 +137,43 @@ def _score_event_bundle(bundle: list[tuple[Event, dict[str, dict[str, Any]]]]) -
     return out
 
 
+def _score_nba_event_bundle(
+    bundle: list[tuple[Event, dict[str, dict[str, Any]]]],
+) -> dict[str, dict[str, float]]:
+    """Evalúa predicciones selladas de NBA contra los marcadores reales usando BivariatePointsDist."""
+    if not bundle:
+        return {}
+
+    valid = [(ev, m) for ev, m in bundle if "points_dist" in m]
+    if not valid:
+        return {}
+
+    yh = np.array([float(ev.home_score) for ev, _ in valid], dtype=float)
+    ya = np.array([float(ev.away_score) for ev, _ in valid], dtype=float)
+    mu_h = np.array([float(m["points_dist"]["mu_home"]) for _, m in valid], dtype=float)
+    mu_a = np.array([float(m["points_dist"]["mu_away"]) for _, m in valid], dtype=float)
+    sig_h = float(np.mean([float(m["points_dist"]["sigma_home"]) for _, m in valid]))
+    sig_a = float(np.mean([float(m["points_dist"]["sigma_away"]) for _, m in valid]))
+    rho = float(np.mean([float(m["points_dist"].get("rho", 0.25)) for _, m in valid]))
+
+    p_win_list = [
+        float(m["winner"]["home"])
+        if "winner" in m and "home" in m["winner"]
+        else float(m["points_dist"]["p_home_win"])
+        for _, m in valid
+    ]
+    return evaluate_all_nba_markets(
+        yh,
+        ya,
+        mu_h,
+        mu_a,
+        sigma_home=sig_h,
+        sigma_away=sig_a,
+        rho=rho,
+        p_home_win=np.array(p_win_list, dtype=float),
+    )
+
+
 def audit_sealed_production_predictions(
     session: Session,
     *,
@@ -206,7 +244,11 @@ def audit_sealed_production_predictions(
         run_metric_count = 0
         global_metrics: dict[str, dict[str, float]] = {}
         for lg_id, sub_bundle in groups.items():
-            metrics_map = _score_event_bundle(sub_bundle)
+            metrics_map = (
+                _score_nba_event_bundle(sub_bundle)
+                if sport_code == "nba"
+                else _score_event_bundle(sub_bundle)
+            )
             if lg_id is None:
                 global_metrics = metrics_map
             for market, mdict in metrics_map.items():
@@ -229,16 +271,29 @@ def audit_sealed_production_predictions(
         runs_audited += 1
         distinct_settled_ids.update(ev.id for ev, _ in bundle)
         metrics_written += run_metric_count
-        run_summaries.append(
-            {
-                "model_run_id": run.id,
-                "model_name": run.model_name,
-                "settled_events": len(bundle),
-                "rejected_leakage": rejected_leakage,
-                "rps_1x2": round(global_metrics.get("1x2", {}).get("rps", float("nan")), 5),
-                "acc_1x2": round(global_metrics.get("1x2", {}).get("accuracy", float("nan")), 4),
-            }
-        )
+        summary_entry: dict[str, Any] = {
+            "model_run_id": run.id,
+            "model_name": run.model_name,
+            "settled_events": len(bundle),
+            "rejected_leakage": rejected_leakage,
+        }
+        if sport_code == "nba":
+            summary_entry["winner_log_loss"] = round(
+                global_metrics.get("winner", {}).get("log_loss", float("nan")), 5
+            )
+            summary_entry["winner_acc"] = round(
+                global_metrics.get("winner", {}).get("accuracy", float("nan")), 4
+            )
+            summary_entry["spread_rmse"] = round(
+                global_metrics.get("spread", {}).get("rmse", float("nan")), 3
+            )
+            summary_entry["total_rmse"] = round(
+                global_metrics.get("total_points", {}).get("rmse", float("nan")), 3
+            )
+        else:
+            summary_entry["rps_1x2"] = round(global_metrics.get("1x2", {}).get("rps", float("nan")), 5)
+            summary_entry["acc_1x2"] = round(global_metrics.get("1x2", {}).get("accuracy", float("nan")), 4)
+        run_summaries.append(summary_entry)
 
     session.commit()
     return {

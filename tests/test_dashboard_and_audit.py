@@ -810,10 +810,12 @@ def test_dashboard_redesign_pick_tiers_balance_dropdown_and_models_tab(tmp_path:
         assert "Solo con VALOR" not in html
         assert "Tabla Comparativa" not in html
         assert "Últimos Picks Liquidados Post-Partido" not in html
-        # Nuevos elementos requeridos
+        # Elementos técnicos eliminados para experiencia de usuario final
         assert 'id="league-select"' in html
-        assert 'id="tab-models"' in html
-        assert "Comparación de Modelos" in html
+        assert 'id="tab-models"' not in html
+        assert "Comparación de Modelos" not in html
+        assert 'data-perf-tab="calibration"' not in html
+        assert 'class="tab-count"' not in html
         assert "★ PICK PRINCIPAL" in html
         assert "Secundario #2" in html
         assert "Picks Principales (#1 por partido)" in html
@@ -1383,6 +1385,10 @@ def test_dashboard_picks_league_grouping_ordering_suggested_parlays_and_ux(tmp_p
     assert 'id="radar-rail-league-filters"' in html
     assert 'id="radar-tier-cards"' not in html
     assert 'pm-db-status-badge' not in html
+    assert 'pm-ctx-warn' not in html
+    assert 'pm-m-ev' not in html
+    assert 'Stake 5' in html
+    assert 'pm-status-label is-pending">Pendiente<' in html
     assert 'pm-check-btn' not in html
     assert 'data-espn-id="401878749"' in html
     assert "evaluatePickLiveStatus" in html

@@ -301,6 +301,16 @@
       color: var(--brand-text);
       border-color: rgba(55, 77, 245, 0.35);
     }
+    a.sport-pill {
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    a.sport-pill:hover {
+      background: var(--surface-2);
+      color: var(--text);
+      text-decoration: none;
+    }
     .sport-soon {
       font-size: 0.62rem;
       font-weight: 700;
@@ -2356,7 +2366,7 @@
     }
     .pm-pick-row {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto 44px 96px;
+      grid-template-columns: minmax(0, 1fr) auto 72px 84px;
       align-items: center;
       gap: 12px;
       padding: 10px 14px;
@@ -2409,13 +2419,19 @@
       color: var(--green-text);
       font-weight: 700;
     }
-    .pm-ctx-warn {
-      color: var(--amber-text);
+    .pm-sgp-link {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: var(--brand-text);
+      font-size: 0.71rem;
       font-weight: 600;
+      cursor: pointer;
     }
+    .pm-sgp-link:hover { text-decoration: underline; }
     .pm-pick-metrics {
       display: grid;
-      grid-template-columns: 54px 134px 78px;
+      grid-template-columns: 52px 138px;
       align-items: center;
       gap: 10px;
       font-size: 0.8rem;
@@ -2439,16 +2455,9 @@
     .pm-m-odds strong {
       font-weight: 700;
     }
-    .pm-m-ev {
-      font-size: 0.77rem;
-      font-weight: 700;
-      color: var(--green-text);
-      text-align: right;
-      white-space: nowrap;
-    }
     .pm-stake-clean {
-      font-size: 0.84rem;
-      font-weight: 800;
+      font-size: 0.8rem;
+      font-weight: 700;
       color: var(--brand-text);
       text-align: right;
       font-variant-numeric: tabular-nums;
@@ -2461,31 +2470,16 @@
       gap: 6px;
       flex-shrink: 0;
     }
-    .pm-ghost-link {
-      background: transparent;
-      border: none;
-      padding: 3px 6px;
-      border-radius: 6px;
-      color: var(--muted);
-      font-size: 0.72rem;
-      font-weight: 700;
-      cursor: pointer;
+    .pm-status-label {
+      font-size: 0.74rem;
+      font-weight: 600;
       white-space: nowrap;
-      transition: color 0.12s, background 0.12s;
+      text-align: right;
     }
-    .pm-ghost-link:hover {
-      color: var(--brand-text);
-      background: var(--brand-soft);
-    }
-    .pm-res-txt {
-      font-size: 0.73rem;
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-    }
-    .pm-res-txt.is-won { color: var(--green-text); }
-    .pm-res-txt.is-lost { color: var(--red-text); }
-    .pm-res-txt.is-void { color: var(--muted); }
+    .pm-status-label.is-won { color: var(--green-text); font-weight: 700; }
+    .pm-status-label.is-lost { color: var(--red-text); font-weight: 700; }
+    .pm-status-label.is-void { color: var(--muted); }
+    .pm-status-label.is-pending { color: var(--muted); opacity: 0.78; font-weight: 500; }
 
     /* #2 Semáforo de probabilidad + Cuota Justa */
     .prob-dot {
@@ -2798,7 +2792,7 @@
     }
     .ps-metrics-bar {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 6px;
       font-variant-numeric: tabular-nums;
     }
@@ -3214,7 +3208,7 @@
     }
     .perf-mini-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
     .perf-mini-tile {
@@ -3477,7 +3471,6 @@
         flex-wrap: wrap;
         gap: 6px 14px;
       }
-      .pm-m-ev { text-align: left; }
       .pm-pick-right {
         grid-column: 1 / -1;
         grid-row: 3;
@@ -4310,7 +4303,7 @@
           </div>
           <div>
             <div class="brand-title">Sports AI Lab</div>
-            <div class="brand-sub">Centro Probabilístico y Valor</div>
+            <div class="brand-sub">Análisis Deportivo</div>
           </div>
         </div>
 
@@ -4338,25 +4331,22 @@
       <div class="subnav-inner">
         <div class="sport-strip" aria-label="Deportes">
           <span class="sport-pill active">⚽ {{ sport_name }}</span>
-          <span class="sport-pill" aria-disabled="true">🏀 NBA <span class="sport-soon">Pronto</span></span>
+          <a href="nba.html" class="sport-pill">🏀 NBA</a>
           <span class="sport-pill" aria-disabled="true">🎾 Tenis <span class="sport-soon">Pronto</span></span>
         </div>
 
         <nav class="nav-tabs" role="tablist" aria-label="Vistas principales">
           <button type="button" class="tab-btn active" data-tab="matches" role="tab" aria-selected="true">
-            Partidos <span class="tab-count">{{ matches|length }}</span>
+            Partidos
           </button>
           <button type="button" class="tab-btn" data-tab="radar" role="tab" aria-selected="false">
-            Picks y Stake <span class="tab-count">{{ active_picks|length }}</span>
+            Picks
           </button>
           <button type="button" class="tab-btn" data-tab="combos" role="tab" aria-selected="false">
-            Combinador <span class="tab-count" id="combo-slip-badge">0</span>
+            Combinador
           </button>
           <button type="button" class="tab-btn" data-tab="audit" role="tab" aria-selected="false">
-            Rendimiento y Validación
-          </button>
-          <button type="button" class="tab-btn" data-tab="models" role="tab" aria-selected="false">
-            Comparación de Modelos
+            Rendimiento
           </button>
         </nav>
       </div>
@@ -4515,9 +4505,9 @@
                 <div class="row-right-col">
                   <div class="row-tags">
                     {% if m.principal_pick %}
-                      <span class="mini-tag pick" title="Pick Principal: {{ m.principal_pick.selection_label }} ({{ m.principal_pick.stake_kelly|round(0)|int }}% del bank)">★ {{ m.principal_pick.stake_kelly|round(0)|int }} u</span>
+                      <span class="mini-tag pick" title="Pick Principal: {{ m.principal_pick.selection_label }}">★ Stake {{ m.principal_pick.stake_kelly|round(0)|int }}</span>
                     {% elif m.best_sgp_pick %}
-                      <span class="mini-tag val" title="Pick Combinado del Partido: {{ m.best_sgp_pick.label }}">⚡ SGP</span>
+                      <span class="mini-tag val" title="Pick Combinado del Partido: {{ m.best_sgp_pick.label }}">⚡ Combinada</span>
                     {% elif m.has_value %}
                       <span class="mini-tag val">VALOR</span>
                     {% endif %}
@@ -4670,16 +4660,11 @@
                   <div class="picks-box-head">
                     <span>
                       {% if m.principal_pick %}
-                        1 Pick Principal{% if m.secondary_picks %} + {{ m.secondary_picks|length }} Secundario{{ 's' if m.secondary_picks|length > 1 else '' }}{% endif %}{% if m.best_sgp_pick %} + 1 Combinada{% endif %}
+                        Picks del Partido
                       {% else %}
-                        1 Pick Combinado Sugerido (Mismo Partido)
+                        Pick Combinado Sugerido
                       {% endif %}
                     </span>
-                    {% if m.principal_pick %}
-                      <span class="num">Stake picks simples: <strong>{{ m.kelly_exposure|round(0)|int }} u</strong></span>
-                    {% elif m.best_sgp_pick %}
-                      <span class="num">Stake sugerido: <strong>{{ m.best_sgp_pick.stake_kelly|round(0)|int }} u</strong></span>
-                    {% endif %}
                   </div>
 
                   {% if m.principal_pick %}
@@ -4689,25 +4674,15 @@
                       <div class="pick-principal-badges">
                         <span class="badge principal">★ PICK PRINCIPAL</span>
                         <span class="badge ok">{{ pp.market_label }}</span>
-                        <span class="badge accent">Confianza {{ pp.confidence_label }}</span>
-                        {% if pp.context_multiplier is defined and pp.context_multiplier < 0.999 %}
-                        <span class="badge warn" title="{{ pp.context_note or 'Stake reducido por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pp.context_multiplier - 1.0) * 100)|round(0)|int) }}% contexto</span>
-                        {% endif %}
                       </div>
                       <div class="pick-principal-title">{{ pp.selection_label }}</div>
                       <div class="pick-principal-meta">
-                        Prob. {{ "%.1f"|format(pp.model_prob * 100) }}% · Cuota <strong>{{ "%.2f"|format(pp.market_odds) }}</strong> · <span class="ev-pos">EV {{ "%+.1f"|format(pp.ev * 100) }}%</span>
-                        {% if pp.context_note %}<br/><span style="color:var(--amber-text); font-size:0.73rem;">{{ pp.context_note }}</span>{% endif %}
+                        Prob. {{ "%.0f"|format(pp.model_prob * 100) }}% · Cuota <strong>@{{ "%.2f"|format(pp.market_odds) }}</strong>
                       </div>
                     </div>
                     <div class="stake-hero">
-                      <div style="display:flex; align-items:center; gap:6px;">
-                        <span class="stake-bars" aria-hidden="true">
-                          {% for bi in range(1, 6) %}<span class="stake-bar {% if bi <= (pp.stake_bars|default(1)) %}{% if pp.stake_kelly >= 4 %}on-high{% elif pp.stake_kelly >= 2 %}on-mid{% else %}on-base{% endif %}{% endif %}"></span>{% endfor %}
-                        </span>
-                        <span class="stake-hero-val">Stake {{ pp.stake_kelly|round(0)|int }}</span>
-                      </div>
-                      <span class="stake-hero-sub">{{ pp.stake_kelly|round(0)|int }} u ({{ pp.stake_kelly|round(0)|int }}% bank) <button type="button" class="help-tip" data-tip-key="stake">?</button></span>
+                      <span class="stake-hero-val">Stake {{ pp.stake_kelly|round(0)|int }}</span>
+                      <span class="stake-hero-sub">{{ pp.stake_kelly|round(0)|int }}% del bank <button type="button" class="help-tip" data-tip-key="stake">?</button></span>
                     </div>
                   </div>
 
@@ -4715,10 +4690,7 @@
                   {% set pa = m.principal_analysis %}
                   <details class="pick-analysis-drawer">
                     <summary>
-                      <span>📝 Ver análisis del pick (opcional)</span>
-                      <span class="badge muted" style="font-size:0.68rem;">
-                        {{ 'Editorial IA + Datos' if pa.source_tier and pa.source_tier.startswith('B_llm') else 'Análisis Estadístico SQLite' }}
-                      </span>
+                      <span>Ver análisis del pick</span>
                     </summary>
                     <div class="pick-analysis-body">
                       <p><strong>{{ m.home_name }}:</strong> {{ pa.momento_local }}</p>
@@ -4756,10 +4728,6 @@
                           <span style="color:var(--muted); font-size:0.75rem;">{{ "%.1f"|format(pk.model_prob * 100) }}% @ {{ "%.2f"|format(pk.market_odds) }}</span>
                         </div>
                         <div class="pick-row-right">
-                          <span class="ev-pos">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
-                          {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
-                          <span class="badge warn" title="{{ pk.context_note or 'Stake ajustado por contexto' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
-                          {% endif %}
                           <span class="stake-pill">Stake {{ pk.stake_kelly|round(0)|int }}</span>
                         </div>
                       </div>
@@ -4782,7 +4750,7 @@
                           <span class="badge accent">{{ sgp.profile }}</span>
                           <button type="button" class="help-tip" data-tip="Combinación de 2 selecciones del mismo partido que supera nuestros umbrales estrictos de probabilidad (≥54%) y ventaja frente al mercado sin vig (Edge ≥+5%, EV ≥+9%). Confirma siempre la cuota final en tu casa.">?</button>
                         </div>
-                        <span class="stake-pill">Stake {{ sgp.stake_kelly|round(0)|int }} u (est.)</span>
+                        <span class="stake-pill">Stake {{ sgp.stake_kelly|round(0)|int }}</span>
                       </div>
                       <div class="sgp-match-pick-title">{{ sgp.label }}</div>
                       <div class="sgp-match-metrics">
@@ -5151,7 +5119,7 @@
       </div>
     </section>
 
-    <!-- ==================== VISTA 2: PICKS Y GESTIÓN DE STAKE ==================== -->
+    <!-- ==================== VISTA 2: PICKS ==================== -->
     <section id="tab-radar" class="tab-panel">
       <!-- WORKSPACE 2 COLUMNAS: RAIL IZQUIERDO (JORNADA + COMPETICIONES) + FEED MINIMALISTA -->
       <div class="picks-workspace">
@@ -5160,16 +5128,13 @@
           <div class="rail-card">
             <div class="rail-title">
               <span>Jornada</span>
-              <span>{{ days_ahead }} días</span>
             </div>
             <div class="rail-list" id="radar-rail-date-filters">
               <button type="button" class="rail-item {% if today_active_picks %}active{% endif %}" data-rdate="today">
                 <span class="rail-item-left"><span class="rail-item-label">Hoy</span></span>
-                <span class="rail-item-right"><span class="rail-count" id="radar-rail-today-count">{{ today_active_picks|length }}</span></span>
               </button>
               <button type="button" class="rail-item {% if not today_active_picks %}active{% endif %}" data-rdate="all">
                 <span class="rail-item-left"><span class="rail-item-label">Próximos {{ days_ahead }} días</span></span>
-                <span class="rail-item-right"><span class="rail-count" id="radar-rail-all-days-count">{{ active_picks|length }}</span></span>
               </button>
             </div>
           </div>
@@ -5177,7 +5142,6 @@
           <div class="rail-card">
             <div class="rail-title">
               <span>Competiciones</span>
-              <span>{{ active_picks_by_league|length }}</span>
             </div>
             <div class="rail-list" id="radar-rail-league-filters">
               <button type="button" class="rail-item active" data-rleague-item="all">
@@ -5185,16 +5149,12 @@
                   <span class="league-chip-badge" style="background:var(--brand);">ALL</span>
                   <span class="rail-item-label">Todas las ligas</span>
                 </span>
-                <span class="rail-item-right"><span class="rail-count" id="radar-rail-all-count">{{ active_picks|length }}</span></span>
               </button>
               {% for lg in active_picks_by_league %}
               <button type="button" class="rail-item" data-rleague-item="{{ lg.name }}">
                 <span class="rail-item-left">
                   {{ league_icon(lg.logo, lg.logo_dark, lg.badge, lg.hue) }}
                   <span class="rail-item-label">{{ lg.name }}</span>
-                </span>
-                <span class="rail-item-right">
-                  <span class="rail-count radar-rail-lg-count">{{ lg.picks_count }}</span>
                 </span>
               </button>
               {% endfor %}
@@ -5206,8 +5166,8 @@
           <!-- SELECTORES COMPACTOS SOLO EN MÓVIL/TABLET (<= 1180px) -->
           <div class="radar-compact-filters">
             <select id="radar-date-select" class="league-select" aria-label="Filtrar picks por jornada">
-              <option value="today" {% if today_active_picks %}selected{% endif %}>Hoy ({{ today_active_picks|length }})</option>
-              <option value="all" {% if not today_active_picks %}selected{% endif %}>Próximos {{ days_ahead }} días ({{ active_picks|length }})</option>
+              <option value="today" {% if today_active_picks %}selected{% endif %}>Hoy</option>
+              <option value="all" {% if not today_active_picks %}selected{% endif %}>Próximos {{ days_ahead }} días</option>
             </select>
             <select id="radar-league-select" class="league-select" aria-label="Filtrar picks por liga">
               <option value="all">Todas las ligas</option>
@@ -5217,7 +5177,7 @@
             </select>
           </div>
 
-          <!-- BARRA CENTRAL MINIMALISTA (1 FILA SIN CAJA) -->
+          <!-- BARRA CENTRAL MINIMALISTA (1 FILA SIN TOTALES) -->
           <div class="picks-toolbar">
             <div class="segmented-ctrl" id="radar-tier-filters" role="group" aria-label="Filtrar picks por tipo">
               <button type="button" class="seg-btn active" data-rtier="all">Todos</button>
@@ -5227,7 +5187,6 @@
             </div>
 
             <div class="picks-toolbar-right">
-              <span class="picks-toolbar-meta" id="radar-counter"></span>
               <button type="button" class="live-ctrl-btn" id="radar-live-filter-btn" aria-pressed="false" title="Filtrar solo los partidos que se están jugando en este momento">
                 <span class="live-dot" aria-hidden="true"></span>
                 <span id="radar-live-label">En vivo</span>
@@ -5239,10 +5198,9 @@
           <div class="parlay-suggest-panel hidden" id="suggested-parlays-section">
             <div class="parlay-suggest-head">
               <div class="parlay-suggest-title">
-                <h3>⚡ Dobles Multi-Partido <span class="badge ok" id="suggested-parlays-scope">Prob + Valor</span></h3>
+                <h3>⚡ Dobles Multi-Partido <span class="badge ok" id="suggested-parlays-scope">Sugeridas</span></h3>
               </div>
               <div class="parlay-suggest-controls">
-                <span class="picks-lg-meta" id="sp-count-multi-pill">0 dobles</span>
                 <button type="button" class="detail-ctrl-btn" id="toggle-suggested-parlays-btn" aria-expanded="true">Ocultar ▴</button>
               </div>
             </div>
@@ -5265,9 +5223,6 @@
                   <span class="league-head-name" style="font-size:0.9rem;">{{ lg.name }}</span>
                 </span>
                 <span class="league-head-right">
-                  <span class="picks-lg-meta">
-                    <span class="radar-lg-count">{{ lg.picks_count }} {{ 'pick' if lg.picks_count == 1 else 'picks' }}</span> · <span class="radar-lg-stake-badge">{{ lg.total_stake|round(0)|int }} u</span>
-                  </span>
                   <svg class="league-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polyline points="6 9 12 15 18 9"></polyline>
                   </svg>
@@ -5295,7 +5250,7 @@
                   <header class="pm-head">
                     <div class="pm-head-left">
                       <span class="pm-kickoff-txt" title="{{ mc.date_display_es }} · {{ mc.kickoff_cot }} COT">{% if not mc.is_today %}{{ mc.date_short_es }} · {% endif %}{{ mc.kickoff_cot }}</span>
-                      <button type="button" class="pm-match-btn match-jump-link" data-jump-event="{{ mc.event_id }}" title="Abrir partido en el centro de análisis">
+                      <button type="button" class="pm-match-btn match-jump-link" data-jump-event="{{ mc.event_id }}" title="Abrir análisis del partido">
                         <span class="ticket-crest-pair" aria-hidden="true">
                           {{ team_crest(mc.home_logo, mc.home_monogram, mc.home_hue, 'crest-sm') }}
                           {{ team_crest(mc.away_logo, mc.away_monogram, mc.away_hue, 'crest-sm') }}
@@ -5308,9 +5263,6 @@
 
                     <div class="pm-head-right">
                       <span class="pm-live-score hidden" aria-label="Marcador en vivo"></span>
-                      <span class="pm-summary-meta">
-                        <span class="pm-match-count">{{ mc.picks_count }} {{ 'pick' if mc.picks_count == 1 else 'picks' }}</span> · <span class="pm-match-stake">{{ mc.total_stake|round(0)|int }} u</span>
-                      </span>
                       <button type="button" class="pm-collapse-btn" aria-expanded="true" title="Colapsar o expandir picks de este partido">
                         <svg class="pm-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                           <polyline points="6 9 12 15 18 9"></polyline>
@@ -5346,55 +5298,47 @@
                         <div class="pm-sel-sub">
                           {% if pk.is_sgp %}
                             <span class="pm-sgp-kicker">⚡ Combinada Partido</span>
+                            <span>·</span>
+                            <button type="button"
+                                    class="pm-sgp-link open-sgp-combo-btn"
+                                    data-combo-event="{{ pk.event_id }}"
+                                    data-sgp-legs="{{ pk.sgp_legs|tojson|forceescape }}"
+                                    title="Abrir esta combinada en el Combinador para confirmar tu cuota">
+                              Combinador ↗
+                            </button>
                           {% else %}
                             <span>{{ pk.market_label }}</span>
-                          {% endif %}
-                          {% if pk.context_multiplier is defined and pk.context_multiplier < 0.999 %}
-                            <span>·</span>
-                            <span class="pm-ctx-warn" title="{{ pk.context_note or 'Stake ajustado por bajas confirmadas' }}">⚠ {{ "%+d"|format(((pk.context_multiplier - 1.0) * 100)|round(0)|int) }}%</span>
                           {% endif %}
                         </div>
                       </div>
 
-                      <!-- Col 2: Prob | Cuota (Justa) | EV — tipografía alineada sin cajas -->
+                      <!-- Col 2: Probabilidad y Cuota (Justa) -->
                       <div class="pm-pick-metrics">
-                        <span class="pm-m-prob prob-{{ pk.prob_tone|default('mid') }}" title="Probabilidad del modelo: {{ '%.1f'|format(pk.model_prob * 100) }}% (Verde ≥65%, Ámbar 50–64%, Gris <50%)">
+                        <span class="pm-m-prob prob-{{ pk.prob_tone|default('mid') }}" title="Probabilidad estimada: {{ '%.1f'|format(pk.model_prob * 100) }}%">
                           <span class="prob-dot" aria-hidden="true"></span>{{ "%.0f"|format(pk.model_prob * 100) }}%
                         </span>
                         {% if pk.is_sgp %}
-                          <span class="pm-m-odds odds-compare-chip" title="Cuota justa sin vig; busca en tu casa al menos @{{ '%.2f'|format(pk.min_value_odds) }}">
+                          <span class="pm-m-odds odds-compare-chip" title="Cuota justa estimada; busca al menos @{{ '%.2f'|format(pk.min_value_odds) }}">
                             <strong>Justa @{{ "%.2f"|format(pk.market_odds) }}</strong>
                             <span class="fair-sub">≥@{{ "%.2f"|format(pk.min_value_odds) }}</span>
                           </span>
-                          <span class="pm-m-ev" title="Edge {{ '%+.1f'|format(pk.edge * 100) }}% · EV {{ '%+.1f'|format(pk.ev * 100) }}%">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
                         {% else %}
-                          <span class="pm-m-odds odds-compare-chip" title="Cuota real de mercado vs. cuota justa estimada por el modelo (1 / Prob)">
+                          <span class="pm-m-odds odds-compare-chip" title="Cuota de mercado frente a la cuota justa estimada">
                             <strong>@{{ "%.2f"|format(pk.market_odds) }}</strong>
                             <span class="fair-sub">Justa @{{ "%.2f"|format(pk.fair_odds) }}</span>
                           </span>
-                          <span class="pm-m-ev" title="Valor esperado (EV) · Edge {{ '%+.1f'|format((pk.edge or 0) * 100) }}%">EV {{ "%+.1f"|format(pk.ev * 100) }}%</span>
                         {% endif %}
                       </div>
 
-                      <!-- Col 3: Stake limpio -->
-                      <span class="pm-stake-clean" title="Stake {{ pk.stake_kelly|round(0)|int }} u ({{ 'estimado sin vig' if pk.is_sgp else (pk.stake_kelly|round(0)|int ~ '% del bank') }})">{{ pk.stake_kelly|round(0)|int }} u</span>
+                      <!-- Col 3: Stake -->
+                      <span class="pm-stake-clean" title="Stake sugerido {{ pk.stake_kelly|round(0)|int }} sobre 5">Stake {{ pk.stake_kelly|round(0)|int }}</span>
 
-                      <!-- Col 4: Solo visible si está en vivo, resuelto o es SGP -->
+                      <!-- Col 4: Estado estandarizado (Ganado / Perdido / Nulo / Pendiente) -->
                       <div class="pm-pick-right">
-                        {% if pk.status == 'pending' or pk.is_sgp %}
-                          <span class="pm-live-pick-badge hidden"></span>
-                        {% endif %}
-                        {% if pk.is_sgp %}
-                          <button type="button"
-                                  class="pm-ghost-link open-sgp-combo-btn"
-                                  data-combo-event="{{ pk.event_id }}"
-                                  data-sgp-legs="{{ pk.sgp_legs|tojson|forceescape }}"
-                                  title="Abrir esta combinada en el Combinador para confirmar tu cuota">
-                            Combinador →
-                          </button>
-                        {% elif pk.status == 'won' %}<span class="pm-res-txt is-won">✓ {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
-                        {% elif pk.status == 'lost' %}<span class="pm-res-txt is-lost">✗ {{ "%+.2f"|format(pk.pnl_kelly or 0) }} u</span>
-                        {% elif pk.status == 'void' %}<span class="pm-res-txt is-void">Nulo</span>{% endif %}
+                        {% if pk.status == 'won' %}<span class="pm-status-label is-won">Ganado</span>
+                        {% elif pk.status == 'lost' %}<span class="pm-status-label is-lost">Perdido</span>
+                        {% elif pk.status == 'void' %}<span class="pm-status-label is-void">Nulo</span>
+                        {% else %}<span class="pm-status-label is-pending">Pendiente</span>{% endif %}
                       </div>
                     </div>
                     {% endfor %}
@@ -5447,9 +5391,7 @@
                         </div>
                       {% endif %}
                       <div class="pm-ctx-foot">
-                        <span style="font-size:0.7rem; color:var(--muted);">
-                          {{ 'Editorial IA + Datos SQLite' if (pa and pa.source_tier and pa.source_tier.startswith('B_llm')) else 'Fact-Sheet Determinista SQLite' }}
-                        </span>
+                        <span style="font-size:0.7rem; color:var(--muted);">Resumen previo al partido</span>
                         <button type="button" class="picks-mini-link match-jump-link" data-jump-event="{{ mc.event_id }}">Abrir análisis completo ↗</button>
                       </div>
                     </div>
@@ -5462,7 +5404,7 @@
             {% endfor %}
           </div>
           {% else %}
-          <div class="empty-state">No hay picks sellados que superen las 4 compuertas de calidad en esta ventana.</div>
+          <div class="empty-state">No hay picks disponibles para esta jornada.</div>
           {% endif %}
         </div>
       </div>
@@ -5478,14 +5420,13 @@
               <span class="step-num-pill">1</span>
               <span>Elige un partido</span>
             </h3>
-            <span class="rail-count" id="combo-picker-count">0</span>
           </div>
 
           <input type="search" id="combo-match-search" class="combo-search-inp" placeholder="Buscar equipo o liga..." autocomplete="off" />
 
           <div class="combo-filter-row" id="combo-picker-date-row">
             <button type="button" class="combo-mini-pill {% if kpis.today_matches > 0 %}active{% endif %}" data-cdate="today">Hoy</button>
-            <button type="button" class="combo-mini-pill {% if kpis.today_matches == 0 %}active{% endif %}" data-cdate="all">Todos ({{ days_ahead }}d)</button>
+            <button type="button" class="combo-mini-pill {% if kpis.today_matches == 0 %}active{% endif %}" data-cdate="all">Próximos días</button>
             <button type="button" class="combo-mini-pill" id="combo-only-picks-btn" data-cpicks="0">★ Con Pick</button>
           </div>
 
@@ -5506,9 +5447,9 @@
               <h3 class="combo-step-title">
                 <span class="step-num-pill">2</span>
                 <span>Selecciona mercados</span>
-                <button type="button" class="help-tip" data-tip="Si eliges 2 o más mercados del mismo partido, calculamos la probabilidad exacta sobre nuestra matriz de marcadores (correlación real entre goles y resultado, sin multiplicar a ciegas).">?</button>
+                <button type="button" class="help-tip" data-tip="Si combinas 2 o más mercados del mismo partido, calculamos la probabilidad real teniendo en cuenta cómo se relacionan los goles y el resultado.">?</button>
               </h3>
-              <div class="combo-step-sub">Elige 1 mercado simple o combina varios del mismo juego y luego agrégalo a Tu Boleto.</div>
+              <div class="combo-step-sub">Elige 1 mercado simple o combina varios del mismo juego y agrégalo a Tu Boleto.</div>
             </div>
             <button type="button" class="detail-ctrl-btn" id="combo-clear-legs">Limpiar</button>
           </div>
@@ -5551,7 +5492,7 @@
 
             <div class="combo-metrics-grid">
               <div class="combo-metric">
-                <div class="combo-metric-lbl">Prob. Real <button type="button" class="help-tip" data-tip="Probabilidad exacta calculada sobre los marcadores del partido (matriz 7×7 calibrada con IPF).">?</button></div>
+                <div class="combo-metric-lbl">Prob. Real <button type="button" class="help-tip" data-tip="Probabilidad real estimada considerando la correlación entre goles y resultado del partido.">?</button></div>
                 <div class="combo-metric-val" id="sgp-prob-val">—</div>
                 <div style="font-size:0.68rem; color:var(--muted);" id="sgp-corr-note">Marca 1+ mercados arriba</div>
               </div>
@@ -5584,8 +5525,7 @@
 
             <details class="pick-analysis-drawer" id="sgp-analysis-drawer" style="margin-top:11px;">
               <summary>
-                <span>📝 Ver análisis de esta jugada (opcional)</span>
-                <span class="badge muted" style="font-size:0.67rem;">Datos reales SQLite</span>
+                <span>Ver análisis de esta jugada</span>
               </summary>
               <div class="pick-analysis-body" id="sgp-analysis-body">
                 <p style="color:var(--muted);">Marca 1 o más mercados arriba para generar el análisis y poder compartirlo.</p>
@@ -5601,7 +5541,6 @@
               <h3 class="combo-step-title">
                 <span class="step-num-pill">3</span>
                 <span>Tu Boleto</span>
-                <span class="badge accent" id="slip-count-pill">0 partidos</span>
               </h3>
               <div class="combo-step-sub" id="slip-mode-subtitle">Revisa tu probabilidad real y si tu casa paga valor.</div>
             </div>
@@ -5686,8 +5625,8 @@
           {% endfor %}
         </div>
         <span class="badge ok" style="font-size:0.71rem;">
-          Simples + Combinadas (2 Part.)
-          <button type="button" class="help-tip" data-tip="El balance general contabiliza los picks simples (principales y secundarios) y las combinadas dobles selladas con cuotas reales de mercado. Las combinadas por partido (SGP) no se inyectan al PnL al no tener cuota oficial Bet Builder en APIs gratuitas.">?</button>
+          Simples + Dobles
+          <button type="button" class="help-tip" data-tip="El balance contabiliza los picks simples y las combinadas dobles con cuotas reales de mercado.">?</button>
         </span>
       </div>
 
@@ -5695,8 +5634,8 @@
       <div class="perf-hero-grid">
         <div class="perf-scoreboard">
           <div class="perf-eyebrow">
-            <span id="perf-period-title">Balance Real Post-Partido · Totalizado</span>
-            <span class="badge accent" id="perf-counts-badge">{{ paper_summary.settled_picks }} liquidados · {{ paper_summary.pending_picks }} pend.</span>
+            <span id="perf-period-title">Balance · Totalizado</span>
+            <span class="badge accent" id="perf-counts-badge">{{ paper_summary.settled_picks }} resueltos · {{ paper_summary.pending_picks }} pend.</span>
           </div>
 
           <div class="perf-balance-row">
@@ -5734,22 +5673,6 @@
                 {% if paper_summary.yield_kelly is not none %}{{ "%+.1f"|format(paper_summary.yield_kelly * 100) }}%{% else %}—{% endif %}
               </div>
               <div class="perf-mini-sub" id="perf-dd-sub">Caída máx. {{ "%.1f"|format(paper_summary.max_drawdown_kelly * 100) }}%</div>
-            </div>
-
-            <div class="perf-mini-tile">
-              <div class="perf-mini-lbl">
-                <span>CLV</span>
-                <button type="button" class="help-tip" data-tip-key="clv">?</button>
-              </div>
-              <div class="perf-mini-val" style="color:var(--amber-text);" id="perf-clv-val">
-                {% if paper_summary.avg_clv_pct is not none %}{{ "%+.2f"|format(paper_summary.avg_clv_pct * 100) }}%{% else %}N/D{% endif %}
-              </div>
-              <div class="perf-mini-sub" id="perf-clv-sub">
-                {% if paper_summary.avg_clv_pct is none %}Sin cierres aún
-                {% elif paper_summary.avg_clv_pct > 0.005 %}Batiendo cierre
-                {% elif paper_summary.avg_clv_pct < -0.005 %}Bajo cierre
-                {% else %}En línea{% endif %}
-              </div>
             </div>
           </div>
 
@@ -5818,13 +5741,7 @@
           <button type="button" class="perf-tab-btn" data-perf-tab="markets" role="tab">Por Mercado</button>
           <button type="button" class="perf-tab-btn" data-perf-tab="bands" role="tab">Confianza y Cuotas</button>
           <button type="button" class="perf-tab-btn" data-perf-tab="history" role="tab">Historial</button>
-          <button type="button" class="perf-tab-btn" data-perf-tab="calibration" role="tab">Calibración (5 Mercados)</button>
         </div>
-        {% if market_validation_mode == 'production_live' %}
-          <span class="badge ok">Auditoría Post-Partido en Vivo</span>
-        {% else %}
-          <span class="badge accent">Referencia Walk-Forward</span>
-        {% endif %}
       </div>
 
       <!-- SUB-VISTA 1: POR TIPO Y LIGA -->
@@ -6063,11 +5980,11 @@
                 <td class="left wrap-col">{{ rs.selection_label }}<div style="font-size:0.7rem; color:var(--muted);">{{ rs.market_label }}</div></td>
                 <td>{{ rs.score }}</td>
                 <td>@{{ "%.2f"|format(rs.market_odds) }}</td>
-                <td>{{ rs.stake_kelly|round(0)|int }} u</td>
+                <td>Stake {{ rs.stake_kelly|round(0)|int }}</td>
                 <td>
-                  {% if rs.status == 'won' %}<span class="badge ok">GANADO</span>
-                  {% elif rs.status == 'lost' %}<span class="badge danger">PERDIDO</span>
-                  {% else %}<span class="badge warn">NULO</span>{% endif %}
+                  {% if rs.status == 'won' %}<span class="badge ok">Ganado</span>
+                  {% elif rs.status == 'lost' %}<span class="badge danger">Perdido</span>
+                  {% else %}<span class="badge muted">Nulo</span>{% endif %}
                 </td>
                 <td class="{% if rs.pnl_kelly > 0 %}ev-pos{% elif rs.pnl_kelly < 0 %}ev-neg{% endif %}" style="{% if rs.pnl_kelly < 0 %}color:var(--red-text); font-weight:700;{% endif %}">
                   {{ "%+.2f"|format(rs.pnl_kelly) }} u
@@ -6078,161 +5995,13 @@
           </table>
         </div>
         {% else %}
-        <div class="empty-state">Aún no hay picks ni combinadas liquidados en este periodo.</div>
+        <div class="empty-state">Aún no hay picks ni combinadas resueltos en este periodo.</div>
         {% endif %}
       </div>
-
-      <!-- SUB-VISTA 5: CALIBRACIÓN ESTADÍSTICA (5 MERCADOS) -->
-      <div class="perf-subpanel" data-perf-panel="calibration">
-        {% if market_validation_rows %}
-        <div class="info-strip">
-          Mide la precisión de las probabilidades puras del modelo antes del pitazo inicial (independiente de cuotas). <strong>Brier &lt; 0.25</strong> y <strong>Log-Loss &lt; 0.693</strong> superan al azar.
-        </div>
-        <div class="calib-grid">
-          {% for mv in market_validation_rows %}
-          {% set acc_pct = (mv.accuracy * 100)|round(1) if mv.accuracy is not none else none %}
-          <div class="calib-card">
-            <div class="calib-head">
-              <span class="calib-name">{{ mv.market }}</span>
-              <span class="badge accent">{{ mv.n_samples }} part.</span>
-            </div>
-            <div class="stat-meter-row">
-              <div class="stat-meter-labels" style="font-size:0.77rem;">
-                <span>Acierto del favorito</span>
-                <strong style="color:var(--green-text);">{% if acc_pct is not none %}{{ "%.1f"|format(acc_pct) }}%{% else %}—{% endif %}</strong>
-              </div>
-              <div class="mini-bar-track">
-                {% if acc_pct is not none %}<div class="mini-bar-fill-brand" style="width: {{ acc_pct }}%"></div>{% endif %}
-              </div>
-            </div>
-            <div class="calib-metrics-row">
-              <div class="calib-metric-box">
-                <div class="calib-metric-lbl">Brier ↓</div>
-                <div class="calib-metric-val" style="color:{% if mv.brier is not none and mv.brier < 0.25 %}var(--green-text){% else %}var(--text){% endif %};">
-                  {% if mv.brier is not none %}{{ "%.4f"|format(mv.brier) }}{% else %}—{% endif %}
-                </div>
-              </div>
-              <div class="calib-metric-box">
-                <div class="calib-metric-lbl">Log-Loss ↓</div>
-                <div class="calib-metric-val" style="color:{% if mv.log_loss is not none and mv.log_loss < 0.693 %}var(--green-text){% else %}var(--text){% endif %};">
-                  {% if mv.log_loss is not none %}{{ "%.4f"|format(mv.log_loss) }}{% else %}—{% endif %}
-                </div>
-              </div>
-              <div class="calib-metric-box">
-                <div class="calib-metric-lbl">Extra</div>
-                <div class="calib-metric-val" style="font-size:0.78rem;">{{ mv.extra_metric }}</div>
-              </div>
-            </div>
-          </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <div class="empty-state">Sin métricas de calibración registradas todavía.</div>
-        {% endif %}
-      </div>
-    </section>
-
-    <!-- ==================== VISTA 4: COMPARACIÓN DE MODELOS ==================== -->
-    <section id="tab-models" class="tab-panel">
-      <div class="section-title">
-        <span>Comparativa Histórica de Modelos (Walk-Forward 2023–2026)</span>
-      </div>
-
-      <div class="glossary-grid">
-        <div class="glossary-card">
-          <strong>1X2 RPS · Menor es mejor</strong>
-          <span>Mide la calidad probabilística en Local/Empate/Visita. Azar ~0.222; debajo de 0.196 es competitivo frente al mercado.</span>
-        </div>
-        <div class="glossary-card">
-          <strong>Log-Loss (DNB, BTTS, Más 2.5) · Menor es mejor</strong>
-          <span>Penaliza errores con alta seguridad. Por debajo de 0.693 supera al azar (50/50); cuanto menor, mejor calibrado.</span>
-        </div>
-        <div class="glossary-card">
-          <strong>MAE en Goles · Menor es mejor</strong>
-          <span>Error promedio absoluto en goles predichos frente a los goles reales del partido.</span>
-        </div>
-        <div class="glossary-card">
-          <strong>Precisión 1X2 (Acc) · Mayor es mejor</strong>
-          <span>Porcentaje de partidos donde el resultado más probable del modelo acertó. En fútbol europeo superar 53% es sólido.</span>
-        </div>
-      </div>
-
-      <div class="filter-bar">
-        <div class="filter-group" id="audit-league-filters">
-          {% for lg in audit_leagues %}
-            {% set alg_info = league_logos.get(lg, {}) %}
-            <button type="button" class="pill-btn {% if loop.first %}active{% endif %}" data-audit-league="{{ lg }}" style="display:inline-flex; align-items:center; gap:6px;">
-              {% if alg_info %}{{ league_icon(alg_info.logo, alg_info.logo_dark, alg_info.badge, alg_info.hue, 'lg-ico-sm') }}{% endif %}
-              <span>{{ lg }}</span>
-            </button>
-          {% endfor %}
-        </div>
-      </div>
-
-      {% for lg in audit_leagues %}
-      {% set tbl = audit_tables[lg] %}
-      <div class="table-wrap audit-table-panel" data-audit-panel="{{ lg }}" {% if not loop.first %}style="display:none"{% endif %}>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th class="left">Modelo evaluado</th><th>Partidos</th><th>1X2 RPS ↓</th><th>Precisión 1X2 ↑</th>
-              <th>DNB Log-Loss ↓</th><th>BTTS Log-Loss ↓</th><th>Más 2.5 Log-Loss ↓</th><th>Error TotG ↓</th><th>Error Local ↓</th><th>Error Visita ↓</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in tbl.rows %}
-            {% set mt = row.metrics %}
-            <tr class="{% if 'ensemble' in row.model_name %}highlight-row{% endif %}">
-              <td class="left">
-                <strong>{{ row.model_name }}</strong>
-                {% if 'ensemble_hybrid_per_league' in row.model_name %} <span class="badge ok">Modelo Activo</span>{% endif %}
-              </td>
-              <td>{{ row.n_samples }}</td>
-              <td class="{% if mt.get('1x2.rps') == tbl.best.get('1x2.rps') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('1x2.rps', 0)) }}</td>
-              <td class="{% if mt.get('1x2.accuracy') == tbl.best.get('1x2.accuracy') %}best-cell{% endif %}">{{ "%.2f"|format(mt.get('1x2.accuracy', 0) * 100) }}%</td>
-              <td class="{% if mt.get('dnb.log_loss') == tbl.best.get('dnb.log_loss') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('dnb.log_loss', 0)) }}</td>
-              <td class="{% if mt.get('btts.log_loss') == tbl.best.get('btts.log_loss') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('btts.log_loss', 0)) }}</td>
-              <td class="{% if mt.get('total_goals.o25_log_loss') == tbl.best.get('total_goals.o25_log_loss') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('total_goals.o25_log_loss', 0)) }}</td>
-              <td class="{% if mt.get('total_goals.mae') == tbl.best.get('total_goals.mae') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('total_goals.mae', 0)) }}</td>
-              <td class="{% if mt.get('home_goals.mae') == tbl.best.get('home_goals.mae') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('home_goals.mae', 0)) }}</td>
-              <td class="{% if mt.get('away_goals.mae') == tbl.best.get('away_goals.mae') %}best-cell{% endif %}">{{ "%.5f"|format(mt.get('away_goals.mae', 0)) }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endfor %}
-
-      {% if prod_audit_rows %}
-      <div class="section-title" style="margin-top:20px;">
-        <span>Seguimiento en Vivo (Partidos Cerrados de Esta Temporada)</span>
-      </div>
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr><th class="left">Versión</th><th>Partidos Cerrados</th><th>1X2 RPS ↓</th><th>Precisión 1X2 ↑</th><th>DNB Log-Loss ↓</th><th>BTTS Log-Loss ↓</th><th>Error TotG ↓</th></tr>
-          </thead>
-          <tbody>
-            {% for r in prod_audit_rows %}
-            {% set mt = r.metrics %}
-            <tr>
-              <td class="left"><strong>{{ r.model_name }}</strong></td>
-              <td>{{ r.n_samples }}</td>
-              <td>{{ "%.5f"|format(mt.get('1x2.rps', 0)) }}</td>
-              <td>{{ "%.2f"|format(mt.get('1x2.accuracy', 0) * 100) }}%</td>
-              <td>{{ "%.5f"|format(mt.get('dnb.log_loss', 0)) }}</td>
-              <td>{{ "%.5f"|format(mt.get('btts.log_loss', 0)) }}</td>
-              <td>{{ "%.5f"|format(mt.get('total_goals.mae', 0)) }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% endif %}
     </section>
 
     <footer class="footer-note">
-      Sports AI Lab · Análisis estadístico deportivo con fines académicos e informativos · Actualizado {{ generated_at_bogota|default(generated_at_utc) }} ({{ generated_at_utc }}).
+      Sports AI Lab · Análisis estadístico deportivo con fines informativos · Actualizado {{ generated_at_bogota|default(generated_at_utc) }}.
     </footer>
   </main>
 
@@ -6254,10 +6023,6 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
       <span>Rendimiento</span>
     </button>
-    <button type="button" class="mnav-btn" data-tab="models">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-      <span>Modelos</span>
-    </button>
   </nav>
 
   <div id="floating-tooltip" role="tooltip"></div>
@@ -6265,31 +6030,26 @@
   <!-- MODAL GUÍA DE MÉTRICAS -->
   <dialog class="guide-modal" id="guide-modal">
     <div class="modal-head">
-      <h2>Guía Rápida: Qué Significa Cada Métrica</h2>
+      <h2>Guía Rápida</h2>
       <button class="modal-close" id="close-guide-btn" type="button">Cerrar</button>
     </div>
     <div class="modal-body">
       <div class="metric-def">
-        <h4>Probabilidad del Modelo (%) y Cuota Justa</h4>
-        <p>Es la probabilidad que estima nuestro modelo combinando modelos estadísticos de goles y aprendizaje automático. La <strong>Cuota Justa</strong> es <code>1 ÷ Probabilidad</code>: representa la cuota mínima a partir de la cual esa selección es rentable a largo plazo.</p>
-        <div class="example">Ejemplo: si el modelo da 50.0%, la Cuota Justa es 2.00. Si la casa ofrece 2.15, paga por encima de lo justo.</div>
+        <h4>Probabilidad y Cuota Justa</h4>
+        <p>La <strong>Probabilidad</strong> indica la estimación de nuestro modelo para cada resultado. La <strong>Cuota Justa</strong> (<code>1 ÷ Probabilidad</code>) es el precio mínimo a partir del cual una cuota conviene a largo plazo.</p>
+        <div class="example">Ejemplo: si la probabilidad estimada es 50%, la Cuota Justa es @2.00. Si tu casa ofrece @2.15, paga por encima de lo justo.</div>
       </div>
       <div class="metric-def">
-        <h4>Probabilidad del Mercado sin Margen (Merc. s/vig)</h4>
-        <p>Las cuotas de las casas incluyen una comisión oculta (margen o <em>vig</em>, normalmente entre 4% y 7%). Aquí eliminamos ese margen para saber qué probabilidad real le asigna el mercado a cada resultado.</p>
+        <h4>Escala de Stake (1 a 5)</h4>
+        <p>Indica el nivel de confianza y el tamaño sugerido de jugada del <strong>Stake 1</strong> (menor exposición, 1% del bankroll) al <strong>Stake 5</strong> (máxima confianza, 5% del bankroll).</p>
       </div>
       <div class="metric-def">
-        <h4>Edge (Ventaja Probabilística)</h4>
-        <p>Diferencia directa entre nuestro modelo y el mercado limpio: <code>Edge = Prob. Modelo − Merc. s/vig</code>.</p>
+        <h4>Estados de los Picks</h4>
+        <p>Cada pick se clasifica únicamente en cuatro estados: <strong>Pendiente</strong> (por iniciar o en juego sin definirse), <strong>Ganado</strong>, <strong>Perdido</strong> o <strong>Nulo</strong> (reembolso, por ejemplo en Sin Empate cuando hay empate).</p>
       </div>
       <div class="metric-def">
-        <h4>EV — Valor Esperado (%)</h4>
-        <p>Mide la ganancia promedio esperada a largo plazo sobre la cuota ofrecida: <code>EV = (Prob. Modelo × Cuota Casa) − 1</code>.</p>
-        <div class="example">Semáforo: <span class="badge ok">VALOR</span> si EV &ge; +{{ value_thresholds.min_ev_pct }}% y Edge &ge; +{{ value_thresholds.min_edge_pct }}% · <span class="badge warn">OBSER.</span> si EV está entre 0% y +{{ value_thresholds.min_ev_pct }}% · <span class="badge muted">NO</span> si EV &le; 0%.</div>
-      </div>
-      <div class="metric-def">
-        <h4>Gestión de Stake en Unidades Enteras (1 a 5 u) vs. Stake Fijo (1 u)</h4>
-        <p>El <strong>Filtro Anti-Longshot</strong> exige simultáneamente <code>EV &ge; +{{ (staking_cfg.min_ev * 100)|round(1) }}%</code>, <code>Edge &ge; +{{ (staking_cfg.min_edge * 100)|round(1) }}%</code>, <code>Prob. Modelo &ge; {{ (staking_cfg.min_model_prob * 100)|round(0)|int }}%</code> y cuota entre <code>{{ staking_cfg.min_odds }}</code> y <code>{{ staking_cfg.max_odds }}</code>. El <strong>Stake sugerido</strong> trabaja en unidades absolutas sin decimales del <code>1</code> al <code>5</code>, donde <strong>Stake 1 = 1% del bankroll</strong> (y Stake 5 = 5%, tope máximo), mientras la referencia de <strong>Stake Fijo (1 u)</strong> audita en paralelo la calidad pura de cada pick.</p>
+        <h4>Combinador</h4>
+        <p>Te permite combinar selecciones del mismo partido o de partidos distintos y verificar si la cuota total que ofrece tu casa supera la cuota justa estimada.</p>
       </div>
     </div>
   </dialog>
@@ -6949,7 +6709,7 @@
                   <span class="ps-rank-pill">#${idx + 1}</span>
                   <span class="badge ${escapeHtml(tone)}">${escapeHtml(combo.profile)} · 2 part.</span>
                 </span>
-                <span class="stake-pill">Stake ${Number(combo.stake_units || 1)} u</span>
+                <span class="stake-pill">Stake ${Number(combo.stake_units || 1)}</span>
               </div>
               <div class="ps-card-hint">${escapeHtml(combo.profile_hint || '')}</div>
               <div class="ps-legs-list">${legsHtml}</div>
@@ -6961,10 +6721,6 @@
                 <div class="ps-metric-cell">
                   <div class="ps-metric-lbl">Cuota</div>
                   <div class="ps-metric-val" style="color:var(--brand-text);">@${Number(combo.combined_odds).toFixed(2)}</div>
-                </div>
-                <div class="ps-metric-cell">
-                  <div class="ps-metric-lbl">EV Est.</div>
-                  <div class="ps-metric-val" style="color:var(--green-text);">+${(Number(combo.ev) * 100).toFixed(1)}%</div>
                 </div>
               </div>
               ${dnbNote}
@@ -7155,31 +6911,29 @@
       function evaluatePickLiveStatus(market, selection, h, a, isFinal) {
         const tot = h + a;
         if (market === '1x2') {
+          if (!isFinal) return { cls: 'is-pending', label: 'Pendiente' };
           const win = (selection === 'home' && h > a) || (selection === 'draw' && h === a) || (selection === 'away' && a > h);
-          if (isFinal) return win ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-miss', label: '✗ Fallado (FT)' };
-          return win ? { cls: 'live-winning', label: 'En verde' } : { cls: 'live-losing', label: 'En contra' };
+          return win ? { cls: 'is-won', label: 'Ganado' } : { cls: 'is-lost', label: 'Perdido' };
         }
         if (market === 'double_chance') {
+          if (!isFinal) return { cls: 'is-pending', label: 'Pendiente' };
           const win = (selection === '1x' && h >= a) || (selection === '2x' && a >= h) || (selection === '12' && h !== a);
-          if (isFinal) return win ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-miss', label: '✗ Fallado (FT)' };
-          return win ? { cls: 'live-winning', label: 'En verde' } : { cls: 'live-losing', label: 'En contra' };
+          return win ? { cls: 'is-won', label: 'Ganado' } : { cls: 'is-lost', label: 'Perdido' };
         }
         if (market === 'dnb') {
-          if (h === a) {
-            return isFinal ? { cls: 'live-void', label: 'Nulo (FT)' } : { cls: 'live-void', label: 'Nulo parcial' };
-          }
+          if (!isFinal) return { cls: 'is-pending', label: 'Pendiente' };
+          if (h === a) return { cls: 'is-void', label: 'Nulo' };
           const win = (selection === 'home' && h > a) || (selection === 'away' && a > h);
-          if (isFinal) return win ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-miss', label: '✗ Fallado (FT)' };
-          return win ? { cls: 'live-winning', label: 'En verde' } : { cls: 'live-losing', label: 'En contra' };
+          return win ? { cls: 'is-won', label: 'Ganado' } : { cls: 'is-lost', label: 'Perdido' };
         }
         if (market === 'btts') {
           const both = h >= 1 && a >= 1;
           if (selection === 'yes') {
-            if (both) return { cls: 'live-hit', label: isFinal ? '✓ Acertado (FT)' : '✓ Cumplido' };
-            return isFinal ? { cls: 'live-miss', label: '✗ Fallado (FT)' } : { cls: 'live-losing', label: 'En espera' };
+            if (both) return { cls: 'is-won', label: 'Ganado' };
+            return isFinal ? { cls: 'is-lost', label: 'Perdido' } : { cls: 'is-pending', label: 'Pendiente' };
           }
-          if (both) return { cls: 'live-miss', label: isFinal ? '✗ Fallado (FT)' : '✗ Caído' };
-          return isFinal ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-winning', label: 'En verde' };
+          if (both) return { cls: 'is-lost', label: 'Perdido' };
+          return isFinal ? { cls: 'is-won', label: 'Ganado' } : { cls: 'is-pending', label: 'Pendiente' };
         }
         const goalsMap = { total_goals: tot, home_goals: h, away_goals: a };
         if (market in goalsMap) {
@@ -7189,11 +6943,11 @@
             const dir = m[1];
             const line = parseInt(m[2], 10) / 10.0;
             if (dir === 'over') {
-              if (g > line) return { cls: 'live-hit', label: isFinal ? '✓ Acertado (FT)' : '✓ Cumplido' };
-              return isFinal ? { cls: 'live-miss', label: '✗ Fallado (FT)' } : { cls: 'live-losing', label: 'En espera' };
+              if (g > line) return { cls: 'is-won', label: 'Ganado' };
+              return isFinal ? { cls: 'is-lost', label: 'Perdido' } : { cls: 'is-pending', label: 'Pendiente' };
             }
-            if (g > line) return { cls: 'live-miss', label: isFinal ? '✗ Fallado (FT)' : '✗ Caído' };
-            return isFinal ? { cls: 'live-hit', label: '✓ Acertado (FT)' } : { cls: 'live-winning', label: 'En verde' };
+            if (g > line) return { cls: 'is-lost', label: 'Perdido' };
+            return isFinal ? { cls: 'is-won', label: 'Ganado' } : { cls: 'is-pending', label: 'Pendiente' };
           }
         }
         return null;
@@ -7205,20 +6959,17 @@
           .map((lg) => (Array.isArray(lg) && lg.length >= 2 ? evaluatePickLiveStatus(lg[0], lg[1], h, a, isFinal) : null))
           .filter(Boolean);
         if (results.length !== legs.length) return null;
-        if (results.some((r) => r.cls === 'live-miss')) {
-          return { cls: 'live-miss', label: isFinal ? '✗ Fallado (FT)' : '✗ Caído' };
+        if (results.some((r) => r.cls === 'is-lost')) {
+          return { cls: 'is-lost', label: 'Perdido' };
+        }
+        if (results.every((r) => r.cls === 'is-won')) {
+          return { cls: 'is-won', label: 'Ganado' };
         }
         if (isFinal) {
-          if (results.every((r) => r.cls === 'live-hit')) return { cls: 'live-hit', label: '✓ Acertado (FT)' };
-          if (results.some((r) => r.cls === 'live-void')) return { cls: 'live-void', label: 'Nulo / Parcial (FT)' };
-          return { cls: 'live-miss', label: '✗ Fallado (FT)' };
+          if (results.some((r) => r.cls === 'is-void')) return { cls: 'is-void', label: 'Nulo' };
+          return { cls: 'is-lost', label: 'Perdido' };
         }
-        if (results.every((r) => r.cls === 'live-hit')) return { cls: 'live-hit', label: '✓ Cumplido' };
-        if (results.every((r) => r.cls === 'live-hit' || r.cls === 'live-winning')) return { cls: 'live-winning', label: 'En verde' };
-        if (results.some((r) => r.cls === 'live-void') && !results.some((r) => r.cls === 'live-losing')) {
-          return { cls: 'live-void', label: 'Nulo parcial' };
-        }
-        return { cls: 'live-losing', label: 'En contra' };
+        return { cls: 'is-pending', label: 'Pendiente' };
       }
 
       function applyCardLiveVisuals(card, stateObj) {
@@ -7247,19 +6998,19 @@
 
         const isFinal = stateObj.phase === 'post';
         card.querySelectorAll('.pm-pick-row').forEach((row) => {
-          const liveBadge = row.querySelector('.pm-live-pick-badge');
-          if (!liveBadge) return;
+          const stEl = row.querySelector('.pm-status-label');
+          if (!stEl) return;
           const isSgp = row.dataset.isSgp === '1';
           const dbSt = row.dataset.status || 'pending';
           if (dbSt !== 'won' && dbSt !== 'lost') {
             row.classList.remove('is-won', 'is-lost');
           }
           const canEval = hasScore && (isSgp || dbSt === 'pending');
-          const sgpBtn = isSgp ? row.querySelector('.open-sgp-combo-btn') : null;
           if (!canEval) {
-            liveBadge.className = 'pm-live-pick-badge hidden';
-            liveBadge.textContent = '';
-            if (sgpBtn) sgpBtn.classList.remove('hidden');
+            if (isSgp || dbSt === 'pending') {
+              stEl.className = 'pm-status-label is-pending';
+              stEl.textContent = 'Pendiente';
+            }
             return;
           }
           let res = null;
@@ -7272,16 +7023,14 @@
             res = evaluatePickLiveStatus(row.dataset.market, row.dataset.selection, stateObj.homeScore, stateObj.awayScore, isFinal);
           }
           if (!res) {
-            liveBadge.className = 'pm-live-pick-badge hidden';
-            liveBadge.textContent = '';
-            if (sgpBtn) sgpBtn.classList.remove('hidden');
+            stEl.className = 'pm-status-label is-pending';
+            stEl.textContent = 'Pendiente';
             return;
           }
-          liveBadge.className = `pm-live-pick-badge ${res.cls}`;
-          liveBadge.textContent = res.label;
-          if (res.cls === 'live-hit') row.classList.add('is-won');
-          else if (res.cls === 'live-miss') row.classList.add('is-lost');
-          if (sgpBtn) sgpBtn.classList.add('hidden');
+          stEl.className = `pm-status-label ${res.cls}`;
+          stEl.textContent = res.label;
+          if (res.cls === 'is-won') row.classList.add('is-won');
+          else if (res.cls === 'is-lost') row.classList.add('is-lost');
         });
       }
 
@@ -7727,10 +7476,10 @@
 
         const periodLabel = data.period_label || (periodKey === 'all' ? 'Totalizado' : periodKey);
         const titleEl = document.getElementById('perf-period-title');
-        if (titleEl) titleEl.textContent = `Balance Real Post-Partido · ${periodLabel}`;
+        if (titleEl) titleEl.textContent = `Balance · ${periodLabel}`;
 
         const countsEl = document.getElementById('perf-counts-badge');
-        if (countsEl) countsEl.textContent = `${data.settled_picks} liquidados · ${data.pending_picks} pend.`;
+        if (countsEl) countsEl.textContent = `${data.settled_picks} resueltos · ${data.pending_picks} pend.`;
 
         const pnlVal = Number(data.pnl_kelly || 0);
         const pnlEl = document.getElementById('perf-pnl-val');
@@ -7764,14 +7513,6 @@
         }
         const ddEl = document.getElementById('perf-dd-sub');
         if (ddEl) ddEl.textContent = `Caída máx. ${(Number(data.max_drawdown_kelly || 0) * 100).toFixed(1)}%`;
-
-        const clvVal = data.avg_clv_pct != null ? Number(data.avg_clv_pct) * 100 : null;
-        const clvEl = document.getElementById('perf-clv-val');
-        if (clvEl) clvEl.textContent = clvVal != null ? `${clvVal >= 0 ? '+' : ''}${clvVal.toFixed(2)}%` : 'N/D';
-        const clvSub = document.getElementById('perf-clv-sub');
-        if (clvSub) {
-          clvSub.textContent = clvVal == null ? 'Sin cierres aún' : (clvVal > 0.5 ? 'Batiendo cierre' : (clvVal < -0.5 ? 'Bajo cierre' : 'En línea'));
-        }
 
         const flatEl = document.getElementById('perf-flat-summary');
         if (flatEl) {
@@ -7864,12 +7605,12 @@
                 ? '<span class="badge ok">⚡ Combinada</span>'
                 : (rs.tier === 'principal' ? '<span class="badge principal">★ Principal</span>' : '<span class="badge secondary">Secundario</span>');
               const stBadge = rs.status === 'won'
-                ? '<span class="badge ok">GANADO</span>'
-                : (rs.status === 'lost' ? '<span class="badge danger">PERDIDO</span>' : '<span class="badge warn">NULO</span>');
+                ? '<span class="badge ok">Ganado</span>'
+                : (rs.status === 'lost' ? '<span class="badge danger">Perdido</span>' : '<span class="badge muted">Nulo</span>');
               const pVal = Number(rs.pnl_kelly || 0);
               const pStyle = pVal > 0 ? 'color:var(--green-text); font-weight:700;' : (pVal < 0 ? 'color:var(--red-text); font-weight:700;' : '');
               const rsLgIcon = (LEAGUE_LOGOS && LEAGUE_LOGOS[rs.league_name]) ? renderLeagueIconHtml(rs.league_name, '', null, 'lg-ico-sm') : '';
-              return `<tr><td class="left">${escapeHtml(rs.event_date)}</td><td class="left">${tierBadge}</td><td class="left wrap-col"><strong>${escapeHtml(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted); display:inline-flex; align-items:center; gap:5px; margin-top:2px;">${rsLgIcon}<span>${escapeHtml(rs.league_name)}</span></div></td><td class="left wrap-col">${escapeHtml(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.market_label)}</div></td><td>${escapeHtml(rs.score)}</td><td>@${Number(rs.market_odds).toFixed(2)}</td><td>${Math.round(Number(rs.stake_kelly || 0))} u</td><td>${stBadge}</td><td style="${pStyle}">${fmtSignedU(pVal)}</td></tr>`;
+              return `<tr><td class="left">${escapeHtml(rs.event_date)}</td><td class="left">${tierBadge}</td><td class="left wrap-col"><strong>${escapeHtml(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted); display:inline-flex; align-items:center; gap:5px; margin-top:2px;">${rsLgIcon}<span>${escapeHtml(rs.league_name)}</span></div></td><td class="left wrap-col">${escapeHtml(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${escapeHtml(rs.market_label)}</div></td><td>${escapeHtml(rs.score)}</td><td>@${Number(rs.market_odds).toFixed(2)}</td><td>Stake ${Math.round(Number(rs.stake_kelly || 0))}</td><td>${stBadge}</td><td style="${pStyle}">${fmtSignedU(pVal)}</td></tr>`;
             }).join('');
             histCont.innerHTML = `<div class="table-wrap" style="margin-bottom:0;"><table class="data-table"><thead><tr><th class="left">Fecha</th><th class="left">Tipo</th><th class="left">Partido(s)</th><th class="left">Selección</th><th>Marcador</th><th>Cuota</th><th>Stake</th><th>Estado</th><th>PnL</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
           }
@@ -7978,18 +7719,6 @@
           if (tbl) recalcTable(tbl);
         });
       }
-
-      // ==================== MODELS TAB LEAGUE SUB-TABS ====================
-      document.querySelectorAll('#audit-league-filters .pill-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          document.querySelectorAll('#audit-league-filters .pill-btn').forEach((b) => b.classList.remove('active'));
-          btn.classList.add('active');
-          const targetLg = btn.dataset.auditLeague;
-          document.querySelectorAll('.audit-table-panel').forEach((panel) => {
-            panel.style.display = panel.dataset.auditPanel === targetLg ? 'block' : 'none';
-          });
-        });
-      });
 
       // ==================== COMBINADOR REDISEÑADO (SELECTOR VISUAL + ARMADOR + TU BOLETO) ====================
       const COMBO_MATCHES = {{ combo_matches_json|safe }};

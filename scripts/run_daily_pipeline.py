@@ -124,7 +124,7 @@ def main() -> None:
         stages.append(
             (
                 "build_dashboard",
-                [py, "scripts/build_dashboard.py", "--days-ahead", str(args.days_ahead), "--snapshot"],
+                [py, "scripts/build_dashboard.py", "--sport", "all", "--days-ahead", str(args.days_ahead), "--snapshot"],
                 True,
             )
         )

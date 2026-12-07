@@ -37,6 +37,7 @@ from src.core.db.models import (
     Prediction,
     Sport,
 )
+from src.core.evals.points_dist import BivariatePointsDist
 from src.core.evals.score_matrix import _condition_mask
 from src.core.evals.value import remove_vig_proportional
 
@@ -55,6 +56,11 @@ MARKET_LABELS: dict[str, str] = {
     "total_goals": "Goles Totales",
     "home_goals": "Goles Local",
     "away_goals": "Goles Visitante",
+    "winner": "Ganador (ML)",
+    "spread": "Hándicap (Spread)",
+    "total_points": "Puntos Totales",
+    "home_points": "Puntos Local",
+    "away_points": "Puntos Visitante",
     "parlay_2": "Combinada (2 Part.)",
 }
 
@@ -144,6 +150,8 @@ def market_overlap_family(market: str) -> str:
     mk = str(market or "").strip().lower()
     if mk in ("1x2", "dnb", "double_chance"):
         return "match_result"
+    if mk in ("winner", "spread"):
+        return "nba_match_result"
     return mk
 
 
@@ -308,6 +316,18 @@ def _relevant_sides_for_pick(market: str, selection: str) -> set[str]:
         return {"home", "match"} if selection.startswith("over_") else {"away", "match"}
     if market == "away_goals":
         return {"away", "match"} if selection.startswith("over_") else {"home", "match"}
+    if market in ("winner", "spread"):
+        if selection == "home" or selection.startswith("home_"):
+            return {"home", "match"}
+        if selection == "away" or selection.startswith("away_"):
+            return {"away", "match"}
+        return {"home", "away", "match"}
+    if market == "total_points":
+        return {"home", "away", "match"} if selection.startswith("over_") else {"match"}
+    if market == "home_points":
+        return {"home", "match"} if selection.startswith("over_") else {"away", "match"}
+    if market == "away_points":
+        return {"away", "match"} if selection.startswith("over_") else {"home", "match"}
     return {"match"}
 
 
@@ -370,6 +390,7 @@ def _load_prematch_context_risk(
             "fpl_api": "FPL",
             "futbolfantasy": "FutbolFantasy",
             "ligainsider": "LigaInsider",
+            "espn_nba_injuries": "ESPN NBA",
             "B_llm_pydantic": "Noticias/LLM",
         }.get(src_raw, src_raw)
         reason = f"baja {imp.upper()} en {team_lbl} ({src_clean})"
@@ -542,7 +563,7 @@ def _load_odds_by_source_for_events(
             rec_u = rec_at.replace(tzinfo=timezone.utc) if rec_at.tzinfo is None else rec_at
             if rec_u > ko_u:
                 continue
-        if float(val) <= 1.0:
+        if not str(m_name).endswith("_line") and float(val) <= 1.0:
             continue
         out.setdefault(eid_i, {}).setdefault(str(src), {})[str(m_name)] = float(val)
     return out
@@ -689,19 +710,313 @@ def _extract_football_candidates(
     return candidates
 
 
-def _current_bankroll_kelly(session: Session, initial_bankroll: float) -> float:
-    settled_pnls = session.scalars(
-        select(PaperPick.pnl_kelly).where(
-            PaperPick.status.in_(["won", "lost", "void"]),
-            PaperPick.pnl_kelly.is_not(None),
-        )
-    ).all()
-    combo_pnls = session.scalars(
-        select(PaperCombo.pnl_kelly).where(
-            PaperCombo.status.in_(["won", "lost", "void"]),
-            PaperCombo.pnl_kelly.is_not(None),
-        )
-    ).all()
+def _decode_nba_alt_line_token(tok: str) -> float | None:
+    """Decodifica un token de línea alternativa (ej. 'm11_5' -> -11.5, 'p220_5' -> 220.5)."""
+    s = str(tok or "").strip()
+    if not s:
+        return None
+    if s == "0_0":
+        return 0.0
+    sign = 1.0
+    if s.startswith("m"):
+        sign = -1.0
+        s = s[1:]
+    elif s.startswith("p"):
+        s = s[1:]
+    try:
+        return round(sign * float(s.replace("_", ".")), 1)
+    except ValueError:
+        return None
+
+
+def _extract_nba_alt_pairs(
+    smap: dict[str, float],
+    prefix: str,
+    side_a: str,
+    side_b: str,
+) -> list[tuple[float, str, str, float, float]]:
+    """Extrae pares completos de cuotas alternativas (line, key_a, key_b, odds_a, odds_b)."""
+    head = f"odds_{prefix}_alt_"
+    suf_a = f"_{side_a}"
+    suf_b = f"_{side_b}"
+    out: list[tuple[float, str, str, float, float]] = []
+    for k, va in smap.items():
+        if not (k.startswith(head) and k.endswith(suf_a)):
+            continue
+        tok = k[len(head) : -len(suf_a)]
+        kb = f"{head}{tok}{suf_b}"
+        if kb not in smap:
+            continue
+        line = _decode_nba_alt_line_token(tok)
+        if line is None:
+            continue
+        vb = float(smap[kb])
+        if float(va) > 1.01 and vb > 1.01:
+            out.append((line, k, kb, float(va), vb))
+    out.sort(key=lambda x: x[0])
+    return out
+
+
+def _extract_nba_candidates(
+    m_preds: dict[str, dict[str, Any]],
+    ev_odds_by_src: dict[str, dict[str, float]],
+    home_name: str,
+    away_name: str,
+) -> list[dict[str, Any]]:
+    """Extrae candidatos NBA usando BivariatePointsDist sobre líneas dinámicas de mercado."""
+    if "points_dist" not in m_preds:
+        return []
+
+    dist = BivariatePointsDist.from_dict(m_preds["points_dist"])
+    candidates: list[dict[str, Any]] = []
+    ordered_sources = sorted(
+        ev_odds_by_src.keys(),
+        key=lambda s: ODDS_SOURCE_PRIORITY.get(s, 0),
+        reverse=True,
+    )
+    pin_map = ev_odds_by_src.get("oddspapi_pinnacle", {})
+
+    # 1. Winner (Moneyline)
+    p_home, p_away = dist.prob_winner()
+    w_src = "unknown"
+    w_odds: list[float | None] = [None, None]
+    w_fair: list[float | None] = [None, None]
+    w_pin: dict[str, tuple[float, float]] = {}
+
+    if "odds_winner_home" in pin_map and "odds_winner_away" in pin_map:
+        p_raw = [pin_map["odds_winner_home"], pin_map["odds_winner_away"]]
+        p_fp, _ = remove_vig_proportional(p_raw)
+        if all(x is not None for x in p_fp):
+            w_pin["odds_winner_home"] = (float(p_raw[0]), float(p_fp[0]))  # type: ignore[arg-type]
+            w_pin["odds_winner_away"] = (float(p_raw[1]), float(p_fp[1]))  # type: ignore[arg-type]
+
+    for src in ordered_sources:
+        smap = ev_odds_by_src[src]
+        if "odds_winner_home" in smap and "odds_winner_away" in smap:
+            raw_o = [smap["odds_winner_home"], smap["odds_winner_away"]]
+            fps, _ = remove_vig_proportional(raw_o)
+            if all(x is not None for x in fps):
+                w_src = src
+                w_odds = [float(raw_o[0]), float(raw_o[1])]
+                w_fair = [float(fps[0]), float(fps[1])]  # type: ignore[arg-type]
+                break
+
+    if w_src != "unknown":
+        for (sel_k, sel_lbl, m_prob, ok), m_odd, fp in zip(
+            [
+                ("home", f"Gana {home_name}", p_home, "odds_winner_home"),
+                ("away", f"Gana {away_name}", p_away, "odds_winner_away"),
+            ],
+            w_odds,
+            w_fair,
+        ):
+            sq: dict[str, tuple[float, float]] = {w_src: (float(m_odd), float(fp))}  # type: ignore[arg-type]
+            if ok in w_pin:
+                sq["oddspapi_pinnacle"] = w_pin[ok]
+            candidates.append(
+                {
+                    "market": "winner",
+                    "selection": sel_k,
+                    "selection_label": sel_lbl,
+                    "odds_key": ok,
+                    "odds_source": w_src,
+                    "model_prob": float(m_prob),
+                    "market_odds": float(m_odd),  # type: ignore[arg-type]
+                    "market_fair_prob": float(fp),  # type: ignore[arg-type]
+                    "source_quotes": sq,
+                }
+            )
+
+    # 2. Spread (Hándicap de puntos — línea principal + líneas alternativas con corrección no-push)
+    seen_spread_lines: set[float] = set()
+    for src in ordered_sources:
+        smap = ev_odds_by_src[src]
+        spread_entries: list[tuple[float, str, str, float, float]] = []
+        if all(k in smap for k in ("odds_spread_line", "odds_spread_home", "odds_spread_away")):
+            spread_entries.append(
+                (
+                    round(float(smap["odds_spread_line"]), 1),
+                    "odds_spread_home",
+                    "odds_spread_away",
+                    float(smap["odds_spread_home"]),
+                    float(smap["odds_spread_away"]),
+                )
+            )
+        spread_entries.extend(_extract_nba_alt_pairs(smap, "spread", "home", "away"))
+        if not spread_entries:
+            continue
+
+        pin_alt_map = {
+            ln: (oa, ob)
+            for ln, _ka, _kb, oa, ob in _extract_nba_alt_pairs(pin_map, "spread", "home", "away")
+        }
+        if all(k in pin_map for k in ("odds_spread_line", "odds_spread_home", "odds_spread_away")):
+            pin_alt_map[round(float(pin_map["odds_spread_line"]), 1)] = (
+                float(pin_map["odds_spread_home"]),
+                float(pin_map["odds_spread_away"]),
+            )
+
+        for line, kh, ka, oh, oa in spread_entries:
+            if line in seen_spread_lines:
+                continue
+            raw_o = [oh, oa]
+            fps, _ = remove_vig_proportional(raw_o)
+            if any(x is None for x in fps):
+                continue
+            seen_spread_lines.add(line)
+
+            pin_quotes: dict[str, tuple[float, float]] = {}
+            if line in pin_alt_map:
+                p_raw = list(pin_alt_map[line])
+                p_fp, _ = remove_vig_proportional(p_raw)
+                if all(x is not None for x in p_fp):
+                    pin_quotes[kh] = (p_raw[0], float(p_fp[0]))  # type: ignore[arg-type]
+                    pin_quotes[ka] = (p_raw[1], float(p_fp[1]))  # type: ignore[arg-type]
+
+            sp_h = dist.prob_spread(line, side="home")
+            sp_a = dist.prob_spread(line, side="away")
+            away_line = round(-line, 1)
+            for (sel_k, sel_lbl, m_prob, ok), m_odd, fp in zip(
+                [
+                    (f"home_{line:+.1f}", f"{home_name} {line:+.1f}", sp_h["p_win_no_push"], kh),
+                    (f"away_{away_line:+.1f}", f"{away_name} {away_line:+.1f}", sp_a["p_win_no_push"], ka),
+                ],
+                raw_o,
+                fps,
+            ):
+                sq = {src: (float(m_odd), float(fp))}  # type: ignore[arg-type]
+                if ok in pin_quotes:
+                    sq["oddspapi_pinnacle"] = pin_quotes[ok]
+                candidates.append(
+                    {
+                        "market": "spread",
+                        "selection": sel_k,
+                        "selection_label": sel_lbl,
+                        "odds_key": ok,
+                        "odds_source": src,
+                        "model_prob": float(m_prob),
+                        "market_odds": float(m_odd),
+                        "market_fair_prob": float(fp),  # type: ignore[arg-type]
+                        "source_quotes": sq,
+                    }
+                )
+
+    # 3. Totales (partido, local y visitante — línea principal + líneas alternativas)
+    for mkt_name, prefix, team_lbl in (
+        ("total_points", "total", ""),
+        ("home_points", "home_pts", home_name),
+        ("away_points", "away_pts", away_name),
+    ):
+        line_k = f"odds_{prefix}_line"
+        ov_k = f"odds_{prefix}_over"
+        un_k = f"odds_{prefix}_under"
+        seen_tot_lines: set[float] = set()
+
+        pin_tot_map = {
+            ln: (oa, ob)
+            for ln, _ka, _kb, oa, ob in _extract_nba_alt_pairs(pin_map, prefix, "over", "under")
+        }
+        if all(k in pin_map for k in (line_k, ov_k, un_k)):
+            pin_tot_map[round(float(pin_map[line_k]), 1)] = (
+                float(pin_map[ov_k]),
+                float(pin_map[un_k]),
+            )
+
+        for src in ordered_sources:
+            smap = ev_odds_by_src[src]
+            tot_entries: list[tuple[float, str, str, float, float]] = []
+            if all(k in smap for k in (line_k, ov_k, un_k)):
+                tot_entries.append(
+                    (
+                        round(float(smap[line_k]), 1),
+                        ov_k,
+                        un_k,
+                        float(smap[ov_k]),
+                        float(smap[un_k]),
+                    )
+                )
+            tot_entries.extend(_extract_nba_alt_pairs(smap, prefix, "over", "under"))
+            if not tot_entries:
+                continue
+
+            for line, ko_ov, ko_un, o_ov, o_un in tot_entries:
+                if line in seen_tot_lines:
+                    continue
+                raw_o = [o_ov, o_un]
+                fps, _ = remove_vig_proportional(raw_o)
+                if any(x is None for x in fps):
+                    continue
+                seen_tot_lines.add(line)
+
+                pin_quotes = {}
+                if line in pin_tot_map:
+                    p_raw = list(pin_tot_map[line])
+                    p_fp, _ = remove_vig_proportional(p_raw)
+                    if all(x is not None for x in p_fp):
+                        pin_quotes[ko_ov] = (p_raw[0], float(p_fp[0]))  # type: ignore[arg-type]
+                        pin_quotes[ko_un] = (p_raw[1], float(p_fp[1]))  # type: ignore[arg-type]
+
+                if mkt_name == "total_points":
+                    probs = dist.prob_total(line)
+                    ov_lbl = f"+ {line:.1f} pts"
+                    un_lbl = f"- {line:.1f} pts"
+                elif mkt_name == "home_points":
+                    probs = dist.prob_team_points(line, team="home")
+                    ov_lbl = f"{team_lbl} + {line:.1f} pts"
+                    un_lbl = f"{team_lbl} - {line:.1f} pts"
+                else:
+                    probs = dist.prob_team_points(line, team="away")
+                    ov_lbl = f"{team_lbl} + {line:.1f} pts"
+                    un_lbl = f"{team_lbl} - {line:.1f} pts"
+
+                for (sel_k, sel_lbl, m_prob, ok), m_odd, fp in zip(
+                    [
+                        (f"over_{line:.1f}", ov_lbl, probs["p_over_no_push"], ko_ov),
+                        (f"under_{line:.1f}", un_lbl, probs["p_under_no_push"], ko_un),
+                    ],
+                    raw_o,
+                    fps,
+                ):
+                    sq = {src: (float(m_odd), float(fp))}  # type: ignore[arg-type]
+                    if ok in pin_quotes:
+                        sq["oddspapi_pinnacle"] = pin_quotes[ok]
+                    candidates.append(
+                        {
+                            "market": mkt_name,
+                            "selection": sel_k,
+                            "selection_label": sel_lbl,
+                            "odds_key": ok,
+                            "odds_source": src,
+                            "model_prob": float(m_prob),
+                            "market_odds": float(m_odd),
+                            "market_fair_prob": float(fp),  # type: ignore[arg-type]
+                            "source_quotes": sq,
+                        }
+                    )
+
+    return candidates
+
+
+def _current_bankroll_kelly(
+    session: Session,
+    initial_bankroll: float,
+    *,
+    sport_id: int | None = None,
+) -> float:
+    pick_stmt = select(PaperPick.pnl_kelly).where(
+        PaperPick.status.in_(["won", "lost", "void"]),
+        PaperPick.pnl_kelly.is_not(None),
+    )
+    combo_stmt = select(PaperCombo.pnl_kelly).where(
+        PaperCombo.status.in_(["won", "lost", "void"]),
+        PaperCombo.pnl_kelly.is_not(None),
+    )
+    if sport_id is not None:
+        pick_stmt = pick_stmt.join(Event, Event.id == PaperPick.event_id).where(Event.sport_id == sport_id)
+        combo_stmt = combo_stmt.where(PaperCombo.sport_id == sport_id)
+
+    settled_pnls = session.scalars(pick_stmt).all()
+    combo_pnls = session.scalars(combo_stmt).all()
     total_pnl = sum(float(x) for x in settled_pnls) + sum(float(x) for x in combo_pnls)
     return round(max(initial_bankroll + total_pnl, 0.0), 4)
 
@@ -738,6 +1053,9 @@ def generate_and_seal_paper_picks(
     home_p = aliased(Participant)
     away_p = aliased(Participant)
     status_filter = ["scheduled", "finished"] if include_started else ["scheduled"]
+    min_ev_date = (
+        ref_today - timedelta(days=1) if (sport_code == "nba" and today is None) else ref_today
+    )
     events = session.execute(
         select(
             Event.id,
@@ -753,7 +1071,7 @@ def generate_and_seal_paper_picks(
         .where(
             Event.sport_id == sport.id,
             Event.status.in_(status_filter),
-            Event.event_date >= ref_today,
+            Event.event_date >= min_ev_date,
             Event.event_date <= ref_today + timedelta(days=days_ahead),
         )
         .order_by(Event.event_date, Event.id)
@@ -798,7 +1116,9 @@ def generate_and_seal_paper_picks(
         (p.event_id, p.market, p.selection): p for p in existing_rows
     }
 
-    current_bankroll = _current_bankroll_kelly(session, cfg["initial_bankroll_units"])
+    current_bankroll = _current_bankroll_kelly(
+        session, cfg["initial_bankroll_units"], sport_id=sport.id
+    )
     picks_created = 0
     closing_updated = 0
     context_adjusted = 0
@@ -826,9 +1146,14 @@ def generate_and_seal_paper_picks(
         if not m_preds or not ev_odds_by_src:
             continue
 
-        candidates = _extract_football_candidates(
-            m_preds, ev_odds_by_src, str(ev["home_name"]), str(ev["away_name"])
-        )
+        if sport_code == "nba":
+            candidates = _extract_nba_candidates(
+                m_preds, ev_odds_by_src, str(ev["home_name"]), str(ev["away_name"])
+            )
+        else:
+            candidates = _extract_football_candidates(
+                m_preds, ev_odds_by_src, str(ev["home_name"]), str(ev["away_name"])
+            )
 
         # Actualizar closing_odds y modulación contextual solo pre-partido (nunca post-kickoff)
         ev_risk = context_risk_by_ev.get(eid, {})
@@ -1032,6 +1357,9 @@ def generate_and_seal_paper_combos(
 
     home_p = aliased(Participant)
     away_p = aliased(Participant)
+    min_combo_date = (
+        ref_today - timedelta(days=1) if (sport_code == "nba" and today is None) else ref_today
+    )
     rows = session.execute(
         select(
             PaperPick,
@@ -1049,7 +1377,7 @@ def generate_and_seal_paper_combos(
         .where(
             Event.sport_id == sport.id,
             PaperPick.status == "pending",
-            Event.event_date >= ref_today,
+            Event.event_date >= min_combo_date,
             Event.event_date <= ref_today + timedelta(days=days_ahead),
         )
         .order_by(Event.event_date.asc(), Event.id.asc(), PaperPick.id.asc())
@@ -1100,7 +1428,9 @@ def generate_and_seal_paper_combos(
             select(PaperCombo.combo_key).where(PaperCombo.sport_id == sport.id)
         ).all()
     )
-    current_bankroll = _current_bankroll_kelly(session, cfg["initial_bankroll_units"])
+    current_bankroll = _current_bankroll_kelly(
+        session, cfg["initial_bankroll_units"], sport_id=sport.id
+    )
     combos_created = 0
 
     for day_date in sorted(by_day.keys()):
@@ -1204,6 +1534,39 @@ def _closing_group_for_pick(market: str, selection: str) -> tuple[str, list[str]
     if market == "away_goals" and (selection.startswith("over_") or selection.startswith("under_")):
         suf = selection.split("_", 1)[1]
         return f"odds_away_{selection}", [f"odds_away_over_{suf}", f"odds_away_under_{suf}"]
+    if market == "winner" and selection in ("home", "away"):
+        return f"odds_winner_{selection}", ["odds_winner_home", "odds_winner_away"]
+    if market == "spread" and (selection.startswith("home_") or selection.startswith("away_")):
+        side = selection.split("_", 1)[0]
+        return f"odds_spread_{side}", ["odds_spread_home", "odds_spread_away"]
+    if market == "total_points" and (selection.startswith("over_") or selection.startswith("under_")):
+        side = selection.split("_", 1)[0]
+        return f"odds_total_{side}", ["odds_total_over", "odds_total_under"]
+    if market == "home_points" and (selection.startswith("over_") or selection.startswith("under_")):
+        side = selection.split("_", 1)[0]
+        return f"odds_home_pts_{side}", ["odds_home_pts_over", "odds_home_pts_under"]
+    if market == "away_points" and (selection.startswith("over_") or selection.startswith("under_")):
+        side = selection.split("_", 1)[0]
+        return f"odds_away_pts_{side}", ["odds_away_pts_over", "odds_away_pts_under"]
+    return None
+
+
+def _closing_line_requirement_for_pick(market: str, selection: str) -> tuple[str, float] | None:
+    """Devuelve `(line_key, expected_home_or_total_line)` para mercados NBA con línea dinámica."""
+    try:
+        if market == "spread" and (selection.startswith("home_") or selection.startswith("away_")):
+            side, line_s = selection.split("_", 1)
+            line_v = float(line_s)
+            home_line = line_v if side == "home" else -line_v
+            return "odds_spread_line", round(home_line, 1)
+        if market == "total_points" and (selection.startswith("over_") or selection.startswith("under_")):
+            return "odds_total_line", round(float(selection.split("_", 1)[1]), 1)
+        if market == "home_points" and (selection.startswith("over_") or selection.startswith("under_")):
+            return "odds_home_pts_line", round(float(selection.split("_", 1)[1]), 1)
+        if market == "away_points" and (selection.startswith("over_") or selection.startswith("under_")):
+            return "odds_away_pts_line", round(float(selection.split("_", 1)[1]), 1)
+    except ValueError:
+        return None
     return None
 
 
@@ -1331,8 +1694,13 @@ def refresh_closing_odds_for_pending_picks(
 
         chosen_pair: tuple[float, float, str] | None = None
         target_sum = 2.0 if pk.market == "double_chance" else 1.0
+        line_req = _closing_line_requirement_for_pick(pk.market, pk.selection)
         for src in preferred:
             s_map = ev_odds[src]
+            if line_req is not None:
+                lk, expected_line = line_req
+                if lk not in s_map or abs(round(float(s_map[lk]), 1) - expected_line) > 1e-3:
+                    continue
             if all(k in s_map for k in group_keys):
                 raw_vals = [float(s_map[k]) for k in group_keys]
                 fps, _ = remove_vig_proportional(raw_vals, target_sum=target_sum)
@@ -1411,6 +1779,66 @@ def settle_outcome_football(market: str, selection: str, home_score: int, away_s
     return "void"
 
 
+def settle_outcome_nba(market: str, selection: str, home_score: int, away_score: int) -> str:
+    """Liquida un pick NBA dado el marcador final (incluye OT y push -> 'void')."""
+    if market == "winner":
+        if home_score == away_score:
+            return "void"
+        if selection == "home":
+            return "won" if home_score > away_score else "lost"
+        if selection == "away":
+            return "won" if away_score > home_score else "lost"
+        return "void"
+
+    if market == "spread":
+        side, _, line_str = selection.partition("_")
+        try:
+            line = float(line_str)
+        except ValueError:
+            return "void"
+        if side == "home":
+            diff = (home_score - away_score) + line
+        elif side == "away":
+            diff = (away_score - home_score) + line
+        else:
+            return "void"
+        if abs(diff) < 1e-6:
+            return "void"
+        return "won" if diff > 0.0 else "lost"
+
+    if market in {"total_points", "home_points", "away_points"}:
+        direction, _, line_str = selection.partition("_")
+        try:
+            line = float(line_str)
+        except ValueError:
+            return "void"
+        val = (
+            home_score + away_score
+            if market == "total_points"
+            else (home_score if market == "home_points" else away_score)
+        )
+        if abs(val - line) < 1e-6:
+            return "void"
+        if direction == "over":
+            return "won" if val > line else "lost"
+        if direction == "under":
+            return "won" if val < line else "lost"
+    return "void"
+
+
+def settle_outcome(
+    sport_code: str,
+    market: str,
+    selection: str,
+    home_score: int,
+    away_score: int,
+) -> str:
+    """Despacha liquidación exacta por deporte."""
+    if sport_code == "nba" or market in {"winner", "spread", "total_points", "home_points", "away_points"}:
+        return settle_outcome_nba(market, selection, home_score, away_score)
+    return settle_outcome_football(market, selection, home_score, away_score)
+
+
 def settle_paper_picks(session: Session, *, sport_code: str = "football") -> dict[str, Any]:
     """Liquida todos los picks `pending` cuyos partidos ya terminaron en SQLite."""
     sport = session.scalar(select(Sport).where(Sport.code == sport_code))
@@ -1465,8 +1893,8 @@ def settle_paper_picks(session: Session, *, sport_code: str = "football") -> dic
             counts["rejected_leakage"] += 1
             continue
 
-        outcome = settle_outcome_football(
-            pick.market, pick.selection, int(ev.home_score), int(ev.away_score)
+        outcome = settle_outcome(
+            sport_code, pick.market, pick.selection, int(ev.home_score), int(ev.away_score)
         )
         pick.status = outcome
         if outcome == "won":
@@ -1578,8 +2006,8 @@ def settle_paper_combos(session: Session, *, sport_code: str = "football") -> di
         updated_legs: list[dict[str, Any]] = []
         for lg, ev in zip(legs, ev_objs):
             assert ev is not None
-            oc = settle_outcome_football(
-                str(lg["market"]), str(lg["selection"]), int(ev.home_score), int(ev.away_score)
+            oc = settle_outcome(
+                sport_code, str(lg["market"]), str(lg["selection"]), int(ev.home_score), int(ev.away_score)
             )
             outcomes.append(oc)
             if oc == "won":

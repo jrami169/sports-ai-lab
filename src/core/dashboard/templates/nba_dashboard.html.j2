@@ -1,0 +1,2657 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sports AI Lab — NBA Análisis Deportivo</title>
+  <script>
+    (function () {
+      try {
+        const saved = localStorage.getItem('sports_ai_lab_theme');
+        if (saved === 'light' || saved === 'dark') {
+          document.documentElement.setAttribute('data-theme', saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+    :root, [data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #0b0e14;
+      --surface: #151a24;
+      --surface-2: #1d2433;
+      --surface-3: #10141d;
+      --surface-hover: #21293a;
+      --header-bg: #111622;
+      --header-text: #f8fafc;
+      --header-muted: #94a3b8;
+      --header-input-bg: #1b2232;
+      --header-input-border: rgba(255, 255, 255, 0.1);
+      --subnav-bg: #151a24;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --border-soft: rgba(255, 255, 255, 0.05);
+      --text: #f1f5f9;
+      --text-2: #cbd5e1;
+      --muted: #8b98ad;
+      --brand: #374df5;
+      --brand-soft: rgba(55, 77, 245, 0.16);
+      --brand-text: #8fa2ff;
+      --tab-active-text: #ffffff;
+      --green: #16c784;
+      --green-soft: rgba(22, 199, 132, 0.14);
+      --green-text: #4ade80;
+      --amber: #f5b82e;
+      --amber-soft: rgba(245, 184, 46, 0.15);
+      --amber-text: #fde047;
+      --red: #ef4444;
+      --red-soft: rgba(239, 68, 68, 0.14);
+      --red-text: #fca5a5;
+      --selected-bg: rgba(55, 77, 245, 0.13);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg: #edf1f6;
+      --surface: #ffffff;
+      --surface-2: #f3f6fa;
+      --surface-3: #f8fafc;
+      --surface-hover: #eef2f8;
+      --header-bg: #2c3ec4;
+      --header-text: #ffffff;
+      --header-muted: rgba(255, 255, 255, 0.78);
+      --header-input-bg: rgba(255, 255, 255, 0.16);
+      --header-input-border: rgba(255, 255, 255, 0.28);
+      --subnav-bg: #ffffff;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --border-soft: #eef2f7;
+      --text: #111827;
+      --text-2: #334155;
+      --muted: #64748b;
+      --brand: #374df5;
+      --brand-soft: rgba(55, 77, 245, 0.1);
+      --brand-text: #2c3ec4;
+      --tab-active-text: #2c3ec4;
+      --green: #059669;
+      --green-soft: rgba(5, 150, 105, 0.12);
+      --green-text: #047857;
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.13);
+      --amber-text: #b45309;
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.1);
+      --red-text: #b91c1c;
+      --selected-bg: rgba(55, 77, 245, 0.08);
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font-family: inherit; }
+    .hidden { display: none !important; }
+    .num { font-variant-numeric: tabular-nums; }
+
+    /* Header & Subnav */
+    .app-header-wrap { position: sticky; top: 0; z-index: 60; box-shadow: var(--shadow-sm); }
+    .app-topbar { background: var(--header-bg); color: var(--header-text); border-bottom: 1px solid var(--border); }
+    .topbar-inner {
+      max-width: 1440px; margin: 0 auto; padding: 10px 18px;
+      display: grid; grid-template-columns: auto minmax(180px, 420px) auto; align-items: center; gap: 16px;
+    }
+    .brand-lockup { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 10px; background: rgba(255,255,255,0.12);
+      display: grid; place-items: center; overflow: hidden;
+    }
+    .brand-icon img { width: 22px; height: 22px; object-fit: contain; }
+    .brand-title { font-size: 0.98rem; font-weight: 800; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 0.72rem; color: var(--header-muted); }
+
+    .search-input {
+      width: 100%; padding: 8px 12px; border-radius: 999px;
+      background: var(--header-input-bg); border: 1px solid var(--header-input-border);
+      color: var(--header-text); font-size: 0.84rem; outline: none;
+    }
+    .search-input::placeholder { color: var(--header-muted); }
+
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+    .updated-chip {
+      font-size: 0.74rem; color: var(--header-muted); padding: 4px 10px;
+      border-radius: 999px; background: rgba(255,255,255,0.08); white-space: nowrap;
+    }
+    .icon-action-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px;
+      border-radius: 8px; border: 1px solid var(--header-input-border);
+      background: var(--header-input-bg); color: var(--header-text);
+      font-size: 0.78rem; font-weight: 600; cursor: pointer;
+    }
+
+    .app-subnav { background: var(--subnav-bg); border-bottom: 1px solid var(--border); }
+    .subnav-inner {
+      max-width: 1440px; margin: 0 auto; padding: 0 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .sport-strip { display: flex; align-items: center; gap: 6px; padding: 6px 0; }
+    .sport-pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+      border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+      border: 1px solid transparent; color: var(--muted); text-decoration: none;
+    }
+    .sport-pill.active { background: var(--brand-soft); color: var(--brand-text); border-color: rgba(55, 77, 245, 0.35); }
+    a.sport-pill { cursor: pointer; }
+    a.sport-pill:hover { background: var(--surface-2); color: var(--text); }
+    .sport-soon {
+      font-size: 0.62rem; text-transform: uppercase; padding: 1px 5px;
+      border-radius: 4px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+    }
+
+    .nav-tabs { display: flex; align-items: stretch; gap: 4px; }
+    .tab-btn {
+      background: transparent; border: none; border-bottom: 2px solid transparent;
+      padding: 12px 14px; font-size: 0.85rem; font-weight: 700; color: var(--muted); cursor: pointer;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--tab-active-text); border-bottom-color: var(--brand); }
+
+    /* Main Container */
+    .app-main { max-width: 1440px; margin: 0 auto; padding: 18px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 16px;
+    }
+    .chip-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+    .chip {
+      padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text-2); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+    }
+    .chip.active { background: var(--brand); color: #ffffff; border-color: var(--brand); }
+
+    /* ==================== SOFASCORE 3-COLUMN MASTER-DETAIL & CALENDARIO RAIL ==================== */
+    .sofa-grid {
+      display: grid;
+      grid-template-columns: 244px minmax(360px, 1fr) minmax(440px, 535px);
+      gap: 16px;
+      align-items: start;
+    }
+    .sofa-grid.detail-closed {
+      grid-template-columns: 244px minmax(0, 1fr);
+    }
+    .sofa-grid.detail-closed .detail-pane {
+      display: none;
+    }
+    .sofa-grid.detail-expanded {
+      grid-template-columns: 1fr;
+    }
+    .sofa-grid.detail-expanded .left-rail,
+    .sofa-grid.detail-expanded .center-feed {
+      display: none;
+    }
+    .tab-panel.detail-expanded-view .compact-filter-bar {
+      display: none !important;
+    }
+    .sofa-grid.detail-expanded .detail-pane {
+      position: static;
+      max-height: none;
+      overflow: visible;
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .sofa-grid.detail-expanded .detail-pane-topbar {
+      position: sticky;
+      top: 102px;
+      z-index: 25;
+      border-radius: var(--radius) var(--radius) 0 0;
+    }
+    .sofa-grid.detail-expanded .detail-tabs {
+      position: static;
+    }
+    .sofa-grid.detail-expanded .med-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .left-rail {
+      position: sticky;
+      top: 108px;
+      max-height: calc(100vh - 122px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-right: 2px;
+    }
+    .rail-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .rail-title {
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 0 0 8px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .rail-list { display: flex; flex-direction: column; gap: 3px; }
+    .rail-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-2);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.12s, color 0.12s;
+    }
+    .rail-item:hover { background: var(--surface-hover); color: var(--text); }
+    .rail-item.active {
+      background: var(--brand-soft);
+      color: var(--brand-text);
+      border-color: rgba(55, 77, 245, 0.35);
+      font-weight: 700;
+    }
+    .rail-item-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .rail-item-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rail-item-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .pick-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--green); display: inline-block; flex-shrink: 0;
+    }
+    .compact-filter-bar {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .date-scroll-strip {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none;
+    }
+    .date-scroll-strip::-webkit-scrollbar { display: none; }
+    .date-chip-btn {
+      flex-shrink: 0; background: var(--surface-2); color: var(--text-2);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 5px 11px; font-size: 0.78rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .date-chip-btn.active { background: var(--brand); color: #ffffff; border-color: var(--brand); }
+
+    /* Center Feed (idéntico a Fútbol) */
+    .center-feed { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .feed-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 8px 12px; box-shadow: var(--shadow-sm);
+    }
+    .segmented-ctrl {
+      display: inline-flex; background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 2px; gap: 2px;
+    }
+    .seg-btn {
+      background: transparent; border: none; color: var(--muted); border-radius: 6px;
+      padding: 5px 10px; font-size: 0.76rem; font-weight: 700; cursor: pointer;
+    }
+    .seg-btn.active { background: var(--brand); color: #ffffff; }
+    .league-group {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-sm);
+    }
+    .league-group-head {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 11px 14px; background: var(--surface); border: none; border-bottom: 1px solid var(--border-soft);
+      color: var(--text); cursor: pointer; text-align: left;
+    }
+    .league-group-head:hover { background: var(--surface-hover); }
+    .league-group.collapsed .match-list { display: none; }
+    .league-group.collapsed .sofa-chev { transform: rotate(180deg); }
+    .league-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .league-head-logo { width: 24px; height: 24px; object-fit: contain; flex-shrink: 0; }
+    .league-head-titles { display: flex; flex-direction: column; gap: 1px; }
+    .league-head-name-main { font-size: 0.9rem; font-weight: 800; color: var(--text); line-height: 1.2; }
+    .league-head-country { font-size: 0.72rem; font-weight: 600; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+    .league-head-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .sofa-count-pill {
+      display: inline-flex; align-items: center; gap: 1px;
+      padding: 3px 9px; border-radius: 999px; background: var(--surface-2);
+      border: 1px solid var(--border-soft); font-size: 0.76rem; font-weight: 700; color: var(--muted);
+    }
+    .sofa-count-pill .live-cnt { color: var(--red-text); font-weight: 800; }
+    .sofa-chev-circle {
+      width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--border);
+      display: inline-flex; align-items: center; justify-content: center; color: var(--text-2);
+    }
+    .sofa-chev { transition: transform 0.16s ease; }
+
+    /* Sofascore Basketball Match Row */
+    .match-list { display: flex; flex-direction: column; }
+    .match-row {
+      display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+      padding: 9px 14px; border-bottom: 1px solid var(--border-soft);
+      cursor: pointer; transition: background 0.12s;
+    }
+    .match-row:last-child { border-bottom: none; }
+    .match-row:hover { background: var(--surface-hover); }
+    .match-row.active { background: var(--selected-bg); box-shadow: inset 3px 0 0 var(--brand); }
+    .row-time-col {
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+      padding-right: 10px; border-right: 1px solid var(--border-soft);
+      font-size: 0.74rem; line-height: 1.2; text-align: center;
+    }
+    .sofa-ko { color: var(--muted); font-weight: 600; }
+    .sofa-st { color: var(--muted); font-weight: 600; font-size: 0.72rem; white-space: nowrap; }
+    .sofa-st.is-live { color: var(--red-text); font-weight: 700; }
+
+    .row-teams-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .team-line { display: flex; align-items: center; gap: 8px; min-width: 0; height: 20px; }
+    .team-logo { width: 18px; height: 18px; object-fit: contain; flex-shrink: 0; }
+    .team-logo-lg { width: 44px; height: 44px; object-fit: contain; }
+    .team-name-txt {
+      font-size: 0.87rem; font-weight: 600; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .team-line.is-winner .team-name-txt { font-weight: 800; color: var(--text); }
+    .team-line.is-loser .team-name-txt { color: var(--muted); font-weight: 500; }
+    .at-prefix { color: var(--muted); font-weight: 600; margin-right: 2px; }
+
+    /* Right column: Pre-game probs OR Live/Final Quarter-by-Quarter Boxscore */
+    .row-right-col { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .sofa-pre-grid {
+      display: grid; grid-template-columns: 52px 54px; align-items: center; gap: 6px;
+    }
+    .sofa-pre-probs { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+    .row-cell {
+      width: 50px; text-align: center; padding: 2px 4px; border-radius: 5px;
+      background: var(--surface-2); font-size: 0.75rem; font-weight: 700; color: var(--text-2);
+      line-height: 1.35;
+    }
+    .row-cell.fav { background: var(--brand-soft); color: var(--brand-text); }
+    .sofa-ou-chip {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 4px 6px; border-radius: 6px; background: var(--surface-2);
+      border: 1px solid var(--border-soft); line-height: 1.15;
+    }
+    .sofa-ou-lbl { font-size: 0.58rem; font-weight: 800; color: var(--muted); text-transform: uppercase; }
+    .sofa-ou-val { font-size: 0.74rem; font-weight: 700; color: var(--text-2); }
+
+    .sofa-boxscore { display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+    .sofa-quarters { display: flex; flex-direction: column; gap: 6px; }
+    .sofa-q-row { display: flex; align-items: center; gap: 8px; height: 20px; }
+    .sofa-q-cell {
+      width: 22px; text-align: right; font-size: 0.82rem; font-weight: 600; color: var(--muted);
+    }
+    .sofa-q-cell.q-win { color: var(--text); font-weight: 800; }
+    .sofa-q-cell.is-live { color: var(--red-text); font-weight: 800; }
+    .sofa-totals { display: flex; flex-direction: column; gap: 6px; min-width: 30px; text-align: right; }
+    .sofa-tot-cell {
+      height: 20px; line-height: 20px; font-size: 0.9rem; font-weight: 700; color: var(--muted);
+    }
+    .sofa-tot-cell.tot-win { color: var(--text); font-weight: 800; }
+    .sofa-tot-cell.is-live { color: var(--red-text); font-weight: 800; }
+    .sofa-pick-indicator {
+      width: 7px; height: 7px; border-radius: 50%; background: var(--amber);
+      flex-shrink: 0; title: "Con pick activo";
+    }
+    .live-badge {
+      font-size: 0.66rem; font-weight: 800; padding: 2px 6px; border-radius: 999px;
+      background: var(--red-soft); color: var(--red-text); display: inline-block; width: fit-content;
+    }
+    .live-badge.ft { background: var(--surface-2); color: var(--muted); }
+
+    /* Right Sticky Detail Pane (idéntico a Fútbol) */
+    .detail-pane {
+      position: sticky; top: 108px; max-height: calc(100vh - 122px);
+      overflow-y: auto; overscroll-behavior: contain;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow-sm); min-width: 0;
+    }
+    .detail-pane-topbar {
+      position: sticky; top: 0; z-index: 22;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 14px; background: var(--surface); border-bottom: 1px solid var(--border);
+    }
+    .detail-topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .detail-topbar-title {
+      font-size: 0.78rem; font-weight: 800; color: var(--text-2);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .detail-topbar-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .detail-ctrl-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border);
+      border-radius: 7px; padding: 5px 10px; font-size: 0.74rem; font-weight: 700;
+      cursor: pointer; white-space: nowrap; transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .detail-ctrl-btn:hover { background: var(--brand-soft); color: var(--brand-text); border-color: rgba(55, 77, 245, 0.35); }
+    .detail-ctrl-btn.close-btn:hover { background: var(--red-soft); color: var(--red-text); border-color: rgba(239, 68, 68, 0.4); }
+    .mobile-back-btn {
+      display: none; align-items: center; gap: 6px; background: var(--surface-2);
+      color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+      padding: 5px 11px; font-size: 0.8rem; font-weight: 700; cursor: pointer;
+    }
+
+    .detail-hero {
+      padding: 16px 18px 14px;
+      background: linear-gradient(180deg, var(--surface-2) 0%, var(--surface) 100%);
+      border-bottom: 1px solid var(--border);
+    }
+    .detail-meta-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      margin-bottom: 14px; font-size: 0.76rem; color: var(--muted);
+    }
+    .detail-meta-left { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+    .detail-matchup {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 14px;
+    }
+    .hero-team { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; min-width: 0; }
+    .hero-team-name { font-weight: 800; font-size: 0.94rem; }
+    .hero-team-sub { font-size: 0.72rem; color: var(--muted); }
+    .hero-center { display: flex; flex-direction: column; align-items: center; gap: 5px; text-align: center; }
+    .hero-vs { font-size: 0.72rem; font-weight: 800; color: var(--muted); letter-spacing: 0.08em; }
+    .hero-xg-pill {
+      font-size: 0.82rem; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      background: var(--brand-soft); color: var(--brand-text); white-space: nowrap;
+    }
+    .prob-bar-wrap { margin-bottom: 12px; }
+    .prob-bar {
+      display: flex; height: 8px; border-radius: 99px; overflow: hidden; background: var(--surface-2);
+    }
+    .seg-home { background: var(--green); }
+    .seg-away { background: #818cf8; }
+    .prob-bar-labels {
+      display: flex; justify-content: space-between; font-size: 0.74rem; font-weight: 700;
+      color: var(--text-2); margin-top: 5px;
+    }
+    .prob-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+    .top-scores-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      font-size: 0.75rem; padding-top: 8px; border-top: 1px solid var(--border-soft);
+    }
+    .score-chip {
+      padding: 2px 8px; border-radius: 6px; background: var(--surface-2);
+      border: 1px solid var(--border); font-weight: 700; color: var(--text-2);
+    }
+    .pill-btn {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border-strong);
+      background: var(--surface-2); color: var(--brand-text); font-size: 0.74rem; font-weight: 700; cursor: pointer;
+    }
+    .pill-btn:hover { background: var(--brand-soft); }
+
+    /* Inner Match Sub-Tabs (Resumen / Mercados / Novedades) */
+    .detail-tabs {
+      position: sticky; top: 45px; z-index: 10; display: flex;
+      background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 12px; gap: 4px;
+    }
+    .detail-tab-btn {
+      position: relative; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      background: transparent; border: none; color: var(--muted);
+      padding: 11px 8px; font-size: 0.79rem; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .detail-tab-btn:hover { color: var(--text); }
+    .detail-tab-btn.active { color: var(--tab-active-text); }
+    .detail-tab-btn.active::after {
+      content: ""; position: absolute; left: 8px; right: 8px; bottom: 0;
+      height: 2.5px; border-radius: 2px 2px 0 0; background: var(--brand);
+    }
+    .dtab-badge {
+      font-size: 0.65rem; padding: 1px 5px; border-radius: 999px;
+      background: var(--surface-2); color: var(--text-2); font-variant-numeric: tabular-nums;
+    }
+    .detail-tab-btn.active .dtab-badge { background: var(--brand-soft); color: var(--brand-text); }
+
+    .detail-pane-body { padding: 14px 16px 18px; }
+    .detail-subpanel { display: none; }
+    .detail-subpanel.active { display: flex; flex-direction: column; gap: 12px; }
+
+    .picks-box {
+      background: var(--green-soft); border: 1px solid rgba(22, 199, 132, 0.35);
+      border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .picks-box-head { font-size: 0.76rem; font-weight: 800; color: var(--green-text); text-transform: uppercase; letter-spacing: 0.04em; }
+
+    table.val-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    table.val-table th, table.val-table td { padding: 7px 6px; border-bottom: 1px solid var(--border-soft); text-align: left; }
+    table.val-table th { font-size: 0.7rem; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+    .odds-input {
+      width: 64px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: var(--surface-2); color: var(--text); font-size: 0.79rem; font-weight: 700; text-align: right;
+    }
+    .med-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .med-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 11px 12px; }
+    .med-player-row {
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+      padding: 6px 0; border-top: 1px solid var(--border-soft); font-size: 0.8rem;
+    }
+    .med-player-row:first-of-type { border-top: none; }
+    .badge { font-size: 0.68rem; font-weight: 800; padding: 2px 7px; border-radius: 999px; white-space: nowrap; }
+    .badge.ok { background: var(--green-soft); color: var(--green-text); }
+    .badge.warn { background: var(--amber-soft); color: var(--amber-text); }
+    .badge.danger { background: var(--red-soft); color: var(--red-text); }
+    .badge.neutral { background: var(--surface-3); color: var(--muted); border: 1px solid var(--border); }
+    .badge.principal { background: var(--amber-soft); color: var(--amber-text); border: 1px solid rgba(245, 184, 46, 0.45); }
+    .badge.secondary { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
+    .badge.accent { background: var(--brand-soft); color: var(--brand-text); border: 1px solid rgba(55, 77, 245, 0.3); }
+    .badge.muted { background: var(--surface-2); color: var(--muted); }
+
+    /* Picks Box inside Match Detail (Idéntico a Fútbol) */
+    .picks-box {
+      background: var(--green-soft); border: 1px solid rgba(22, 199, 132, 0.35);
+      border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .picks-box-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      flex-wrap: wrap; font-size: 0.76rem; font-weight: 700; color: var(--green-text);
+    }
+    .pick-principal-card {
+      background: var(--surface); border: 1px solid rgba(22, 199, 132, 0.45);
+      border-radius: 10px; padding: 11px 12px; display: flex; justify-content: space-between;
+      align-items: center; gap: 10px; flex-wrap: wrap; box-shadow: var(--shadow-sm);
+    }
+    .pick-principal-left { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1; }
+    .pick-principal-badges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .pick-principal-title { font-size: 0.96rem; font-weight: 800; color: var(--text); }
+    .pick-principal-meta { font-size: 0.78rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+    .stake-hero {
+      display: flex; flex-direction: column; align-items: flex-end; justify-content: center;
+      background: var(--brand-soft); border: 1px solid rgba(55, 77, 245, 0.35);
+      border-radius: 9px; padding: 7px 11px; min-width: 96px; font-variant-numeric: tabular-nums;
+    }
+    .stake-hero-val { font-size: 1.04rem; font-weight: 800; color: var(--brand-text); line-height: 1.1; }
+    .stake-hero-sub { font-size: 0.67rem; color: var(--muted); margin-top: 2px; }
+    .pick-secondary-heading {
+      font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em;
+      color: var(--muted); margin-bottom: 5px;
+    }
+    .pick-list { display: flex; flex-direction: column; gap: 6px; }
+    .pick-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+      padding: 7px 10px; font-size: 0.78rem;
+    }
+    .pick-row-left { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pick-row-right { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+    .stake-pill {
+      background: var(--brand-soft); color: var(--brand-text); border: 1px solid rgba(55, 77, 245, 0.35);
+      border-radius: 6px; padding: 2px 7px; font-weight: 700; font-size: 0.74rem;
+    }
+    .no-bet-box {
+      background: var(--surface-3); border: 1px dashed var(--border-strong); border-radius: 10px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 5px;
+      font-size: 0.79rem; color: var(--muted);
+    }
+
+    /* Visual Snapshot Cards inside Resumen sub-tab (Idéntico a Fútbol) */
+    .snapshot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .snap-card {
+      background: var(--surface-3); border: 1px solid var(--border); border-radius: 10px;
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .snap-title {
+      font-size: 0.71rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em;
+      color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+    }
+    .stat-meter-row { display: flex; flex-direction: column; gap: 4px; }
+    .stat-meter-labels {
+      display: flex; justify-content: space-between; font-size: 0.76rem; font-weight: 600;
+      color: var(--text-2); font-variant-numeric: tabular-nums;
+    }
+    .meter-track { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; display: flex; }
+    .meter-fill-brand { background: var(--brand); }
+    .meter-fill-green { background: var(--green); }
+    .meter-fill-indigo { background: #818cf8; }
+    .meter-fill-amber { background: var(--amber); }
+    .detail-jump-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .soft-action-btn {
+      flex: 1; min-width: 140px; background: var(--surface-2); color: var(--text-2);
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
+      font-size: 0.77rem; font-weight: 700; cursor: pointer; text-align: center;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .soft-action-btn:hover { background: var(--brand-soft); color: var(--brand-text); border-color: rgba(55, 77, 245, 0.35); }
+
+    /* Market Sub-Filter Pills & Value Tables (Idéntico a Fútbol) */
+    .calc-hint {
+      font-size: 0.74rem; color: var(--muted); background: var(--brand-soft);
+      border: 1px solid rgba(55, 77, 245, 0.25); border-radius: 8px; padding: 7px 10px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .market-filter-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .mk-pill {
+      background: var(--surface-2); color: var(--muted); border: 1px solid var(--border);
+      border-radius: 999px; padding: 4px 10px; font-size: 0.73rem; font-weight: 700; cursor: pointer;
+    }
+    .mk-pill:hover { color: var(--text); }
+    .mk-pill.active { background: var(--brand); color: #ffffff; border-color: var(--brand); }
+    .market-panel {
+      background: var(--surface-3); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 11px; min-width: 0;
+    }
+    .market-panel-head {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 7px; gap: 6px; flex-wrap: wrap;
+    }
+    .market-panel-title {
+      font-size: 0.74rem; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.04em; color: var(--text);
+    }
+    .market-panel-sub { font-size: 0.72rem; color: var(--muted); }
+    .mini-table-wrap { width: 100%; overflow-x: auto; }
+    .val-table { width: 100%; border-collapse: collapse; font-size: 0.73rem; font-variant-numeric: tabular-nums; }
+    .val-table th, .val-table td { padding: 5px 3px; border-bottom: 1px solid var(--border-soft); text-align: right; white-space: nowrap; }
+    .val-table th:first-child, .val-table td:first-child { text-align: left; white-space: normal; }
+    .val-table th { font-size: 0.64rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.02em; }
+    .val-table tr:last-child td { border-bottom: none; }
+    .odds-input {
+      width: 50px; padding: 2px 4px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font-size: 0.73rem; font-weight: 600; text-align: right;
+    }
+    .odds-input:focus { outline: 2px solid var(--brand); border-color: transparent; }
+    .odds-input.from-api { border-color: rgba(55, 77, 245, 0.48); background: var(--brand-soft); }
+    .sub-team-block { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border-strong); }
+    .sub-team-block:first-of-type { margin-top: 0; padding-top: 0; border-top: none; }
+    .ev-pos { color: var(--green-text); font-weight: 700; }
+    .ev-watch { color: var(--amber-text); font-weight: 600; }
+    .ev-neg { color: var(--muted); }
+
+    /* Context & Medical inside Detail (Idéntico a Fútbol) */
+    .brief-box {
+      background: var(--surface-3); border: 1px solid var(--border); border-left: 3px solid var(--brand);
+      border-radius: 9px; padding: 11px 12px; font-size: 0.81rem;
+    }
+    .brief-box h4 { margin: 0 0 6px; font-size: 0.84rem; color: var(--text); }
+    .med-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+    .sofa-grid.detail-expanded .med-grid { grid-template-columns: 1fr 1fr; }
+    .med-col { background: var(--surface-3); border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; }
+    .med-col h5 { margin: 0 0 7px; font-size: 0.73rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .med-item {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+      font-size: 0.78rem; padding: 5px 0; border-bottom: 1px dashed var(--border-soft);
+    }
+    .med-item:last-child { border-bottom: none; }
+    .med-pct-pill { font-size: 0.68rem; font-weight: 800; padding: 1px 6px; border-radius: 4px; flex-shrink: 0; }
+    .med-pct-0 { background: var(--red-soft); color: var(--red-text); }
+    .med-pct-mid { background: var(--amber-soft); color: var(--amber-text); }
+    .med-pct-hi { background: var(--brand-soft); color: var(--brand-text); }
+
+    /* Picks Workspace (Idéntico a Fútbol: Rail Izquierdo + Feed por Partido) */
+    .picks-workspace { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 16px; align-items: start; }
+    .picks-feed-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .picks-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 2px 0 4px; }
+    .picks-toolbar-right { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-left: auto; }
+    .live-ctrl-btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 8px;
+      background: var(--surface); border: 1px solid var(--border); color: var(--text-2);
+      font-size: 0.76rem; font-weight: 700; cursor: pointer;
+    }
+    .live-ctrl-btn.active { background: var(--red-soft); border-color: rgba(239, 68, 68, 0.45); color: var(--red-text); }
+    .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .live-ctrl-btn.active .live-dot { background: var(--red); }
+    .radar-compact-filters { display: none; gap: 8px; flex-wrap: wrap; width: 100%; }
+    .league-select {
+      padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 0.8rem; font-weight: 600;
+    }
+    .picks-leagues-list { display: flex; flex-direction: column; gap: 22px; }
+    .picks-league-group { background: transparent; border: none; }
+    .picks-league-head {
+      width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 2px 2px 9px; background: transparent; border: none; color: var(--text); cursor: pointer; text-align: left;
+    }
+    .picks-league-head:hover .league-head-name { color: var(--brand-text); }
+    .league-head-name { font-size: 0.9rem; font-weight: 800; color: var(--text); }
+    .league-chevron { color: var(--muted); transition: transform 0.18s ease; }
+    .picks-league-group.collapsed .league-chevron { transform: rotate(-90deg); }
+    .picks-league-group.collapsed .picks-league-body { display: none; }
+    .picks-league-body { padding: 0; display: flex; flex-direction: column; gap: 10px; }
+    .picks-match-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      overflow: hidden; transition: border-color 0.14s ease;
+    }
+    .picks-match-card:hover { border-color: var(--border-strong); }
+    .pm-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 14px; background: transparent; border-bottom: 1px solid var(--border-soft);
+    }
+    .picks-match-card.collapsed .pm-head { border-bottom-color: transparent; }
+    .picks-match-card.collapsed .pm-picks-list, .picks-match-card.collapsed .pm-context-drawer { display: none; }
+    .picks-match-card.collapsed .pm-chevron { transform: rotate(-90deg); }
+    .pm-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; flex-wrap: wrap; }
+    .pm-kickoff-txt { font-size: 0.76rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+    .pm-match-btn {
+      display: inline-flex; align-items: center; gap: 7px; background: transparent; border: none; padding: 0;
+      color: var(--text); font-size: 0.89rem; font-weight: 700; cursor: pointer; text-align: left; min-width: 0;
+    }
+    .pm-match-btn:hover { color: var(--brand-text); }
+    .ticket-crest-pair { display: inline-flex; align-items: center; }
+    .ticket-crest-pair img { width: 20px; height: 20px; object-fit: contain; }
+    .ticket-crest-pair img + img { margin-left: -4px; }
+    .pm-match-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pm-jump-hint { font-size: 0.74rem; font-weight: 700; color: var(--muted); flex-shrink: 0; opacity: 0; transition: opacity 0.12s; }
+    .picks-match-card:hover .pm-jump-hint { opacity: 0.8; }
+    .pm-head-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .pm-live-score { font-size: 0.78rem; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+    .pm-collapse-btn {
+      width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 6px; background: transparent; border: none; color: var(--muted); cursor: pointer;
+    }
+    .pm-collapse-btn:hover { background: var(--surface-hover); color: var(--text); }
+    .pm-chevron { transition: transform 0.16s ease; }
+    .pm-picks-list { display: flex; flex-direction: column; }
+    .pm-pick-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto 72px 84px; align-items: center; gap: 12px;
+      padding: 10px 14px; border-bottom: 1px solid var(--border-soft); border-left: 3px solid transparent;
+      transition: background-color 0.12s ease;
+    }
+    .pm-pick-row:last-child { border-bottom: none; }
+    .pm-pick-row:hover { background: var(--surface-hover); }
+    .pm-pick-row.is-won { border-left-color: var(--green); }
+    .pm-pick-row.is-lost { border-left-color: var(--red); }
+    .pm-pick-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .pm-sel-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+    .pm-star { color: var(--amber); font-size: 0.8rem; flex-shrink: 0; line-height: 1; }
+    .pm-sel-title { font-size: 0.88rem; font-weight: 700; color: var(--text); line-height: 1.3; overflow-wrap: anywhere; }
+    .pm-sel-title.is-sec { font-weight: 600; }
+    .pm-sel-sub { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.71rem; color: var(--muted); line-height: 1.2; }
+    .pm-pick-metrics { display: grid; grid-template-columns: 52px 138px; align-items: center; gap: 10px; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+    .pm-m-prob { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text); white-space: nowrap; }
+    .pm-m-prob.prob-high .prob-dot { background: var(--green); }
+    .pm-m-prob.prob-mid .prob-dot { background: var(--amber); }
+    .pm-m-prob.prob-low .prob-dot { background: var(--muted); }
+    .pm-m-odds { display: inline-flex; align-items: baseline; gap: 5px; color: var(--text); white-space: nowrap; }
+    .fair-sub { font-size: 0.69rem; color: var(--muted); font-weight: 500; }
+    .pm-stake-clean { font-size: 0.8rem; font-weight: 700; color: var(--brand-text); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .pm-pick-right { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-shrink: 0; }
+    .pm-status-label { font-size: 0.74rem; font-weight: 600; white-space: nowrap; text-align: right; }
+    .pm-status-label.is-won { color: var(--green-text); font-weight: 700; }
+    .pm-status-label.is-lost { color: var(--red-text); font-weight: 700; }
+    .pm-status-label.is-void { color: var(--muted); }
+    .pm-status-label.is-pending { color: var(--muted); opacity: 0.78; font-weight: 500; }
+    .pm-context-drawer { border-top: 1px solid var(--border-soft); }
+    .pm-context-summary {
+      list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 7px 14px; font-size: 0.73rem; font-weight: 600; color: var(--muted); cursor: pointer;
+    }
+    .pm-context-summary::-webkit-details-marker { display: none; }
+    .pm-context-summary:hover { background: var(--surface-hover); color: var(--text); }
+    .pm-context-inj-note { color: var(--amber-text); font-weight: 600; }
+    .pm-context-body { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 0.77rem; color: var(--text-2); }
+    .pm-ctx-lbl { font-size: 0.67rem; font-weight: 800; text-transform: uppercase; color: var(--muted); }
+    .pm-ctx-inj-list { margin: 4px 0 0; padding-left: 16px; }
+    .pm-ctx-foot { display: flex; justify-content: space-between; align-items: center; padding-top: 6px; border-top: 1px dashed var(--border-soft); }
+    .picks-mini-link { background: transparent; border: none; color: var(--brand-text); font-size: 0.73rem; font-weight: 700; cursor: pointer; padding: 2px 4px; border-radius: 5px; }
+    .picks-mini-link:hover { background: var(--brand-soft); }
+    .parlay-suggest-panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+    .parlay-suggest-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .parlay-suggest-head h3 { margin: 0; font-size: 0.9rem; display: flex; align-items: center; gap: 6px; }
+    .parlay-suggest-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+
+    /* Detail Panel */
+    .detail-header {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 14px;
+    }
+    .detail-team { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+    .detail-team-name { font-weight: 800; font-size: 0.96rem; }
+    .detail-center { text-align: center; }
+    .proj-score { font-size: 1.45rem; font-weight: 800; letter-spacing: -0.02em; }
+    .proj-meta { font-size: 0.76rem; color: var(--muted); margin-top: 2px; }
+
+    .markets-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .mkt-card { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; }
+    .mkt-title { font-size: 0.76rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .mkt-row {
+      display: grid; grid-template-columns: 1fr auto auto auto; align-items: center; gap: 10px;
+      padding: 6px 0; border-top: 1px solid var(--border-soft); font-size: 0.84rem;
+    }
+    .mkt-row:first-of-type { border-top: none; }
+    .mkt-val { font-weight: 700; }
+    .mkt-sub { font-size: 0.76rem; color: var(--muted); }
+
+    /* Minimalist Picks Grid */
+    .picks-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .pick-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+      padding: 12px 14px; border-left: 3px solid transparent;
+    }
+    .pick-card.status-won { border-left-color: var(--green); }
+    .pick-card.status-lost { border-left-color: var(--red); }
+    .pick-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.78rem; color: var(--muted); }
+    .pick-match { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--text); font-size: 0.85rem; }
+    .pick-line {
+      display: grid; grid-template-columns: 1fr auto auto auto auto; align-items: center; gap: 10px;
+      font-size: 0.84rem;
+    }
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+    .dot.high { background: var(--green); }
+    .dot.mid { background: var(--amber); }
+    .dot.low { background: var(--muted); }
+    .stake-badge { font-weight: 700; font-size: 0.78rem; padding: 2px 8px; border-radius: 6px; background: var(--surface-2); color: var(--text); }
+    .status-pill { font-size: 0.73rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+    .status-pill.won { background: var(--green-soft); color: var(--green-text); }
+    .status-pill.lost { background: var(--red-soft); color: var(--red-text); }
+    .status-pill.void { background: var(--amber-soft); color: var(--amber-text); }
+    .status-pill.pending { background: var(--surface-2); color: var(--muted); }
+
+    /* Simulator & Context details */
+    details.subtle-box {
+      margin-top: 10px; background: var(--surface-3); border: 1px solid var(--border);
+      border-radius: var(--radius-sm); padding: 10px 12px;
+    }
+    details.subtle-box summary { cursor: pointer; font-weight: 700; font-size: 0.82rem; color: var(--text-2); }
+    .sim-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+    .sim-controls select, .sim-controls input {
+      padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: var(--surface); color: var(--text); font-size: 0.83rem;
+    }
+    .sim-result { margin-top: 8px; font-size: 0.84rem; font-weight: 600; color: var(--brand-text); }
+    .inj-list { margin: 8px 0 0; padding-left: 18px; font-size: 0.8rem; color: var(--text-2); }
+
+    /* Combinador */
+    .combo-layout { display: grid; grid-template-columns: 1fr 380px; gap: 16px; align-items: start; }
+    .combo-match-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 10px; }
+    .leg-btn-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .leg-btn {
+      padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: var(--surface-2); color: var(--text); font-size: 0.78rem; font-weight: 600; cursor: pointer;
+    }
+    .leg-btn.selected { background: var(--brand); border-color: var(--brand); color: #ffffff; }
+    .ticket-box { position: sticky; top: 112px; }
+    .ticket-leg {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 0; border-bottom: 1px solid var(--border-soft); font-size: 0.82rem;
+    }
+    .btn-primary {
+      width: 100%; padding: 9px 12px; border-radius: 8px; border: none;
+      background: var(--brand); color: #fff; font-weight: 700; font-size: 0.83rem; cursor: pointer; margin-top: 10px;
+    }
+    .btn-ghost {
+      padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+      background: transparent; color: var(--muted); font-size: 0.75rem; cursor: pointer;
+    }
+
+    /* Performance */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi-box { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 14px; }
+    .kpi-label { font-size: 0.74rem; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+    .kpi-value { font-size: 1.45rem; font-weight: 800; margin-top: 4px; }
+    .pos { color: var(--green-text); }
+    .neg { color: var(--red-text); }
+
+    table.clean-table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    table.clean-table th, table.clean-table td { padding: 9px 10px; border-bottom: 1px solid var(--border-soft); text-align: left; }
+    table.clean-table th { font-size: 0.73rem; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+
+    .empty-state { text-align: center; padding: 36px 16px; color: var(--muted); font-size: 0.9rem; }
+
+    @media (max-width: 1120px) {
+      .sofa-grid { grid-template-columns: minmax(320px, 1fr) minmax(380px, 470px); }
+      .sofa-grid.detail-closed { grid-template-columns: 1fr; }
+      .picks-workspace { grid-template-columns: 1fr; }
+      .radar-compact-filters { display: flex; }
+      .left-rail { display: none; }
+      .compact-filter-bar { display: flex; }
+    }
+    @media (max-width: 980px) {
+      .topbar-inner { grid-template-columns: 1fr auto; }
+      .search-wrap { grid-column: 1 / -1; order: 3; }
+      .sofa-grid, .picks-grid, .combo-layout, .markets-grid, .snapshot-grid, .parlay-suggest-grid { grid-template-columns: 1fr; }
+      .pm-pick-row { grid-template-columns: 1fr auto; }
+      .pm-pick-metrics { grid-template-columns: auto auto; }
+      .detail-pane { position: static; max-height: none; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  {% macro render_val_rows(rows) %}
+    {% for r in rows %}
+    <tr class="val-row" data-model-prob="{{ '%.6f'|format(r.model_prob) }}" data-pair-id="{{ r.pair_id|default('g0') }}">
+      <td><strong>{{ r.selection_label }}</strong></td>
+      <td>{{ "%.1f"|format(r.model_prob * 100) }}%</td>
+      <td style="color:var(--brand-text);">{{ "%.2f"|format(r.fair_odds) if r.fair_odds else "—" }}</td>
+      <td>
+        <input type="number" step="0.01" min="1.01" max="100"
+               class="odds-input {% if r.market_odds %}from-api{% endif %}"
+               value="{{ '%.2f'|format(r.market_odds) if r.market_odds else '' }}"
+               placeholder="—" />
+      </td>
+      <td class="cell-mfair">{{ "%.1f"|format(r.market_fair_prob * 100) ~ "%" if r.market_fair_prob is not none else "—" }}</td>
+      <td class="cell-edge">{% if r.edge is not none %}{{ "%+.1f"|format(r.edge * 100) }}%{% else %}—{% endif %}</td>
+      <td class="cell-ev {% if r.verdict == 'VALUE' %}ev-pos{% elif r.verdict == 'WATCH' %}ev-watch{% else %}ev-neg{% endif %}">
+        {% if r.ev is not none %}{{ "%+.1f"|format(r.ev * 100) }}%{% else %}—{% endif %}
+      </td>
+      <td class="cell-badge">
+        {% if r.verdict == 'VALUE' %}<span class="badge ok">VALOR</span>
+        {% elif r.verdict == 'WATCH' %}<span class="badge warn">OBSER.</span>
+        {% elif r.verdict == 'NO_VALUE' %}<span class="badge muted">NO</span>
+        {% else %}<span class="badge muted">—</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  {% endmacro %}
+
+  {% macro table_head(first_col='Selección') %}
+    <thead>
+      <tr>
+        <th>{{ first_col }}</th>
+        <th>Mod.</th>
+        <th>Justa</th>
+        <th>Cuota</th>
+        <th>Merc.</th>
+        <th>Edge</th>
+        <th>EV</th>
+        <th>Señal</th>
+      </tr>
+    </thead>
+  {% endmacro %}
+
+  <div class="app-header-wrap">
+    <header class="app-topbar">
+      <div class="topbar-inner">
+        <div class="brand-lockup">
+          <div class="brand-icon" aria-hidden="true">
+            <img id="nba-brand-logo" src="{{ nba_logo_dark }}" data-light="{{ nba_logo_light }}" data-dark="{{ nba_logo_dark }}" alt="NBA" />
+          </div>
+          <div>
+            <div class="brand-title">Sports AI Lab</div>
+            <div class="brand-sub">Análisis Deportivo · NBA</div>
+          </div>
+        </div>
+
+        <div class="search-wrap">
+          <input type="search" id="search-box" class="search-input" placeholder="Buscar franquicia NBA o jugador lesionado..." autocomplete="off" />
+        </div>
+
+        <div class="topbar-actions">
+          <span class="updated-chip" title="Actualizado UTC: {{ generated_at_utc }}">Actualizado: {{ generated_at_bogota }}</span>
+          <button type="button" id="theme-toggle-btn" class="icon-action-btn" title="Cambiar tema">
+            <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
+            <span id="theme-toggle-label">Claro</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-subnav">
+      <div class="subnav-inner">
+        <div class="sport-strip" aria-label="Deportes">
+          <a href="index.html" class="sport-pill">⚽ Fútbol</a>
+          <span class="sport-pill active">🏀 NBA</span>
+          <span class="sport-pill" aria-disabled="true">🎾 Tenis <span class="sport-soon">Pronto</span></span>
+        </div>
+
+        <nav class="nav-tabs" role="tablist" aria-label="Vistas NBA">
+          <button type="button" class="tab-btn active" data-tab="matches" role="tab" aria-selected="true">Partidos</button>
+          <button type="button" class="tab-btn" data-tab="picks" role="tab" aria-selected="false">Picks</button>
+          <button type="button" class="tab-btn" data-tab="combos" role="tab" aria-selected="false">Combinador</button>
+          <button type="button" class="tab-btn" data-tab="perf" role="tab" aria-selected="false">Rendimiento</button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <main class="app-main">
+    {% set default_date = today_str if (kpis.today_picks_count|default(0) > 0 and kpis.today_matches|default(0) > 0) else 'all' %}
+    <!-- ==================== TAB 1: PARTIDOS ==================== -->
+    <section id="tab-matches" class="tab-panel">
+      <!-- Barra compacta para Tablet/Móvil (idéntica a Fútbol) -->
+      <div class="compact-filter-bar">
+        <div class="date-scroll-strip" id="mobile-date-filters">
+          <button type="button" class="date-chip-btn {% if default_date == 'all' %}active{% endif %}" data-date="all">
+            Todos
+          </button>
+          {% for ds in dates_summary %}
+          <button type="button" class="date-chip-btn {% if default_date == ds.iso %}active{% endif %}" data-date="{{ ds.iso }}">
+            {{ ds.display_label }}
+          </button>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if matches %}
+      <div class="sofa-grid" id="matches-sofa-grid">
+        <!-- COLUMNA 1: RAIL IZQUIERDO DE CALENDARIO Y COMPETICIONES (IDÉNTICO A FÚTBOL) -->
+        <aside class="left-rail" aria-label="Filtros de calendario y competiciones">
+          <div class="rail-card">
+            <div class="rail-title">
+              <span>Calendario</span>
+            </div>
+            <div class="rail-list" id="rail-date-filters">
+              <button type="button" class="rail-item {% if default_date == 'all' %}active{% endif %}" data-date="all">
+                <span class="rail-item-left"><span class="rail-item-label">Próximos {{ days_ahead|default(7) }} días</span></span>
+              </button>
+              {% for ds in dates_summary %}
+              <button type="button" class="rail-item {% if default_date == ds.iso %}active{% endif %}" data-date="{{ ds.iso }}">
+                <span class="rail-item-left">
+                  <span class="rail-item-label">{{ ds.display_label }}</span>
+                </span>
+                {% if ds.picks_count|default(0) > 0 %}<span class="rail-item-right"><span class="pick-dot" title="Con picks disponibles"></span></span>{% endif %}
+              </button>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="rail-card">
+            <div class="rail-title">
+              <span>Competiciones</span>
+            </div>
+            <div class="rail-list">
+              <button type="button" class="rail-item active">
+                <span class="rail-item-left">
+                  <img class="team-logo nba-theme-logo" src="{{ nba_logo_dark }}" data-light="{{ nba_logo_light }}" data-dark="{{ nba_logo_dark }}" alt="" />
+                  <span class="rail-item-label">NBA</span>
+                </span>
+                {% if active_picks %}<span class="rail-item-right"><span class="pick-dot" title="Con picks disponibles"></span></span>{% endif %}
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- COLUMNA 2: FEED CENTRAL DE PARTIDOS (IDÉNTICO A FÚTBOL) -->
+        <section class="center-feed" id="matches-feed" aria-label="Lista de partidos NBA">
+          <div class="feed-toolbar">
+            <div class="segmented-ctrl" role="group" aria-label="Formato de vista rápida">
+              <button type="button" class="seg-btn active" data-feed-mode="prob">% Prob.</button>
+              <button type="button" class="seg-btn" data-feed-mode="fair">Cuota justa</button>
+            </div>
+            <span class="mkt-sub">Clic en cualquier partido para abrir su análisis</span>
+          </div>
+
+          <div class="league-group" id="nba-league-group">
+            <button type="button" class="league-group-head" id="nba-league-toggle" aria-expanded="true">
+              <div class="league-head-left">
+                <img class="league-head-logo nba-theme-logo" src="{{ nba_logo_dark }}" data-light="{{ nba_logo_light }}" data-dark="{{ nba_logo_dark }}" alt="" />
+                <div class="league-head-titles">
+                  <span class="league-head-name-main">NBA</span>
+                  <span class="league-head-country">🇺🇸 Estados Unidos</span>
+                </div>
+              </div>
+              <div class="league-head-right">
+                <span class="sofa-count-pill num" id="nba-sofa-count-pill">
+                  <span class="live-cnt hidden" id="nba-live-cnt">0</span><span class="live-sep hidden" id="nba-live-sep">/</span><span id="nba-vis-cnt">{{ matches|length }}</span>
+                </span>
+                <span class="sofa-chev-circle" aria-hidden="true">
+                  <svg class="sofa-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="18 15 12 9 6 15"></polyline>
+                  </svg>
+                </span>
+              </div>
+            </button>
+
+            <div class="match-list" id="match-list">
+              {% for m in matches %}
+              {% set is_fin = (m.status == 'finished' and m.home_score is not none and m.away_score is not none) %}
+              <div class="match-row {% if loop.first %}active{% endif %}"
+                   data-event-id="{{ m.event_id }}"
+                   data-espn-id="{{ m.espn_id }}"
+                   data-date="{{ m.event_date }}"
+                   data-title="{{ m.away_name }} @ {{ m.home_name }}"
+                   data-search="{{ (m.home_name ~ ' ' ~ m.away_name ~ ' ' ~ m.home_short ~ ' ' ~ m.away_short ~ ' ' ~ m.home_abbr ~ ' ' ~ m.away_abbr)|lower }}">
+                <div class="row-time-col num">
+                  <span class="sofa-ko">{{ m.kickoff_cot }}</span>
+                  <span class="sofa-st" data-sofa-st="{{ m.espn_id }}">
+                    {% if is_fin %}FT{% elif m.event_date == today_str %}-{% else %}{{ m.short_date }}{% endif %}
+                  </span>
+                </div>
+
+                <div class="row-teams-col">
+                  <div class="team-line {% if is_fin and m.away_score > m.home_score %}is-winner{% elif is_fin and m.away_score < m.home_score %}is-loser{% endif %}" data-team-line="away" data-espn-row="{{ m.espn_id }}">
+                    {% if m.away_logo %}<img class="team-logo" src="{{ m.away_logo }}" alt="" loading="lazy" />{% endif %}
+                    <span class="team-name-txt" title="{{ m.away_name }}">{{ m.away_short }}</span>
+                  </div>
+                  <div class="team-line {% if is_fin and m.home_score > m.away_score %}is-winner{% elif is_fin and m.home_score < m.away_score %}is-loser{% endif %}" data-team-line="home" data-espn-row="{{ m.espn_id }}">
+                    {% if m.home_logo %}<img class="team-logo" src="{{ m.home_logo }}" alt="" loading="lazy" />{% endif %}
+                    <span class="team-name-txt" title="{{ m.home_name }}"><span class="at-prefix">@</span> {{ m.home_short }}</span>
+                  </div>
+                </div>
+
+                <div class="row-right-col num">
+                  <!-- Estado 1: Pre-partido (Probabilidad / Cuota justa + Total O/U) -->
+                  <div class="sofa-pre-grid {% if is_fin %}hidden{% endif %}" data-sofa-pre="{{ m.espn_id }}">
+                    <div class="sofa-pre-probs">
+                      {% if m.has_prediction %}
+                      <span class="row-cell {% if m.winner.p_away > 50 %}fav{% endif %}"
+                            data-prob="{{ '%.0f'|format(m.winner.p_away) }}%"
+                            data-fair="{{ '%.2f'|format(m.winner.fair_away) if m.winner.fair_away else '—' }}">{{ "%.0f"|format(m.winner.p_away) }}%</span>
+                      <span class="row-cell {% if m.winner.p_home >= 50 %}fav{% endif %}"
+                            data-prob="{{ '%.0f'|format(m.winner.p_home) }}%"
+                            data-fair="{{ '%.2f'|format(m.winner.fair_home) if m.winner.fair_home else '—' }}">{{ "%.0f"|format(m.winner.p_home) }}%</span>
+                      {% else %}
+                      <span class="row-cell" data-prob="—" data-fair="—">—</span>
+                      <span class="row-cell" data-prob="—" data-fair="—">—</span>
+                      {% endif %}
+                    </div>
+                    <div class="sofa-ou-chip" title="Línea Total de Puntos">
+                      <span class="sofa-ou-lbl">O/U</span>
+                      <span class="sofa-ou-val">{{ "%.1f"|format(m.total_points.line) if m.has_prediction else "—" }}</span>
+                    </div>
+                  </div>
+
+                  <!-- Estado 2: En vivo o Finalizado (Cuartos Q1-Q4 + Total estilo Sofascore) -->
+                  <div class="sofa-boxscore {% if not is_fin %}hidden{% endif %}" data-sofa-box="{{ m.espn_id }}">
+                    <div class="sofa-quarters">
+                      <div class="sofa-q-row" data-q-row="away"></div>
+                      <div class="sofa-q-row" data-q-row="home"></div>
+                    </div>
+                    <div class="sofa-totals">
+                      <div class="sofa-tot-cell {% if is_fin and m.away_score > m.home_score %}tot-win{% endif %}" data-tot-cell="away">{{ m.away_score if is_fin else '' }}</div>
+                      <div class="sofa-tot-cell {% if is_fin and m.home_score > m.away_score %}tot-win{% endif %}" data-tot-cell="home">{{ m.home_score if is_fin else '' }}</div>
+                    </div>
+                  </div>
+
+                  {% if m.picks %}<span class="sofa-pick-indicator" title="{{ m.picks|length }} pick(s) activo(s)"></span>{% endif %}
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+        </section>
+
+        <!-- COLUMNA 3: PANEL DERECHO STICKY — DETALLE DEL PARTIDO (IDÉNTICO A FÚTBOL) -->
+        <aside class="detail-pane" id="detail-pane" aria-label="Detalle del partido seleccionado">
+          <div class="detail-pane-topbar" id="detail-pane-topbar">
+            <div class="detail-topbar-left">
+              <button type="button" class="mobile-back-btn" id="mobile-detail-close">&larr; Partidos</button>
+              <span class="detail-topbar-title" id="detail-topbar-title">Análisis del Partido</span>
+            </div>
+            <div class="detail-topbar-actions">
+              <button type="button" class="detail-ctrl-btn" id="detail-expand-btn" title="Ver únicamente el análisis de este partido en pantalla completa">
+                <span id="detail-expand-ico" aria-hidden="true">⤢</span>
+                <span id="detail-expand-lbl">Ampliar</span>
+              </button>
+              <button type="button" class="detail-ctrl-btn close-btn" id="detail-close-btn" title="Cerrar detalle y ver solo la lista de partidos">
+                <span aria-hidden="true">✕</span>
+                <span>Cerrar</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="match-detail-host">
+          {% for m in matches %}
+          {% set vt = m.value_tables %}
+          <article class="match-detail {% if not loop.first %}hidden{% endif %}" data-detail-id="{{ m.event_id }}">
+            <!-- Hero del partido (Idéntico a Fútbol) -->
+            <div class="detail-hero">
+              <div class="detail-meta-row">
+                <div class="detail-meta-left">
+                  <img class="team-logo nba-theme-logo" src="{{ nba_logo_dark }}" data-light="{{ nba_logo_light }}" data-dark="{{ nba_logo_dark }}" alt="" />
+                  <span>NBA · {{ m.date_label }} · {{ m.kickoff_cot }} COT</span>
+                </div>
+                <div style="display:flex; gap:5px; flex-wrap:wrap;">
+                  {% if m.value_hits %}<span class="badge ok detail-val-count-badge">{{ m.value_hits|length }} VALOR</span>{% endif %}
+                  {% if m.has_high_injury %}<span class="badge danger">Baja clave</span>{% endif %}
+                </div>
+              </div>
+
+              <div class="detail-matchup">
+                <div class="hero-team">
+                  {% if m.home_logo %}<img class="team-logo-lg" src="{{ m.home_logo }}" alt="" />{% endif %}
+                  <span class="hero-team-name">{{ m.home_name }}</span>
+                  <span class="hero-team-sub">Local{% if m.elo_home %} · Elo {{ "%.0f"|format(m.elo_home) }}{% endif %}</span>
+                </div>
+
+                <div class="hero-center">
+                  <span class="hero-vs">VS</span>
+                  <span class="hero-xg-pill num" data-detail-score="{{ m.espn_id }}">
+                    {% if m.status == 'finished' and m.home_score is not none %}
+                      Final {{ m.home_score }} – {{ m.away_score }}
+                    {% elif m.has_prediction %}
+                      Proy {{ "%.1f"|format(m.home_points.expected) }} – {{ "%.1f"|format(m.away_points.expected) }}
+                    {% else %}
+                      Sin proyección previa
+                    {% endif %}
+                  </span>
+                </div>
+
+                <div class="hero-team">
+                  {% if m.away_logo %}<img class="team-logo-lg" src="{{ m.away_logo }}" alt="" />{% endif %}
+                  <span class="hero-team-name">{{ m.away_name }}</span>
+                  <span class="hero-team-sub">Visitante{% if m.elo_away %} · Elo {{ "%.0f"|format(m.elo_away) }}{% endif %}</span>
+                </div>
+              </div>
+
+              {% if m.has_prediction %}
+              <div class="prob-bar-wrap">
+                <div class="prob-bar">
+                  <div class="seg-home" style="width: {{ m.winner.p_home }}%"></div>
+                  <div class="seg-away" style="width: {{ m.winner.p_away }}%"></div>
+                </div>
+                <div class="prob-bar-labels num">
+                  <span><span class="prob-dot" style="background:var(--green);"></span>1 ({{ m.home_abbr }}): {{ "%.1f"|format(m.winner.p_home) }}%</span>
+                  <span><span class="prob-dot" style="background:#818cf8;"></span>2 ({{ m.away_abbr }}): {{ "%.1f"|format(m.winner.p_away) }}%</span>
+                </div>
+              </div>
+
+              <div class="top-scores-strip">
+                <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+                  <span style="color:var(--muted); font-weight:700;">Proyección:</span>
+                  <span class="score-chip num">Total {{ "%.1f"|format(m.total_points.expected) }} pts</span>
+                  <span class="score-chip num">Spread {{ "%+.1f"|format(m.spread.fair_home_line) }}</span>
+                </div>
+                <button type="button" class="pill-btn open-combo-match-btn" data-combo-event="{{ m.event_id }}">
+                  Combinar partido &rarr;
+                </button>
+              </div>
+              {% endif %}
+            </div>
+
+            <!-- Sub-pestañas internas del partido (Resumen / 4 Mercados / Novedades) -->
+            <div class="detail-tabs" role="tablist">
+              <button type="button" class="detail-tab-btn active" data-dtab="summary" role="tab">
+                Resumen{% if m.picks %} <span class="dtab-badge">{{ m.picks|length }}</span>{% endif %}
+              </button>
+              <button type="button" class="detail-tab-btn" data-dtab="markets" role="tab">
+                4 Mercados{% if m.value_hits %} <span class="dtab-badge">{{ m.value_hits|length }}</span>{% endif %}
+              </button>
+              <button type="button" class="detail-tab-btn" data-dtab="context" role="tab">
+                Novedades{% if m.total_med_players > 0 %} <span class="dtab-badge">{{ m.total_med_players }}</span>{% endif %}
+              </button>
+            </div>
+
+            <div class="detail-pane-body">
+              <!-- SUB-TAB 1: RESUMEN Y PICKS (ESTRUCTURA IDÉNTICA A FÚTBOL) -->
+              <div class="detail-subpanel active" data-dpanel="summary">
+                {% if m.has_prediction %}
+                  {% if m.principal_pick %}
+                  {% set pp = m.principal_pick %}
+                  <div class="picks-box">
+                    <div class="picks-box-head">
+                      <span>Picks del Partido</span>
+                    </div>
+
+                    <div class="pick-principal-card">
+                      <div class="pick-principal-left">
+                        <div class="pick-principal-badges">
+                          <span class="badge principal">★ PICK PRINCIPAL</span>
+                          <span class="badge ok">{{ pp.market_label }}</span>
+                        </div>
+                        <div class="pick-principal-title">{{ pp.selection_label }}</div>
+                        <div class="pick-principal-meta">
+                          Prob. {{ "%.0f"|format(pp.model_prob * 100) }}% · Cuota <strong>@{{ "%.2f"|format(pp.market_odds) }}</strong>
+                        </div>
+                      </div>
+                      <div class="stake-hero">
+                        <span class="stake-hero-val">Stake {{ pp.stake_int }}</span>
+                        <span class="stake-hero-sub">{{ pp.stake_int }}% del bank</span>
+                      </div>
+                    </div>
+
+                    {% if m.secondary_picks %}
+                    <div>
+                      <div class="pick-secondary-heading">Picks Secundarios ({{ m.secondary_picks|length }})</div>
+                      <div class="pick-list">
+                        {% for pk in m.secondary_picks %}
+                        <div class="pick-row">
+                          <div class="pick-row-left">
+                            <span class="badge secondary">Secundario #{{ pk.pick_rank }}</span>
+                            <span class="badge ok">{{ pk.market_label }}</span>
+                            <strong>{{ pk.selection_label }}</strong>
+                            <span style="color:var(--muted); font-size:0.75rem;">{{ "%.1f"|format(pk.model_prob * 100) }}% @ {{ "%.2f"|format(pk.market_odds) }}</span>
+                          </div>
+                          <div class="pick-row-right">
+                            <span class="stake-pill">Stake {{ pk.stake_int }}</span>
+                          </div>
+                        </div>
+                        {% endfor %}
+                      </div>
+                    </div>
+                    {% endif %}
+                  </div>
+                  {% else %}
+                  <div class="no-bet-box">
+                    <div>
+                      <strong style="color:var(--text);">NO BET (0 u)</strong> — Ningún mercado del partido supera simultáneamente nuestros filtros de probabilidad y valor.
+                    </div>
+                    {% if m.most_probable %}
+                    <div>
+                      Lectura más probable (sin stake): <strong style="color:var(--brand-text);">{{ m.most_probable.selection_label }}</strong> ({{ "%.1f"|format(m.most_probable.model_prob * 100) }}%)
+                    </div>
+                    {% endif %}
+                  </div>
+                  {% endif %}
+
+                  <!-- Tarjetas visuales de proyección rápida (Idénticas a Fútbol) -->
+                  {% set pts_sum = (m.home_points.expected + m.away_points.expected) if (m.home_points.expected + m.away_points.expected) > 0 else 1.0 %}
+                  <div class="snapshot-grid">
+                    <div class="snap-card">
+                      <div class="snap-title">
+                        <span>Proyección de Puntos</span>
+                        <strong style="color:var(--brand-text);">{{ "%.1f"|format(m.total_points.expected) }} pts</strong>
+                      </div>
+                      <div class="stat-meter-row">
+                        <div class="stat-meter-labels">
+                          <span>{{ m.home_abbr }} {{ "%.1f"|format(m.home_points.expected) }}</span>
+                          <span>{{ "%.1f"|format(m.away_points.expected) }} {{ m.away_abbr }}</span>
+                        </div>
+                        <div class="meter-track">
+                          <div class="meter-fill-green" style="width: {{ ((m.home_points.expected / pts_sum) * 100)|round(1) }}%"></div>
+                          <div class="meter-fill-indigo" style="width: {{ ((m.away_points.expected / pts_sum) * 100)|round(1) }}%"></div>
+                        </div>
+                      </div>
+                      <div class="stat-meter-row">
+                        <div class="stat-meter-labels">
+                          <span>Más de {{ "%.1f"|format(m.total_points.line) }} pts</span>
+                          <strong>{{ "%.1f"|format(m.total_points.p_over) }}%</strong>
+                        </div>
+                        <div class="meter-track">
+                          <div class="meter-fill-brand" style="width: {{ m.total_points.p_over }}%"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="snap-card">
+                      <div class="snap-title">
+                        <span>Hándicap y Ganador</span>
+                        <strong style="color:var(--brand-text);">{{ "%+.1f"|format(m.spread.line) }}</strong>
+                      </div>
+                      <div class="stat-meter-row">
+                        <div class="stat-meter-labels">
+                          <span>{{ m.home_abbr }} {{ "%+.1f"|format(m.spread.line) }} ({{ "%.0f"|format(m.spread.p_home) }}%)</span>
+                          <span>{{ "%.0f"|format(m.spread.p_away) }}% {{ m.away_abbr }}</span>
+                        </div>
+                        <div class="meter-track">
+                          <div class="meter-fill-amber" style="width: {{ m.spread.p_home }}%"></div>
+                          <div class="meter-fill-indigo" style="width: {{ m.spread.p_away }}%"></div>
+                        </div>
+                      </div>
+                      <div class="stat-meter-row">
+                        <div class="stat-meter-labels">
+                          <span>ML {{ m.home_abbr }} {{ "%.0f"|format(m.winner.p_home) }}%</span>
+                          <span>{{ "%.0f"|format(m.winner.p_away) }}% {{ m.away_abbr }}</span>
+                        </div>
+                        <div class="meter-track">
+                          <div class="meter-fill-green" style="width: {{ m.winner.p_home }}%"></div>
+                          <div class="meter-fill-indigo" style="width: {{ m.winner.p_away }}%"></div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {% if m.context.brief %}
+                  <div class="brief-box">
+                    <h4>Resumen Pre-Partido</h4>
+                    <div>{{ m.context.brief.summary }}</div>
+                  </div>
+                  {% endif %}
+
+                  <div class="detail-jump-row">
+                    <button type="button" class="soft-action-btn jump-detail-tab" data-target-dtab="markets">
+                      Ver 4 Mercados y Calculadora &rarr;
+                    </button>
+                    <button type="button" class="soft-action-btn jump-detail-tab" data-target-dtab="context">
+                      Novedades y Bajas ({{ m.total_med_players }}) &rarr;
+                    </button>
+                  </div>
+                {% else %}
+                  <div class="empty-state" style="padding:24px 12px;">Partido iniciado antes de la corrida del modelo. Por rigor anti-fuga no se generan predicciones retroactivas.</div>
+                {% endif %}
+              </div>
+
+              <!-- SUB-TAB 2: 4 MERCADOS + CALCULADORA INTERACTIVA (IDÉNTICA A FÚTBOL) -->
+              <div class="detail-subpanel" data-dpanel="markets">
+                {% if m.has_prediction %}
+                <div class="calc-hint">
+                  <span>Edita cualquier casilla de <strong>Cuota</strong> para recalcular Edge y EV al instante (VALOR &ge; +{{ value_thresholds.min_ev_pct }}% EV).</span>
+                </div>
+
+                <div class="market-filter-pills" role="group" aria-label="Filtrar mercado en detalle">
+                  <button type="button" class="mk-pill active" data-mk-filter="all">Todos (4)</button>
+                  <button type="button" class="mk-pill" data-mk-filter="winner">Ganador</button>
+                  <button type="button" class="mk-pill" data-mk-filter="spread">Hándicap</button>
+                  <button type="button" class="mk-pill" data-mk-filter="total_points">Totales</button>
+                  <button type="button" class="mk-pill" data-mk-filter="team_points">Por Equipo</button>
+                </div>
+
+                {% if vt.get('winner') %}
+                <div class="market-panel" data-mk-block="winner">
+                  <div class="market-panel-head">
+                    <span class="market-panel-title">1. Ganador (Moneyline)</span>
+                    <span class="market-panel-sub">
+                      {% if vt['winner'].vig is not none %}Margen: {{ "%.1f"|format(vt['winner'].vig * 100) }}%{% else %}Editable{% endif %}
+                    </span>
+                  </div>
+                  <div class="mini-table-wrap">
+                    <table class="val-table" data-group-vig="1">
+                      {{ table_head('Selección') }}
+                      <tbody>{{ render_val_rows(vt['winner'].rows) }}</tbody>
+                    </table>
+                  </div>
+                </div>
+                {% endif %}
+
+                {% if vt.get('spread') %}
+                <div class="market-panel" data-mk-block="spread">
+                  <div class="market-panel-head">
+                    <span class="market-panel-title">2. Hándicap (Spread {{ "%+.1f"|format(m.spread.line) }})</span>
+                    <span class="market-panel-sub">
+                      {% if vt['spread'].vig is not none %}Margen: {{ "%.1f"|format(vt['spread'].vig * 100) }}%{% else %}Editable{% endif %}
+                    </span>
+                  </div>
+                  <div class="mini-table-wrap">
+                    <table class="val-table" data-group-vig="1">
+                      {{ table_head('Línea') }}
+                      <tbody>{{ render_val_rows(vt['spread'].rows) }}</tbody>
+                    </table>
+                  </div>
+                </div>
+                {% endif %}
+
+                {% if vt.get('total_points') %}
+                <div class="market-panel" data-mk-block="total_points">
+                  <div class="market-panel-head">
+                    <span class="market-panel-title">3. Puntos Totales ({{ "%.1f"|format(m.total_points.line) }})</span>
+                    <span class="badge accent">Esperados: {{ "%.1f"|format(vt['total_points'].expected) }}</span>
+                  </div>
+                  <div class="mini-table-wrap">
+                    <table class="val-table" data-group-vig="1">
+                      {{ table_head('Línea') }}
+                      <tbody>{{ render_val_rows(vt['total_points'].rows) }}</tbody>
+                    </table>
+                  </div>
+                </div>
+                {% endif %}
+
+                {% if vt.get('home_points') or vt.get('away_points') %}
+                <div class="market-panel" data-mk-block="team_points">
+                  <div class="market-panel-head">
+                    <span class="market-panel-title">4. Puntos por Equipo</span>
+                    <span class="market-panel-sub">Proyección individual</span>
+                  </div>
+                  {% if vt.get('home_points') %}
+                  <div class="sub-team-block">
+                    <div style="font-size:0.78rem; font-weight:700; color:var(--green-text); margin-bottom:5px;">
+                      Local · {{ m.home_name }} — Esperados: {{ "%.1f"|format(vt['home_points'].expected) }} pts
+                    </div>
+                    <div class="mini-table-wrap">
+                      <table class="val-table" data-group-vig="1">
+                        {{ table_head('Línea') }}
+                        <tbody>{{ render_val_rows(vt['home_points'].rows) }}</tbody>
+                      </table>
+                    </div>
+                  </div>
+                  {% endif %}
+                  {% if vt.get('away_points') %}
+                  <div class="sub-team-block">
+                    <div style="font-size:0.78rem; font-weight:700; color:#818cf8; margin-bottom:5px;">
+                      Visitante · {{ m.away_name }} — Esperados: {{ "%.1f"|format(vt['away_points'].expected) }} pts
+                    </div>
+                    <div class="mini-table-wrap">
+                      <table class="val-table" data-group-vig="1">
+                        {{ table_head('Línea') }}
+                        <tbody>{{ render_val_rows(vt['away_points'].rows) }}</tbody>
+                      </table>
+                    </div>
+                  </div>
+                  {% endif %}
+                </div>
+                {% endif %}
+
+                <details class="subtle-box">
+                  <summary>Simular otra línea de Hándicap o Puntos</summary>
+                  <div class="sim-controls"
+                       data-sim-mh="{{ m.dist.mu_home }}"
+                       data-sim-ma="{{ m.dist.mu_away }}"
+                       data-sim-sh="{{ m.dist.sigma_home }}"
+                       data-sim-sa="{{ m.dist.sigma_away }}"
+                       data-sim-rho="{{ m.dist.rho }}">
+                    <select class="sim-market">
+                      <option value="spread_home">{{ m.home_abbr }} Hándicap</option>
+                      <option value="total_over">Total Partido (Más de)</option>
+                      <option value="home_over">{{ m.home_abbr }} Puntos (Más de)</option>
+                      <option value="away_over">{{ m.away_abbr }} Puntos (Más de)</option>
+                    </select>
+                    <input type="number" step="0.5" class="sim-line" value="{{ m.spread.line }}" style="width:100px;" />
+                    <button type="button" class="chip sim-calc-btn">Calcular</button>
+                  </div>
+                  <div class="sim-result"></div>
+                </details>
+                {% else %}
+                <div class="empty-state" style="padding:24px 12px;">Partido iniciado antes de la corrida del modelo. Por rigor anti-fuga no se generan predicciones retroactivas.</div>
+                {% endif %}
+              </div>
+
+              <!-- SUB-TAB 3: NOVEDADES, BAJAS Y PARTE MÉDICO (IDÉNTICO A FÚTBOL) -->
+              <div class="detail-subpanel" data-dpanel="context">
+                {% if m.context.brief %}
+                <div class="brief-box">
+                  <h4>Resumen Pre-Partido</h4>
+                  <div>{{ m.context.brief.summary }}</div>
+                </div>
+                {% endif %}
+
+                {% if m.home_med_items or m.away_med_items %}
+                <div class="med-grid">
+                  <div class="med-col">
+                    <h5>Bajas y dudas · {{ m.home_name }}</h5>
+                    {% if m.home_med_items %}
+                      {% for it in m.home_med_items %}
+                      <div class="med-item">
+                        <div>
+                          <strong>{{ it.player }}</strong>{% if it.injury_detail %} <span class="mkt-sub">({{ it.injury_detail }})</span>{% endif %}
+                          {% if it.short_comment %}<div style="color:var(--muted); font-size:0.74rem;">{{ it.short_comment }}</div>{% endif %}
+                        </div>
+                        <span class="med-pct-pill {% if it.status_norm in ['out', 'suspension'] %}med-pct-0{% elif it.status_norm == 'doubtful' %}med-pct-mid{% else %}med-pct-hi{% endif %}">{{ it.status }}</span>
+                      </div>
+                      {% endfor %}
+                    {% else %}
+                      <div class="med-item" style="color:var(--muted);">Sin bajas reportadas</div>
+                    {% endif %}
+                  </div>
+
+                  <div class="med-col">
+                    <h5>Bajas y dudas · {{ m.away_name }}</h5>
+                    {% if m.away_med_items %}
+                      {% for it in m.away_med_items %}
+                      <div class="med-item">
+                        <div>
+                          <strong>{{ it.player }}</strong>{% if it.injury_detail %} <span class="mkt-sub">({{ it.injury_detail }})</span>{% endif %}
+                          {% if it.short_comment %}<div style="color:var(--muted); font-size:0.74rem;">{{ it.short_comment }}</div>{% endif %}
+                        </div>
+                        <span class="med-pct-pill {% if it.status_norm in ['out', 'suspension'] %}med-pct-0{% elif it.status_norm == 'doubtful' %}med-pct-mid{% else %}med-pct-hi{% endif %}">{{ it.status }}</span>
+                      </div>
+                      {% endfor %}
+                    {% else %}
+                      <div class="med-item" style="color:var(--muted);">Sin bajas reportadas</div>
+                    {% endif %}
+                  </div>
+                </div>
+                {% else %}
+                <div class="empty-state" style="padding:24px 12px;">Sin reportes de bajas o novedades confirmadas para este partido todavía.</div>
+                {% endif %}
+              </div>
+            </div>
+          </article>
+          {% endfor %}
+          </div>
+        </aside>
+      </div>
+      {% else %}
+      <div class="card empty-state">No hay partidos NBA programados con pronósticos sellados en este horizonte.</div>
+      {% endif %}
+    </section>
+
+    <!-- ==================== TAB 2: PICKS (ESTRUCTURA IDÉNTICA A FÚTBOL) ==================== -->
+    <section id="tab-picks" class="tab-panel hidden">
+      <div class="picks-workspace">
+        <!-- COLUMNA 1: RAIL IZQUIERDO (JORNADA + COMPETICIONES) -->
+        <aside class="left-rail" aria-label="Filtrar picks por jornada y competición">
+          <div class="rail-card">
+            <div class="rail-title">
+              <span>Jornada</span>
+            </div>
+            <div class="rail-list" id="radar-rail-date-filters">
+              <button type="button" class="rail-item {% if today_active_picks %}active{% endif %}" data-rdate="today">
+                <span class="rail-item-left"><span class="rail-item-label">Hoy</span></span>
+              </button>
+              <button type="button" class="rail-item {% if not today_active_picks %}active{% endif %}" data-rdate="all">
+                <span class="rail-item-left"><span class="rail-item-label">Próximos {{ days_ahead|default(7) }} días</span></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="rail-card">
+            <div class="rail-title">
+              <span>Competiciones</span>
+            </div>
+            <div class="rail-list">
+              <button type="button" class="rail-item active">
+                <span class="rail-item-left">
+                  <img class="team-logo nba-theme-logo" src="{{ nba_logo_dark }}" data-light="{{ nba_logo_light }}" data-dark="{{ nba_logo_dark }}" alt="" />
+                  <span class="rail-item-label">NBA</span>
+                </span>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- COLUMNA 2: FEED DE PICKS AGRUPADO POR PARTIDO -->
+        <div class="picks-feed-col">
+          <div class="radar-compact-filters">
+            <select id="radar-date-select" class="league-select" aria-label="Filtrar picks por jornada">
+              <option value="today" {% if today_active_picks %}selected{% endif %}>Hoy</option>
+              <option value="all" {% if not today_active_picks %}selected{% endif %}>Próximos {{ days_ahead|default(7) }} días</option>
+            </select>
+          </div>
+
+          <div class="picks-toolbar">
+            <div class="segmented-ctrl" id="radar-tier-filters" role="group" aria-label="Filtrar picks por tipo">
+              <button type="button" class="seg-btn active" data-rtier="all">Todos</button>
+              <button type="button" class="seg-btn" data-rtier="principal">★ Principales</button>
+              <button type="button" class="seg-btn" data-rtier="secundario">Secundarios</button>
+              <button type="button" class="seg-btn" data-rtier="combos">⚡ Combinadas</button>
+            </div>
+
+            <div class="picks-toolbar-right">
+              <button type="button" class="live-ctrl-btn" id="radar-live-filter-btn" aria-pressed="false" title="Filtrar solo los partidos que se están jugando en este momento">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span>En vivo</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- COMBINADAS MULTI-PARTIDO SUGERIDAS (VISIBLE EN ⚡ COMBINADAS) -->
+          <div class="parlay-suggest-panel hidden" id="suggested-parlays-section">
+            <div class="parlay-suggest-head">
+              <h3>⚡ Dobles Multi-Partido <span class="badge ok">Sugeridas</span></h3>
+            </div>
+            {% if suggested_parlays %}
+            <div class="parlay-suggest-grid">
+              {% for cb in suggested_parlays %}
+              <div class="picks-match-card" style="padding:12px 14px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                  <strong style="font-size:0.84rem;">⚡ {{ cb.profile|default('Doble NBA') }}</strong>
+                  <span class="pm-stake-clean">Stake {{ cb.stake_units|default(1) }}</span>
+                </div>
+                {% for lg in cb.legs %}
+                <div style="font-size:0.82rem; padding:3px 0;">
+                  <strong>{{ lg.selection_label }}</strong> <span class="mkt-sub">· {{ lg.match }} (@{{ "%.2f"|format(lg.market_odds) }})</span>
+                </div>
+                {% endfor %}
+                <div style="margin-top:8px; padding-top:6px; border-top:1px solid var(--border-soft); display:flex; justify-content:space-between; font-size:0.78rem; color:var(--muted);">
+                  <span class="num">Prob {{ "%.1f"|format(cb.joint_prob * 100) }}%</span>
+                  <span class="num"><strong>@{{ "%.2f"|format(cb.combined_odds) }}</strong> <span class="fair-sub">Justa @{{ "%.2f"|format(cb.fair_odds) if cb.fair_odds else "—" }}</span></span>
+                </div>
+              </div>
+              {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state" style="padding:20px;">Sin combinadas dobles sugeridas disponibles en este momento.</div>
+            {% endif %}
+          </div>
+
+          {% if picks_matches %}
+          <div id="radar-empty-state" class="empty-state hidden">
+            Ningún pick coincide con los filtros seleccionados.
+          </div>
+          <div class="picks-leagues-list" id="pick-tickets-list">
+            <section class="picks-league-group" data-radar-league-group="NBA">
+              <button type="button" class="picks-league-head" aria-expanded="true">
+                <span class="league-head-left">
+                  <img class="team-logo nba-theme-logo" src="{{ nba_logo_dark }}" data-light="{{ nba_logo_light }}" data-dark="{{ nba_logo_dark }}" alt="" />
+                  <span class="league-head-name">NBA</span>
+                </span>
+                <span class="league-head-right">
+                  <svg class="league-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </span>
+              </button>
+
+              <div class="picks-league-body">
+                {% for mc in picks_matches %}
+                <article class="picks-match-card"
+                         data-picks-match-card="{{ mc.event_id }}"
+                         data-is-today="{{ '1' if mc.is_today else '0' }}"
+                         data-espn-id="{{ mc.espn_id }}"
+                         data-is-live="0"
+                         data-search="{{ mc.match|lower }}">
+                  <header class="pm-head">
+                    <div class="pm-head-left">
+                      <span class="pm-kickoff-txt" title="{{ mc.date_display_es }} · {{ mc.kickoff_cot }} COT">{% if not mc.is_today %}{{ mc.date_short_es }} · {% endif %}{{ mc.kickoff_cot }}</span>
+                      <button type="button" class="pm-match-btn match-jump-link" data-jump-event="{{ mc.event_id }}" title="Abrir análisis del partido">
+                        <span class="ticket-crest-pair" aria-hidden="true">
+                          {% if mc.home_logo %}<img src="{{ mc.home_logo }}" alt="" loading="lazy" />{% endif %}
+                          {% if mc.away_logo %}<img src="{{ mc.away_logo }}" alt="" loading="lazy" />{% endif %}
+                        </span>
+                        <span class="pm-match-name">{{ mc.match }}</span>
+                        <span class="pm-jump-hint">↗</span>
+                      </button>
+                      <span class="pm-live-pill hidden" data-pick-live-pill="{{ mc.espn_id }}"></span>
+                    </div>
+
+                    <div class="pm-head-right">
+                      <span class="pm-live-score hidden" data-pick-live-score="{{ mc.espn_id }}" aria-label="Marcador en vivo"></span>
+                      <button type="button" class="pm-collapse-btn" aria-expanded="true" title="Colapsar o expandir picks de este partido">
+                        <svg class="pm-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <polyline points="6 9 12 15 18 9"></polyline>
+                        </svg>
+                      </button>
+                    </div>
+                  </header>
+
+                  <div class="pm-picks-list">
+                    {% for pk in mc.picks %}
+                    <div class="pm-pick-row radar-row {% if pk.status == 'won' %}is-won{% elif pk.status == 'lost' %}is-lost{% endif %}"
+                         data-tier="{{ pk.tier }}"
+                         data-search="{{ (pk.match ~ ' ' ~ pk.market_label ~ ' ' ~ pk.selection_label)|lower }}">
+                      <div class="pm-pick-main">
+                        <div class="pm-sel-line">
+                          {% if pk.is_principal %}<span class="pm-star" title="Pick Principal">★</span>{% endif %}
+                          <span class="pm-sel-title {% if not pk.is_principal %}is-sec{% endif %}">{{ pk.selection_label }}</span>
+                        </div>
+                        <div class="pm-sel-sub">
+                          <span>{{ pk.market_label }}</span>
+                        </div>
+                      </div>
+
+                      <div class="pm-pick-metrics">
+                        <span class="pm-m-prob prob-{{ pk.prob_tone|default('mid') }}" title="Probabilidad estimada: {{ '%.1f'|format(pk.model_prob * 100) }}%">
+                          <span class="prob-dot" aria-hidden="true"></span>{{ "%.0f"|format(pk.model_prob * 100) }}%
+                        </span>
+                        <span class="pm-m-odds" title="Cuota de mercado frente a la cuota justa estimada">
+                          <strong>@{{ "%.2f"|format(pk.market_odds) }}</strong>
+                          <span class="fair-sub">Justa @{{ "%.2f"|format(pk.fair_odds) if pk.fair_odds else "—" }}</span>
+                        </span>
+                      </div>
+
+                      <span class="pm-stake-clean">Stake {{ pk.stake_int }}</span>
+
+                      <div class="pm-pick-right">
+                        {% if pk.status == 'won' %}<span class="pm-status-label is-won">Ganado</span>
+                        {% elif pk.status == 'lost' %}<span class="pm-status-label is-lost">Perdido</span>
+                        {% elif pk.status == 'void' %}<span class="pm-status-label is-void">Nulo</span>
+                        {% else %}<span class="pm-status-label is-pending">Pendiente</span>{% endif %}
+                      </div>
+                    </div>
+                    {% endfor %}
+                  </div>
+
+                  {% if mc.has_context_preview %}
+                  <details class="pm-context-drawer">
+                    <summary class="pm-context-summary">
+                      <span class="pm-context-summary-left">
+                        <span>Contexto y Bajas</span>
+                        {% if mc.total_med_players > 0 %}
+                          <span class="pm-context-inj-note">· {{ mc.total_med_players }} baja(s)</span>
+                        {% endif %}
+                      </span>
+                      <span class="pm-context-summary-right">▾</span>
+                    </summary>
+                    <div class="pm-context-body">
+                      {% if mc.brief_summary %}
+                      <div>
+                        <span class="pm-ctx-lbl">Resumen Pre-Partido</span>
+                        <p style="margin:4px 0 0;">{{ mc.brief_summary }}</p>
+                      </div>
+                      {% endif %}
+                      {% if mc.injuries_short %}
+                      <div>
+                        <span class="pm-ctx-lbl">Bajas y dudas reportadas</span>
+                        <ul class="pm-ctx-inj-list">
+                          {% for inj in mc.injuries_short %}
+                          <li>{{ inj }}</li>
+                          {% endfor %}
+                        </ul>
+                      </div>
+                      {% endif %}
+                      <div class="pm-ctx-foot">
+                        <span style="font-size:0.7rem; color:var(--muted);">Resumen previo al partido</span>
+                        <button type="button" class="picks-mini-link match-jump-link" data-jump-event="{{ mc.event_id }}">Abrir análisis completo ↗</button>
+                      </div>
+                    </div>
+                  </details>
+                  {% endif %}
+                </article>
+                {% endfor %}
+              </div>
+            </section>
+          </div>
+          {% else %}
+          <div class="empty-state">No hay picks NBA disponibles para esta jornada.</div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: COMBINADOR ==================== -->
+    <section id="tab-combos" class="tab-panel hidden">
+      <div class="combo-layout">
+        <div id="combo-builder-list"></div>
+        <div class="card ticket-box">
+          <div class="mkt-title"><span>Tu Boleto NBA</span><button type="button" id="clear-ticket-btn" class="btn-ghost">Limpiar</button></div>
+          <div id="ticket-legs">
+            <div class="empty-state" style="padding:20px 8px;">Selecciona 2 o más mercados para calcular probabilidad conjunta y cuota justa.</div>
+          </div>
+          <div id="ticket-summary" class="hidden" style="margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <div class="mkt-row" style="border-top:none;">
+              <span>Probabilidad conjunta</span><strong id="t-prob" class="num">—</strong>
+            </div>
+            <div class="mkt-row">
+              <span>Cuota justa</span><strong id="t-fair" class="num">—</strong>
+            </div>
+            <div class="mkt-row">
+              <span>Cuota mercado est.</span><strong id="t-mkt" class="num">—</strong>
+            </div>
+            <div id="t-corr-note" class="mkt-sub" style="margin-top:6px;"></div>
+            <button type="button" id="copy-ticket-btn" class="btn-primary">Copiar boleto</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: RENDIMIENTO ==================== -->
+    <section id="tab-perf" class="tab-panel hidden">
+      <div class="chip-bar" id="perf-period-bar">
+        <button type="button" class="chip active" data-period="all">Totalizado</button>
+        {% for mo in available_months %}
+        <button type="button" class="chip" data-period="{{ mo.key }}">{{ mo.short_label }}</button>
+        {% endfor %}
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <div class="kpi-label">Bankroll NBA</div>
+          <div class="kpi-value num" id="perf-bankroll">{{ "%.2f"|format(paper_summary.bankroll_kelly|default(100.0)) }} u</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Balance</div>
+          <div class="kpi-value num" id="perf-pnl">{{ "%+.2f"|format(paper_summary.pnl_kelly|default(0.0)) }} u</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">ROI</div>
+          <div class="kpi-value num" id="perf-roi">{{ "%+.1f"|format(paper_summary.roi_kelly_pct|default(0.0)) }}%</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Acierto</div>
+          <div class="kpi-value num" id="perf-hit">{{ "%.1f"|format(paper_summary.hit_rate_pct|default(0.0)) }}%</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px;">
+        <div class="mkt-title"><span>Evolución Bankroll NBA (Independiente de Fútbol)</span><span id="perf-record" class="num"></span></div>
+        <div id="perf-svg-host">
+          {% if svg_curve.has_data %}
+          <svg viewBox="0 0 {{ svg_curve.width }} {{ svg_curve.height }}" style="width:100%; height:170px;">
+            <line x1="18" y1="{{ svg_curve.base_y }}" x2="622" y2="{{ svg_curve.base_y }}" stroke="var(--border-strong)" stroke-dasharray="4 4" />
+            <polyline fill="none" stroke="{{ 'var(--green)' if svg_curve.positive else 'var(--red)' }}" stroke-width="2.5" points="{{ svg_curve.polyline }}" />
+          </svg>
+          {% else %}
+          <div class="empty-state" style="padding:20px;">La curva de bankroll NBA aparecerá cuando se liquiden los primeros picks.</div>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px;">
+        <div class="mkt-title"><span>Desglose por Mercado NBA</span></div>
+        <div style="overflow-x:auto;">
+          <table class="clean-table">
+            <thead>
+              <tr><th>Mercado</th><th>Picks</th><th>Ganados</th><th>Perdidos</th><th>Nulos</th><th>Balance</th><th>ROI</th></tr>
+            </thead>
+            <tbody id="perf-market-tbody">
+              <tr><td colspan="7" class="mkt-sub">Sin picks NBA liquidados aún.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="mkt-title"><span>Historial Liquidado NBA</span></div>
+        <div style="overflow-x:auto;">
+          <table class="clean-table">
+            <thead>
+              <tr><th>Fecha</th><th>Partido</th><th>Selección</th><th>Cuota</th><th>Stake</th><th>Estado</th><th>Balance</th></tr>
+            </thead>
+            <tbody id="perf-history-tbody">
+              <tr><td colspan="7" class="mkt-sub">Sin historial liquidado aún.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const COMBO_MATCHES = {{ combo_matches_json|safe }};
+    const PERF_PERIODS = {{ perf_periods_json|safe }};
+    const TODAY_STR = "{{ today_str }}";
+
+    function escapeHtml(val) {
+      return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // ==================== THEME TOGGLE ====================
+    (function () {
+      const btn = document.getElementById('theme-toggle-btn');
+      const icon = document.getElementById('theme-toggle-icon');
+      const label = document.getElementById('theme-toggle-label');
+      const brandLogo = document.getElementById('nba-brand-logo');
+      function syncTheme(t) {
+        document.documentElement.setAttribute('data-theme', t);
+        if (t === 'light') {
+          icon.textContent = '🌙'; label.textContent = 'Oscuro';
+          if (brandLogo) brandLogo.src = brandLogo.dataset.light;
+        } else {
+          icon.textContent = '☀️'; label.textContent = 'Claro';
+          if (brandLogo) brandLogo.src = brandLogo.dataset.dark;
+        }
+        document.querySelectorAll('.nba-theme-logo').forEach(img => {
+          img.src = t === 'light' ? img.dataset.light : img.dataset.dark;
+        });
+      }
+      syncTheme(document.documentElement.getAttribute('data-theme') || 'dark');
+      btn.addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+        try { localStorage.setItem('sports_ai_lab_theme', next); } catch (e) {}
+        syncTheme(next);
+      });
+    })();
+
+    // ==================== TABS ====================
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => {
+          b.classList.toggle('active', b === btn);
+          b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
+        });
+        const target = btn.dataset.tab;
+        document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== 'tab-' + target));
+      });
+    });
+
+    // ==================== NORMAL CDF & SIMULATOR ====================
+    function erfApprox(x) {
+      const sign = x >= 0 ? 1 : -1;
+      const ax = Math.abs(x);
+      const t = 1 / (1 + 0.3275911 * ax);
+      const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-ax * ax);
+      return sign * y;
+    }
+    function normCdf(z) { return 0.5 * (1 + erfApprox(z / Math.SQRT2)); }
+    function isIntLine(v) { return Math.abs(v - Math.round(v)) < 1e-6; }
+    function normalOverNoPush(mu, sigma, line) {
+      if (isIntLine(line)) {
+        const k = Math.round(line);
+        const pOv = 1 - normCdf((k + 0.5 - mu) / sigma);
+        const pUn = normCdf((k - 0.5 - mu) / sigma);
+        const pPush = Math.max(0, 1 - pOv - pUn);
+        return { pOver: pOv / Math.max(pOv + pUn, 1e-6), pPush };
+      }
+      return { pOver: 1 - normCdf((line - mu) / sigma), pPush: 0 };
+    }
+
+    document.querySelectorAll('.sim-calc-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const box = btn.closest('.sim-controls');
+        const out = box.parentElement.querySelector('.sim-result');
+        const mh = parseFloat(box.dataset.simMh), ma = parseFloat(box.dataset.simMa);
+        const sh = parseFloat(box.dataset.simSh), sa = parseFloat(box.dataset.simSa);
+        const rho = parseFloat(box.dataset.simRho);
+        const mkt = box.querySelector('.sim-market').value;
+        const line = parseFloat(box.querySelector('.sim-line').value);
+        if (!Number.isFinite(line)) return;
+        const sm = Math.sqrt(sh * sh + sa * sa - 2 * rho * sh * sa);
+        const st = Math.sqrt(sh * sh + sa * sa + 2 * rho * sh * sa);
+        let res;
+        if (mkt === 'spread_home') res = normalOverNoPush(mh - ma, sm, -line);
+        else if (mkt === 'total_over') res = normalOverNoPush(mh + ma, st, line);
+        else if (mkt === 'home_over') res = normalOverNoPush(mh, sh, line);
+        else res = normalOverNoPush(ma, sa, line);
+        const p = Math.max(0.001, Math.min(0.999, res.pOver));
+        const fair = (1 / p).toFixed(2);
+        const pushTxt = res.pPush > 0.001 ? ` · Push ${(res.pPush * 100).toFixed(1)}%` : '';
+        out.textContent = `Probabilidad: ${(p * 100).toFixed(1)}% · Cuota justa: ${fair}${pushTxt}`;
+      });
+    });
+
+    // ==================== MATCH SELECTION, EXPAND/CLOSE, SUB-TABS & FILTERS ====================
+    let activeDate = "{{ default_date }}";
+    let searchTerm = '';
+    const sofaGrid = document.getElementById('matches-sofa-grid');
+    const tabMatchesPanel = document.getElementById('tab-matches');
+    const detailTopbarTitle = document.getElementById('detail-topbar-title');
+    const detailExpandBtn = document.getElementById('detail-expand-btn');
+    const detailExpandIco = document.getElementById('detail-expand-ico');
+    const detailExpandLbl = document.getElementById('detail-expand-lbl');
+    const detailCloseBtn = document.getElementById('detail-close-btn');
+    const mobileDetailClose = document.getElementById('mobile-detail-close');
+
+    function setDetailLayoutMode(mode) {
+      if (!sofaGrid) return;
+      sofaGrid.classList.toggle('detail-closed', mode === 'closed');
+      sofaGrid.classList.toggle('detail-expanded', mode === 'expanded');
+      if (tabMatchesPanel) tabMatchesPanel.classList.toggle('detail-expanded-view', mode === 'expanded');
+      if (detailExpandIco && detailExpandLbl) {
+        if (mode === 'expanded') {
+          detailExpandIco.textContent = '⇄';
+          detailExpandLbl.textContent = 'Vista paralela';
+        } else {
+          detailExpandIco.textContent = '⤢';
+          detailExpandLbl.textContent = 'Ampliar';
+        }
+      }
+    }
+
+    if (detailExpandBtn) {
+      detailExpandBtn.addEventListener('click', () => {
+        const isExp = sofaGrid && sofaGrid.classList.contains('detail-expanded');
+        setDetailLayoutMode(isExp ? 'parallel' : 'expanded');
+      });
+    }
+    if (detailCloseBtn) {
+      detailCloseBtn.addEventListener('click', () => setDetailLayoutMode('closed'));
+    }
+    if (mobileDetailClose) {
+      mobileDetailClose.addEventListener('click', () => setDetailLayoutMode('closed'));
+    }
+
+    // Sub-tabs internos del detalle (Resumen / 4 Mercados / Novedades) y botones de salto rápido
+    function activateDetailSubtab(card, target) {
+      if (!card) return;
+      card.querySelectorAll('.detail-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.dtab === target));
+      card.querySelectorAll('.detail-subpanel').forEach(p => p.classList.toggle('active', p.dataset.dpanel === target));
+    }
+    document.querySelectorAll('.match-detail .detail-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => activateDetailSubtab(btn.closest('.match-detail'), btn.dataset.dtab));
+    });
+    document.querySelectorAll('.jump-detail-tab').forEach(btn => {
+      btn.addEventListener('click', () => activateDetailSubtab(btn.closest('.match-detail'), btn.dataset.targetDtab));
+    });
+
+    // Sub-filtros de mercado dentro de "4 Mercados" (Todos / Ganador / Hándicap / Totales / Por Equipo)
+    document.querySelectorAll('.market-filter-pills .mk-pill').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const subpanel = btn.closest('.detail-subpanel');
+        if (!subpanel) return;
+        const f = btn.dataset.mkFilter || 'all';
+        subpanel.querySelectorAll('.mk-pill').forEach(b => b.classList.toggle('active', b === btn));
+        subpanel.querySelectorAll('.market-panel[data-mk-block]').forEach(blk => {
+          blk.classList.toggle('hidden', f !== 'all' && blk.dataset.mkBlock !== f);
+        });
+      });
+    });
+
+    // Formato rápido del feed (% Prob. vs Cuota justa)
+    document.querySelectorAll('.feed-toolbar .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.feedMode;
+        document.querySelectorAll('.feed-toolbar .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.sofa-pre-probs .row-cell[data-prob]').forEach(cell => {
+          cell.textContent = mode === 'fair' ? cell.dataset.fair : cell.dataset.prob;
+        });
+      });
+    });
+
+    // Colapsar grupo NBA estilo Sofascore
+    document.getElementById('nba-league-toggle')?.addEventListener('click', function () {
+      const grp = document.getElementById('nba-league-group');
+      if (!grp) return;
+      grp.classList.toggle('collapsed');
+      this.setAttribute('aria-expanded', grp.classList.contains('collapsed') ? 'false' : 'true');
+    });
+
+    // Recálculo de Merc. (sin vig), Edge, EV y Señal al editar cualquier Cuota (idéntico a Fútbol)
+    const MIN_EV = {{ (value_thresholds.min_ev_pct / 100.0)|default(0.03) }};
+    const MIN_EDGE = {{ (value_thresholds.min_edge_pct / 100.0)|default(0.02) }};
+    function recalcValTable(table) {
+      const allRows = Array.from(table.querySelectorAll('tbody tr.val-row'));
+      const groups = new Map();
+      allRows.forEach(tr => {
+        const pid = tr.dataset.pairId || 'g0';
+        if (!groups.has(pid)) groups.set(pid, []);
+        groups.get(pid).push(tr);
+      });
+      groups.forEach(rows => {
+        const odds = rows.map(r => {
+          const v = parseFloat(r.querySelector('.odds-input')?.value || '');
+          return (Number.isFinite(v) && v > 1.01) ? v : null;
+        });
+        let sumInv = 0;
+        const allValid = odds.length > 0 && odds.every(o => o !== null);
+        if (allValid) sumInv = odds.reduce((a, o) => a + (1 / o), 0);
+
+        rows.forEach((tr, idx) => {
+          const mp = parseFloat(tr.dataset.modelProb || '0');
+          const odd = odds[idx];
+          const mfairCell = tr.querySelector('.cell-mfair');
+          const edgeCell = tr.querySelector('.cell-edge');
+          const evCell = tr.querySelector('.cell-ev');
+          const badgeCell = tr.querySelector('.cell-badge');
+          if (!odd) {
+            if (mfairCell) mfairCell.textContent = '—';
+            if (edgeCell) edgeCell.textContent = '—';
+            if (evCell) { evCell.textContent = '—'; evCell.className = 'cell-ev ev-neg'; }
+            if (badgeCell) badgeCell.innerHTML = '<span class="badge muted">—</span>';
+            return;
+          }
+          const mfair = (allValid && sumInv > 0) ? (1 / odd) / sumInv : (1 / odd);
+          const edge = mp - mfair;
+          const ev = mp * odd - 1.0;
+          if (mfairCell) mfairCell.textContent = `${(mfair * 100).toFixed(1)}%`;
+          if (edgeCell) edgeCell.textContent = `${edge >= 0 ? '+' : ''}${(edge * 100).toFixed(1)}%`;
+          if (evCell) {
+            evCell.textContent = `${ev >= 0 ? '+' : ''}${(ev * 100).toFixed(1)}%`;
+            evCell.className = 'cell-ev ' + (ev >= MIN_EV && edge >= MIN_EDGE ? 'ev-pos' : (ev > 0 ? 'ev-watch' : 'ev-neg'));
+          }
+          if (badgeCell) {
+            if (ev >= MIN_EV && edge >= MIN_EDGE) badgeCell.innerHTML = '<span class="badge ok">VALOR</span>';
+            else if (ev > 0) badgeCell.innerHTML = '<span class="badge warn">OBSER.</span>';
+            else badgeCell.innerHTML = '<span class="badge muted">NO</span>';
+          }
+        });
+      });
+    }
+    document.querySelectorAll('.val-table .odds-input').forEach(inp => {
+      inp.addEventListener('input', () => {
+        inp.classList.remove('from-api');
+        const tbl = inp.closest('.val-table');
+        if (tbl) recalcValTable(tbl);
+      });
+    });
+
+    // Botón "Combinar partido ->"
+    document.querySelectorAll('.open-combo-match-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tabBtn = document.querySelector('.tab-btn[data-tab="combos"]');
+        if (tabBtn) tabBtn.click();
+      });
+    });
+
+    function selectMatchByRow(row, reopenIfClosed = false) {
+      if (!row) return;
+      document.querySelectorAll('.match-row').forEach(r => r.classList.toggle('active', r === row));
+      const eid = row.dataset.eventId;
+      document.querySelectorAll('.match-detail').forEach(d => d.classList.toggle('hidden', d.dataset.detailId !== eid));
+      if (detailTopbarTitle && row.dataset.title) {
+        detailTopbarTitle.textContent = row.dataset.title;
+      }
+      if (reopenIfClosed && sofaGrid && sofaGrid.classList.contains('detail-closed')) {
+        setDetailLayoutMode('parallel');
+      }
+    }
+    let radarDate = "{{ 'today' if today_active_picks else 'all' }}";
+    let radarTier = 'all';
+    let radarLiveOnly = false;
+
+    function applyPicksFilters() {
+      const parlaysPanel = document.getElementById('suggested-parlays-section');
+      const ticketsList = document.getElementById('pick-tickets-list');
+      const emptyEl = document.getElementById('radar-empty-state');
+      const isCombos = radarTier === 'combos';
+      if (parlaysPanel) parlaysPanel.classList.toggle('hidden', !isCombos);
+      if (ticketsList) ticketsList.classList.toggle('hidden', isCombos);
+      if (isCombos) {
+        if (emptyEl) emptyEl.classList.add('hidden');
+        return;
+      }
+      let visibleCards = 0;
+      document.querySelectorAll('.picks-match-card').forEach(card => {
+        const okDate = radarDate === 'all' || card.dataset.isToday === '1';
+        const okLive = !radarLiveOnly || card.dataset.isLive === '1';
+        let visibleRows = 0;
+        card.querySelectorAll('.pm-pick-row.radar-row').forEach(row => {
+          const okTier = radarTier === 'all' || row.dataset.tier === radarTier;
+          const okSearch = !searchTerm || (row.dataset.search || '').includes(searchTerm);
+          const showRow = okDate && okLive && okTier && okSearch;
+          row.classList.toggle('hidden', !showRow);
+          if (showRow) visibleRows++;
+        });
+        const showCard = visibleRows > 0;
+        card.classList.toggle('hidden', !showCard);
+        if (showCard) visibleCards++;
+      });
+      if (emptyEl) emptyEl.classList.toggle('hidden', visibleCards > 0);
+    }
+
+    function applyFilters() {
+      let firstVisible = null;
+      let activeStillVisible = false;
+      let visibleMatchCount = 0;
+      let liveVisibleCount = 0;
+      document.querySelectorAll('.match-row').forEach(row => {
+        const okDate = activeDate === 'all' || row.dataset.date === activeDate;
+        const okSearch = !searchTerm || (row.dataset.search || '').includes(searchTerm);
+        const show = okDate && okSearch;
+        row.classList.toggle('hidden', !show);
+        if (show) {
+          visibleMatchCount++;
+          if (row.dataset.liveState === 'in') liveVisibleCount++;
+          if (!firstVisible) firstVisible = row;
+          if (row.classList.contains('active')) activeStillVisible = true;
+        }
+      });
+      const visEl = document.getElementById('nba-vis-cnt');
+      const liveEl = document.getElementById('nba-live-cnt');
+      const sepEl = document.getElementById('nba-live-sep');
+      if (visEl) visEl.textContent = String(visibleMatchCount);
+      if (liveEl && sepEl) {
+        liveEl.textContent = String(liveVisibleCount);
+        liveEl.classList.toggle('hidden', liveVisibleCount === 0);
+        sepEl.classList.toggle('hidden', liveVisibleCount === 0);
+      }
+      if (!activeStillVisible && firstVisible) {
+        selectMatchByRow(firstVisible, false);
+      } else {
+        const activeRow = document.querySelector('.match-row.active');
+        if (activeRow && detailTopbarTitle && activeRow.dataset.title) {
+          detailTopbarTitle.textContent = activeRow.dataset.title;
+        }
+      }
+      applyPicksFilters();
+    }
+    document.querySelectorAll('#rail-date-filters .rail-item, #mobile-date-filters .date-chip-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeDate = btn.dataset.date || 'all';
+        document.querySelectorAll('#rail-date-filters .rail-item, #mobile-date-filters .date-chip-btn').forEach(el => {
+          el.classList.toggle('active', el.dataset.date === activeDate);
+        });
+        applyFilters();
+      });
+    });
+    document.getElementById('search-box').addEventListener('input', e => {
+      searchTerm = (e.target.value || '').trim().toLowerCase();
+      applyFilters();
+    });
+    document.querySelectorAll('.match-row').forEach(row => {
+      row.addEventListener('click', () => selectMatchByRow(row, true));
+    });
+
+    // Controles de la vista Picks (Jornada, Tier, En vivo, Colapsar, Saltar al partido)
+    document.querySelectorAll('#radar-rail-date-filters .rail-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        radarDate = btn.dataset.rdate || 'all';
+        document.querySelectorAll('#radar-rail-date-filters .rail-item').forEach(el => el.classList.toggle('active', el === btn));
+        const sel = document.getElementById('radar-date-select');
+        if (sel) sel.value = radarDate;
+        applyPicksFilters();
+      });
+    });
+    document.getElementById('radar-date-select')?.addEventListener('change', e => {
+      radarDate = e.target.value || 'all';
+      document.querySelectorAll('#radar-rail-date-filters .rail-item').forEach(el => el.classList.toggle('active', el.dataset.rdate === radarDate));
+      applyPicksFilters();
+    });
+    document.querySelectorAll('#radar-tier-filters .seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        radarTier = btn.dataset.rtier || 'all';
+        document.querySelectorAll('#radar-tier-filters .seg-btn').forEach(el => el.classList.toggle('active', el === btn));
+        applyPicksFilters();
+      });
+    });
+    document.getElementById('radar-live-filter-btn')?.addEventListener('click', function () {
+      radarLiveOnly = !radarLiveOnly;
+      this.classList.toggle('active', radarLiveOnly);
+      this.setAttribute('aria-pressed', radarLiveOnly ? 'true' : 'false');
+      applyPicksFilters();
+    });
+    document.querySelectorAll('.picks-league-head').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const grp = btn.closest('.picks-league-group');
+        if (!grp) return;
+        grp.classList.toggle('collapsed');
+        btn.setAttribute('aria-expanded', grp.classList.contains('collapsed') ? 'false' : 'true');
+      });
+    });
+    document.querySelectorAll('.pm-collapse-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const card = btn.closest('.picks-match-card');
+        if (!card) return;
+        card.classList.toggle('collapsed');
+        btn.setAttribute('aria-expanded', card.classList.contains('collapsed') ? 'false' : 'true');
+      });
+    });
+    document.querySelectorAll('.match-jump-link').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const eid = btn.dataset.jumpEvent;
+        if (!eid) return;
+        const tabBtn = document.querySelector('.tab-btn[data-tab="matches"]');
+        if (tabBtn) tabBtn.click();
+        activeDate = 'all';
+        document.querySelectorAll('#rail-date-filters .rail-item, #mobile-date-filters .date-chip-btn').forEach(el => {
+          el.classList.toggle('active', el.dataset.date === 'all');
+        });
+        applyFilters();
+        const row = document.querySelector(`.match-row[data-event-id="${CSS.escape(eid)}"]`);
+        if (row) {
+          selectMatchByRow(row, true);
+          row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
+    });
+    applyFilters();
+
+    // ==================== COMBINADOR NBA (SGP CORRELACIONADO + PARLAY) ====================
+    const ticket = [];
+    function mulberry32(a) {
+      return function() {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    function evalSgpForMatch(dist, legs) {
+      const rng = mulberry32(42);
+      const N = 16000;
+      const sh = dist.sigma_home, sa = dist.sigma_away, rho = dist.rho;
+      const s2 = Math.sqrt(Math.max(1 - rho * rho, 1e-6));
+      let hits = 0;
+      for (let i = 0; i < N; i++) {
+        const u1 = Math.max(rng(), 1e-12), u2 = rng();
+        const r = Math.sqrt(-2 * Math.log(u1));
+        const z1 = r * Math.cos(2 * Math.PI * u2);
+        const z2 = r * Math.sin(2 * Math.PI * u2);
+        const h = dist.mu_home + sh * z1;
+        const a = dist.mu_away + sa * (rho * z1 + s2 * z2);
+        let ok = true;
+        for (const lg of legs) {
+          if (lg.market === 'winner') ok = lg.side === 'home' ? h > a : a > h;
+          else if (lg.market === 'spread') ok = lg.side === 'home' ? (h - a) > -lg.line : (a - h) > lg.line;
+          else if (lg.market === 'total_points') ok = lg.side === 'over' ? (h + a) > lg.line : (h + a) < lg.line;
+          else if (lg.market === 'home_points') ok = lg.side === 'over' ? h > lg.line : h < lg.line;
+          else if (lg.market === 'away_points') ok = lg.side === 'over' ? a > lg.line : a < lg.line;
+          if (!ok) break;
+        }
+        if (ok) hits++;
+      }
+      return Math.max(hits / N, 0.0001);
+    }
+
+    function renderComboBuilder() {
+      const host = document.getElementById('combo-builder-list');
+      if (!COMBO_MATCHES.length) {
+        host.innerHTML = '<div class="card empty-state">No hay partidos disponibles para combinar.</div>';
+        return;
+      }
+      host.innerHTML = COMBO_MATCHES.slice(0, 20).map(m => {
+        const sp = m.lines.spread, tot = m.lines.total_points, hp = m.lines.home_points, ap = m.lines.away_points;
+        const defs = [
+          { market: 'winner', side: 'home', line: 0, label: `Gana ${m.home_abbr}`, odds: m.odds.winner_home },
+          { market: 'winner', side: 'away', line: 0, label: `Gana ${m.away_abbr}`, odds: m.odds.winner_away },
+          { market: 'spread', side: 'home', line: sp, label: `${m.home_abbr} ${sp >= 0 ? '+' : ''}${sp.toFixed(1)}`, odds: m.odds.spread_home },
+          { market: 'spread', side: 'away', line: sp, label: `${m.away_abbr} ${-sp >= 0 ? '+' : ''}${(-sp).toFixed(1)}`, odds: m.odds.spread_away },
+          { market: 'total_points', side: 'over', line: tot, label: `+ ${tot.toFixed(1)} pts`, odds: m.odds.total_over },
+          { market: 'total_points', side: 'under', line: tot, label: `- ${tot.toFixed(1)} pts`, odds: m.odds.total_under },
+          { market: 'home_points', side: 'over', line: hp, label: `${m.home_abbr} +${hp.toFixed(1)}`, odds: m.odds.home_over },
+          { market: 'away_points', side: 'over', line: ap, label: `${m.away_abbr} +${ap.toFixed(1)}`, odds: m.odds.away_over },
+        ];
+        const btns = defs.map((d, idx) => {
+          const id = `${m.event_id}:${d.market}:${d.side}`;
+          const sel = ticket.some(t => t.id === id) ? 'selected' : '';
+          const oTxt = d.odds ? ` @${Number(d.odds).toFixed(2)}` : '';
+          return `<button type="button" class="leg-btn ${sel}" data-ev="${Number(m.event_id)}" data-idx="${idx}">${escapeHtml(d.label)}${escapeHtml(oTxt)}</button>`;
+        }).join('');
+        return `<div class="combo-match-card">
+          <div style="display:flex; justify-content:space-between; font-size:0.84rem; font-weight:700;">
+            <span>${escapeHtml(m.home_name)} vs ${escapeHtml(m.away_name)}</span>
+            <span class="mkt-sub">${escapeHtml((m.event_date || '').slice(5))} · ${escapeHtml(m.kickoff_cot)}</span>
+          </div>
+          <div class="leg-btn-row">${btns}</div>
+        </div>`;
+      }).join('');
+
+      host.querySelectorAll('.leg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const eid = parseInt(btn.dataset.ev, 10);
+          const idx = parseInt(btn.dataset.idx, 10);
+          const m = COMBO_MATCHES.find(x => x.event_id === eid);
+          if (!m) return;
+          const sp = m.lines.spread, tot = m.lines.total_points, hp = m.lines.home_points, ap = m.lines.away_points;
+          const defs = [
+            { market: 'winner', side: 'home', line: 0, label: `Gana ${m.home_abbr}`, odds: m.odds.winner_home },
+            { market: 'winner', side: 'away', line: 0, label: `Gana ${m.away_abbr}`, odds: m.odds.winner_away },
+            { market: 'spread', side: 'home', line: sp, label: `${m.home_abbr} ${sp >= 0 ? '+' : ''}${sp.toFixed(1)}`, odds: m.odds.spread_home },
+            { market: 'spread', side: 'away', line: sp, label: `${m.away_abbr} ${-sp >= 0 ? '+' : ''}${(-sp).toFixed(1)}`, odds: m.odds.spread_away },
+            { market: 'total_points', side: 'over', line: tot, label: `+ ${tot.toFixed(1)} pts`, odds: m.odds.total_over },
+            { market: 'total_points', side: 'under', line: tot, label: `- ${tot.toFixed(1)} pts`, odds: m.odds.total_under },
+            { market: 'home_points', side: 'over', line: hp, label: `${m.home_abbr} +${hp.toFixed(1)}`, odds: m.odds.home_over },
+            { market: 'away_points', side: 'over', line: ap, label: `${m.away_abbr} +${ap.toFixed(1)}`, odds: m.odds.away_over },
+          ];
+          const d = defs[idx];
+          const id = `${eid}:${d.market}:${d.side}`;
+          const pos = ticket.findIndex(t => t.id === id);
+          if (pos >= 0) ticket.splice(pos, 1);
+          else {
+            // Reemplazar selección previa del mismo mercado en el mismo partido
+            const sameMkt = ticket.findIndex(t => t.event_id === eid && t.market === d.market);
+            if (sameMkt >= 0) ticket.splice(sameMkt, 1);
+            ticket.push({ id, event_id: eid, match: `${m.home_abbr} vs ${m.away_abbr}`, dist: m.dist, ...d });
+          }
+          renderComboBuilder();
+          renderTicket();
+        });
+      });
+    }
+
+    function renderTicket() {
+      const host = document.getElementById('ticket-legs');
+      const sum = document.getElementById('ticket-summary');
+      if (!ticket.length) {
+        host.innerHTML = '<div class="empty-state" style="padding:20px 8px;">Selecciona 2 o más mercados para calcular probabilidad conjunta y cuota justa.</div>';
+        sum.classList.add('hidden');
+        return;
+      }
+      host.innerHTML = ticket.map((t, i) => `
+        <div class="ticket-leg">
+          <div><strong>${escapeHtml(t.label)}</strong><div class="mkt-sub">${escapeHtml(t.match)}</div></div>
+          <button type="button" class="btn-ghost" data-rm="${i}">✕</button>
+        </div>
+      `).join('');
+      host.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
+        ticket.splice(parseInt(b.dataset.rm, 10), 1);
+        renderComboBuilder();
+        renderTicket();
+      }));
+
+      // Agrupar por partido para SGP correlacionado
+      const byEv = {};
+      ticket.forEach(t => (byEv[t.event_id] = byEv[t.event_id] || []).push(t));
+      let jointProb = 1.0;
+      let hasSgp = false;
+      Object.values(byEv).forEach(legs => {
+        if (legs.length > 1) hasSgp = true;
+        jointProb *= evalSgpForMatch(legs[0].dist, legs);
+      });
+      const mktOdds = ticket.every(t => t.odds) ? ticket.reduce((acc, t) => acc * t.odds, 1.0) : null;
+      document.getElementById('t-prob').textContent = `${(jointProb * 100).toFixed(1)}%`;
+      document.getElementById('t-fair').textContent = (1 / Math.max(jointProb, 0.001)).toFixed(2);
+      document.getElementById('t-mkt').textContent = mktOdds && !hasSgp ? mktOdds.toFixed(2) : (hasSgp ? 'SGP (consultar casa)' : '—');
+      document.getElementById('t-corr-note').textContent = hasSgp
+        ? 'Incluye simulación correlacionada bivariada (SGP) entre mercados del mismo partido.'
+        : 'Combinada entre partidos independientes.';
+      sum.classList.remove('hidden');
+    }
+
+    document.getElementById('clear-ticket-btn').addEventListener('click', () => {
+      ticket.length = 0; renderComboBuilder(); renderTicket();
+    });
+    document.getElementById('copy-ticket-btn').addEventListener('click', () => {
+      const lines = ['🏀 Combinada NBA — Sports AI Lab', ...ticket.map(t => `• ${t.match}: ${t.label}`), `Prob: ${document.getElementById('t-prob').textContent} | Cuota justa: ${document.getElementById('t-fair').textContent}`];
+      navigator.clipboard?.writeText(lines.join('\n')).catch(() => {});
+    });
+    renderComboBuilder();
+
+    // ==================== RENDIMIENTO POR PERIODO ====================
+    function renderPerfPeriod(key) {
+      const d = PERF_PERIODS[key] || PERF_PERIODS['all'];
+      if (!d) return;
+      document.getElementById('perf-bankroll').textContent = `${Number(d.bankroll_kelly).toFixed(2)} u`;
+      const pnlEl = document.getElementById('perf-pnl');
+      pnlEl.textContent = `${d.pnl_kelly >= 0 ? '+' : ''}${Number(d.pnl_kelly).toFixed(2)} u`;
+      pnlEl.className = 'kpi-value num ' + (d.pnl_kelly > 0 ? 'pos' : d.pnl_kelly < 0 ? 'neg' : '');
+      document.getElementById('perf-roi').textContent = `${d.roi_kelly_pct >= 0 ? '+' : ''}${Number(d.roi_kelly_pct).toFixed(1)}%`;
+      document.getElementById('perf-hit').textContent = `${Number(d.hit_rate_pct).toFixed(1)}%`;
+      document.getElementById('perf-record').textContent = `${d.won}G · ${d.lost}P · ${d.void}N · ${d.pending} Pend.`;
+
+      const mtb = document.getElementById('perf-market-tbody');
+      if (d.by_market && d.by_market.length) {
+        mtb.innerHTML = d.by_market.map(m => `
+          <tr>
+            <td><strong>${escapeHtml(m.market_label || m.market)}</strong></td>
+            <td class="num">${Number(m.settled || 0)}</td>
+            <td class="num">${Number(m.won || 0)}</td>
+            <td class="num">${Number(m.lost || 0)}</td>
+            <td class="num">${Number(m.void || 0)}</td>
+            <td class="num ${m.pnl_kelly >= 0 ? 'pos' : 'neg'}">${m.pnl_kelly >= 0 ? '+' : ''}${Number(m.pnl_kelly || 0).toFixed(2)} u</td>
+            <td class="num">${Number(m.roi_kelly_pct || 0).toFixed(1)}%</td>
+          </tr>
+        `).join('');
+      } else {
+        mtb.innerHTML = '<tr><td colspan="7" class="mkt-sub">Sin picks NBA liquidados en este periodo.</td></tr>';
+      }
+
+      const htb = document.getElementById('perf-history-tbody');
+      const stLabels = { won: ['Ganado', 'won'], lost: ['Perdido', 'lost'], void: ['Nulo', 'void'], pending: ['Pendiente', 'pending'] };
+      const hist = (d.history || []).filter(h => h.status !== 'pending');
+      if (hist.length) {
+        htb.innerHTML = hist.map(h => {
+          const [sl, sc] = stLabels[h.status] || ['Pendiente', 'pending'];
+          return `<tr>
+            <td class="num">${escapeHtml(h.event_date || '')}</td>
+            <td>${escapeHtml(h.match_label || '')}</td>
+            <td><strong>${escapeHtml(h.selection_label || '')}</strong></td>
+            <td class="num">${Number(h.market_odds || 0).toFixed(2)}</td>
+            <td class="num">Stake ${Math.max(1, Math.round(h.stake_kelly || 1))}</td>
+            <td><span class="status-pill ${sc}">${escapeHtml(sl)}</span></td>
+            <td class="num ${h.pnl_kelly >= 0 ? 'pos' : 'neg'}">${h.pnl_kelly >= 0 ? '+' : ''}${Number(h.pnl_kelly || 0).toFixed(2)} u</td>
+          </tr>`;
+        }).join('');
+      } else {
+        htb.innerHTML = '<tr><td colspan="7" class="mkt-sub">Sin historial liquidado en este periodo.</td></tr>';
+      }
+    }
+    document.querySelectorAll('#perf-period-bar .chip').forEach(c => {
+      c.addEventListener('click', () => {
+        document.querySelectorAll('#perf-period-bar .chip').forEach(x => x.classList.toggle('active', x === c));
+        renderPerfPeriod(c.dataset.period);
+      });
+    });
+    renderPerfPeriod('all');
+
+    // ==================== LIVE ESPN NBA SCOREBOARD + CUARTOS ESTILO SOFASCORE ($0) ====================
+    function formatSofaClock(comp, st) {
+      if (st.completed || st.state === 'post') return 'FT';
+      const clk = String(comp.status?.displayClock || '').trim();
+      const per = Number(comp.status?.period || 0);
+      if (st.shortDetail && /halftime|half|descanso/i.test(st.shortDetail)) return 'HT';
+      if (per > 0) {
+        const qLbl = per <= 4 ? `Q${per}` : `OT${per - 4}`;
+        return clk ? `${clk} ${qLbl}` : qLbl;
+      }
+      return st.shortDetail || 'En vivo';
+    }
+
+    async function refreshNbaLiveScores() {
+      if (document.hidden) return;
+      try {
+        const ymd = TODAY_STR.replace(/-/g, '');
+        const resp = await fetch(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${ymd}`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        (data.events || []).forEach(ev => {
+          const eid = String(ev.id || '');
+          const comp = (ev.competitions || [])[0];
+          if (!comp) return;
+          const st = (comp.status || {}).type || {};
+          if (st.state === 'pre') return;
+          const home = (comp.competitors || []).find(c => c.homeAway === 'home');
+          const away = (comp.competitors || []).find(c => c.homeAway === 'away');
+          if (!home || !away) return;
+
+          const hs = Number(home.score ?? 0);
+          const as_ = Number(away.score ?? 0);
+          const isFinal = Boolean(st.completed || st.state === 'post');
+          const isLive = !isFinal;
+          const clockText = formatSofaClock(comp, st);
+          const awayLs = (away.linescores || []).map(x => Number(x.value ?? 0));
+          const homeLs = (home.linescores || []).map(x => Number(x.value ?? 0));
+          const nQ = Math.max(awayLs.length, homeLs.length);
+          const curPer = Number(comp.status?.period || nQ);
+
+          // Actualizar estado de fila en Partidos
+          document.querySelectorAll(`.match-row[data-espn-id="${CSS.escape(eid)}"]`).forEach(row => {
+            row.dataset.liveState = isLive ? 'in' : 'post';
+          });
+          document.querySelectorAll(`[data-sofa-st="${CSS.escape(eid)}"]`).forEach(el => {
+            el.textContent = clockText;
+            el.classList.toggle('is-live', isLive);
+          });
+          // Ganador/Perdedor en nombres al finalizar (estilo Sofascore)
+          document.querySelectorAll(`[data-espn-row="${CSS.escape(eid)}"]`).forEach(line => {
+            const side = line.dataset.teamLine;
+            line.classList.toggle('is-winner', isFinal && ((side === 'away' && as_ > hs) || (side === 'home' && hs > as_)));
+            line.classList.toggle('is-loser', isFinal && ((side === 'away' && as_ < hs) || (side === 'home' && hs < as_)));
+          });
+
+          // Ocultar caja pre-partido y mostrar Boxscore de Cuartos + Total
+          document.querySelectorAll(`[data-sofa-pre="${CSS.escape(eid)}"]`).forEach(el => el.classList.add('hidden'));
+          document.querySelectorAll(`[data-sofa-box="${CSS.escape(eid)}"]`).forEach(box => {
+            box.classList.remove('hidden');
+            const qAwayRow = box.querySelector('[data-q-row="away"]');
+            const qHomeRow = box.querySelector('[data-q-row="home"]');
+            if (qAwayRow && qHomeRow) {
+              qAwayRow.textContent = '';
+              qHomeRow.textContent = '';
+              for (let i = 0; i < nQ; i++) {
+                const av = i < awayLs.length ? awayLs[i] : null;
+                const hv = i < homeLs.length ? homeLs[i] : null;
+                const isCurQ = isLive && (i + 1 === curPer);
+                const ca = document.createElement('span');
+                const ch = document.createElement('span');
+                ca.className = 'sofa-q-cell' + (isCurQ ? ' is-live' : (av !== null && hv !== null && av > hv ? ' q-win' : ''));
+                ch.className = 'sofa-q-cell' + (isCurQ ? ' is-live' : (av !== null && hv !== null && hv > av ? ' q-win' : ''));
+                ca.textContent = av !== null ? String(av) : '';
+                ch.textContent = hv !== null ? String(hv) : '';
+                qAwayRow.appendChild(ca);
+                qHomeRow.appendChild(ch);
+              }
+            }
+            const tAway = box.querySelector('[data-tot-cell="away"]');
+            const tHome = box.querySelector('[data-tot-cell="home"]');
+            if (tAway) {
+              tAway.textContent = String(as_);
+              tAway.className = 'sofa-tot-cell' + (isLive ? ' is-live' : (as_ > hs ? ' tot-win' : ''));
+            }
+            if (tHome) {
+              tHome.textContent = String(hs);
+              tHome.className = 'sofa-tot-cell' + (isLive ? ' is-live' : (hs > as_ ? ' tot-win' : ''));
+            }
+          });
+
+          // Actualizar marcador en el Hero del detalle y en tarjetas de Picks
+          document.querySelectorAll(`[data-detail-score="${CSS.escape(eid)}"]`).forEach(el => {
+            el.textContent = `${isFinal ? 'Final ' : ''}${hs} – ${as_}`;
+          });
+          document.querySelectorAll(`.picks-match-card[data-espn-id="${CSS.escape(eid)}"]`).forEach(card => {
+            card.dataset.isLive = isLive ? '1' : '0';
+          });
+          document.querySelectorAll(`[data-pick-live-pill="${CSS.escape(eid)}"]`).forEach(el => {
+            el.classList.remove('hidden');
+            el.className = isFinal ? 'live-badge ft' : 'live-badge';
+            el.textContent = clockText;
+          });
+          document.querySelectorAll(`[data-pick-live-score="${CSS.escape(eid)}"]`).forEach(el => {
+            el.classList.remove('hidden');
+            el.textContent = `${hs} – ${as_}`;
+          });
+        });
+        applyFilters();
+      } catch (e) {}
+    }
+    refreshNbaLiveScores();
+    setInterval(refreshNbaLiveScores, 90000);
+  </script>
+</body>
+</html>

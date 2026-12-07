@@ -19,12 +19,14 @@ from src.core.evals.audit import (
 from src.core.evals.picks import settle_paper_picks
 from src.core.rag.store import LocalRagStore
 from src.sports.football.ingest import sync_finished_scores_espn
+from src.sports.nba.ingest import sync_recent_finished_nba_espn
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Sincroniza resultados terminados recientes, audita predicciones selladas y purga contexto antiguo."
     )
+    parser.add_argument("--sport", choices=["football", "nba"], default="football", help="Deporte a auditar.")
     parser.add_argument("--days-back", type=int, default=5, help="Días hacia atrás para verificar marcadores ESPN.")
     parser.add_argument(
         "--skip-sync",
@@ -43,13 +45,19 @@ def main() -> None:
     init_db()
 
     with session_scope() as session:
-        sync_res = (
-            {"checked_events": 0, "updated_to_finished": 0, "by_league": {}}
-            if args.skip_sync
-            else sync_finished_scores_espn(session, days_back=args.days_back)
-        )
-        audit_res = audit_sealed_production_predictions(session, sport_code="football")
-        picks_res = settle_paper_picks(session, sport_code="football")
+        if args.skip_sync:
+            sync_res = {"checked_events": 0, "updated_to_finished": 0, "by_league": {}}
+        elif args.sport == "nba":
+            nba_sync = sync_recent_finished_nba_espn(session, days_back=args.days_back)
+            sync_res = {
+                "checked_events": nba_sync.get("events_scanned", 0),
+                "updated_to_finished": nba_sync.get("events_upserted", 0),
+                "by_league": {"NBA": nba_sync.get("events_upserted", 0)},
+            }
+        else:
+            sync_res = sync_finished_scores_espn(session, days_back=args.days_back)
+        audit_res = audit_sealed_production_predictions(session, sport_code=args.sport)
+        picks_res = settle_paper_picks(session, sport_code=args.sport)
         purged = purge_expired_context_signals(session, retention_days=args.retention_days)
 
     rag_purged = 0

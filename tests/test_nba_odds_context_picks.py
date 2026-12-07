@@ -1,0 +1,549 @@
+"""Pruebas unitarias y de integración para Hito 2.4 (Cuotas $0, Contexto, Picks y Auditoría NBA)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import create_engine, event as sa_event, select
+from sqlalchemy.orm import sessionmaker
+
+from src.core.db.models import (
+    Base,
+    ContextSignal,
+    EvalMetric,
+    Event,
+    EventStat,
+    League,
+    ModelRun,
+    PaperPick,
+    Participant,
+    Prediction,
+    Sport,
+)
+from src.core.evals.audit import audit_sealed_production_predictions
+from src.core.evals.picks import (
+    generate_and_seal_paper_picks,
+    picks_overlap,
+    refresh_closing_odds_for_pending_picks,
+    settle_outcome_nba,
+    settle_paper_picks,
+    summarize_paper_trading,
+)
+from src.core.evals.points_dist import BivariatePointsDist
+from src.core.rag.store import LocalRagStore
+from src.sports.nba.context import (
+    _load_upcoming_nba_events,
+    detect_mentioned_nba_teams,
+    enrich_upcoming_nba_context,
+    parse_espn_nba_injuries_payload,
+)
+from src.sports.nba.odds import (
+    _load_scheduled_nba_events,
+    build_nba_market_catalog_index,
+    parse_espn_nba_pickcenter,
+    parse_oddspapi_nba_fixture_markets,
+)
+
+
+def _make_memory_session():
+    engine = create_engine("sqlite:///:memory:", future=True)
+
+    @sa_event.listens_for(engine, "connect")
+    def _fk_on(dbapi_conn, _rec):
+        dbapi_conn.execute("PRAGMA foreign_keys=ON;")
+
+    Base.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+    return SessionLocal()
+
+
+def test_nba_odds_parsers_oddspapi_and_espn_pickcenter():
+    raw_catalog = [
+        {
+            "marketId": 111,
+            "period": "result",
+            "marketName": "Winner (incl. overtime)",
+            "handicap": 0.0,
+            "outcomes": [{"outcomeId": 111, "outcomeName": "1"}, {"outcomeId": 112, "outcomeName": "2"}],
+        },
+        {
+            "marketId": 11430,
+            "period": "result",
+            "marketName": "Handicap (incl. overtime)",
+            "handicap": -6.5,
+            "outcomes": [{"outcomeId": 11430, "outcomeName": "1"}, {"outcomeId": 11431, "outcomeName": "2"}],
+        },
+        {
+            "marketId": 11436,
+            "period": "result",
+            "marketName": "Handicap (incl. overtime)",
+            "handicap": -5.5,
+            "outcomes": [{"outcomeId": 11436, "outcomeName": "1"}, {"outcomeId": 11437, "outcomeName": "2"}],
+        },
+        {
+            "marketId": 11244,
+            "period": "result",
+            "marketName": "Over Under (incl. overtime)",
+            "handicap": 219.5,
+            "outcomes": [{"outcomeId": 11244, "outcomeName": "Over"}, {"outcomeId": 11245, "outcomeName": "Under"}],
+        },
+        {
+            "marketId": 111462,
+            "period": "result",
+            "marketName": "Over Under Team 1 (incl. overtime)",
+            "handicap": 112.5,
+            "outcomes": [{"outcomeId": 111462, "outcomeName": "Over"}, {"outcomeId": 111463, "outcomeName": "Under"}],
+        },
+        {
+            "marketId": 111634,
+            "period": "result",
+            "marketName": "Over Under Team 2 (incl. overtime)",
+            "handicap": 107.5,
+            "outcomes": [{"outcomeId": 111634, "outcomeName": "Over"}, {"outcomeId": 111635, "outcomeName": "Under"}],
+        },
+    ]
+    cat = build_nba_market_catalog_index(raw_catalog)
+    assert len(cat) == 6
+
+    ev_meta = {"event_id": 101, "home_id": 1, "away_id": 2}
+    # -5.5 es más balanceada (1.92 vs 1.91) que -6.5 (2.15 vs 1.75) -> debe elegir -5.5
+    markets_dict = {
+        "111": {
+            "outcomes": {
+                "111": {"players": {"0": {"price": 1.45, "active": True}}},
+                "112": {"players": {"0": {"price": 2.90, "active": True}}},
+            }
+        },
+        "11430": {
+            "outcomes": {
+                "11430": {"players": {"0": {"price": 2.15, "active": True}}},
+                "11431": {"players": {"0": {"price": 1.75, "active": True}}},
+            }
+        },
+        "11436": {
+            "outcomes": {
+                "11436": {"players": {"0": {"price": 1.92, "active": True}}},
+                "11437": {"players": {"0": {"price": 1.91, "active": True}}},
+            }
+        },
+        "11244": {
+            "outcomes": {
+                "11244": {"players": {"0": {"price": 1.94, "active": True}}},
+                "11245": {"players": {"0": {"price": 1.90, "active": True}}},
+            }
+        },
+        "111462": {
+            "outcomes": {
+                "111462": {"players": {"0": {"price": 1.89, "active": True}}},
+                "111463": {"players": {"0": {"price": 1.95, "active": True}}},
+            }
+        },
+        "111634": {
+            "outcomes": {
+                "111634": {"players": {"0": {"price": 1.91, "active": True}}},
+                "111635": {"players": {"0": {"price": 1.91, "active": True}}},
+            }
+        },
+    }
+    rows = parse_oddspapi_nba_fixture_markets(ev_meta, markets_dict, cat, "oddspapi_pinnacle")
+    by_m = {r["metric_name"]: r["metric_value"] for r in rows}
+    assert by_m["odds_winner_home"] == 1.45
+    assert by_m["odds_spread_line"] == -5.5
+    assert by_m["odds_spread_home"] == 1.92
+    assert by_m["odds_total_line"] == 219.5
+    assert by_m["odds_home_pts_line"] == 112.5
+    assert by_m["odds_away_pts_line"] == 107.5
+
+    # ESPN Pickcenter DraftKings
+    pc = {
+        "spread": -9.5,
+        "overUnder": 224.5,
+        "overOdds": -110,
+        "underOdds": -110,
+        "homeTeamOdds": {"moneyLine": -400, "spreadOdds": -112},
+        "awayTeamOdds": {"moneyLine": 310, "spreadOdds": -108},
+    }
+    espn_rows = parse_espn_nba_pickcenter(ev_meta, pc)
+    espn_m = {r["metric_name"]: r["metric_value"] for r in espn_rows}
+    assert espn_m["odds_winner_home"] == 1.25
+    assert espn_m["odds_winner_away"] == 4.10
+    assert espn_m["odds_spread_line"] == -9.5
+    assert espn_m["odds_total_line"] == 224.5
+
+
+def test_nba_context_injuries_and_team_detection():
+    # Palabras genéricas en inglés NO deben disparar falsos positivos
+    assert detect_mentioned_nba_teams("The summer heat and jazz festival brought magic to the nets.") == []
+    found = detect_mentioned_nba_teams("Miami Heat host the Lakers while Sixers rest starters.")
+    assert set(found) == {"Miami Heat", "Los Angeles Lakers", "Philadelphia 76ers"}
+
+    payload = {
+        "injuries": [
+            {
+                "displayName": "Boston Celtics",
+                "injuries": [
+                    {
+                        "status": "Out",
+                        "shortComment": "Tatum (ankle) ruled out tonight.",
+                        "longComment": "Will miss Friday's game.",
+                        "date": "2026-12-06T12:00Z",
+                        "athlete": {"displayName": "Jayson Tatum"},
+                        "details": {"type": "Ankle"},
+                    },
+                    {
+                        "status": "Probable",
+                        "shortComment": "Expected to play.",
+                        "longComment": "",
+                        "date": "2026-12-06T12:00Z",
+                        "athlete": {"displayName": "Derrick White"},
+                        "details": {"type": "Rest"},
+                    },
+                ],
+            }
+        ]
+    }
+    by_team, docs = parse_espn_nba_injuries_payload(payload, ttl_hours=24)
+    assert "Boston Celtics" in by_team
+    assert len(by_team["Boston Celtics"]) == 1  # Probable filtrado
+    assert by_team["Boston Celtics"][0].player_name == "Jayson Tatum"
+    assert by_team["Boston Celtics"][0].status_norm == "out"
+    assert len(docs) == 1
+    assert docs[0].sport_code == "nba"
+    assert docs[0].metadata.get("structured") is True
+
+
+def test_nba_picks_separate_bankroll_push_settlement_and_audit():
+    # Reglas unitarias de liquidación NBA incluyendo push exacto -> void
+    assert settle_outcome_nba("winner", "home", 118, 110) == "won"
+    assert settle_outcome_nba("winner", "away", 118, 110) == "lost"
+    assert settle_outcome_nba("spread", "home_-5.0", 115, 110) == "void"
+    assert settle_outcome_nba("spread", "away_+5.0", 115, 110) == "void"
+    assert settle_outcome_nba("spread", "home_-5.5", 116, 110) == "won"
+    assert settle_outcome_nba("spread", "home_-5.5", 115, 110) == "lost"
+    assert settle_outcome_nba("total_points", "over_225.0", 115, 110) == "void"
+    assert settle_outcome_nba("total_points", "over_224.5", 115, 110) == "won"
+    assert settle_outcome_nba("home_points", "under_114.5", 114, 110) == "won"
+    assert settle_outcome_nba("away_points", "over_110.0", 115, 110) == "void"
+
+    # Anti-sobreposición: winner y spread pertenecen a la misma familia nba_match_result
+    assert picks_overlap("winner", "home", "spread", "home_-5.5") is True
+    assert picks_overlap("spread", "home_-5.5", "total_points", "over_224.5") is False
+
+    session = _make_memory_session()
+    now_utc = datetime.now(timezone.utc)
+
+    # Crear ambos deportes para probar bankroll estrictamente independiente
+    sp_fb = Sport(code="football", name="Football")
+    sp_nba = Sport(code="nba", name="Basketball")
+    session.add_all([sp_fb, sp_nba])
+    session.flush()
+
+    lg_fb = League(sport_id=sp_fb.id, code="ENG-PL", name="Premier League", country="ENG")
+    lg_nba = League(sport_id=sp_nba.id, code="USA-NBA", name="NBA", country="USA")
+    session.add_all([lg_fb, lg_nba])
+    session.flush()
+
+    fb_h = Participant(sport_id=sp_fb.id, canonical_name="Arsenal")
+    fb_a = Participant(sport_id=sp_fb.id, canonical_name="Chelsea")
+    nba_h = Participant(sport_id=sp_nba.id, canonical_name="Boston Celtics")
+    nba_a = Participant(sport_id=sp_nba.id, canonical_name="Miami Heat")
+    session.add_all([fb_h, fb_a, nba_h, nba_a])
+    session.flush()
+
+    run_fb = ModelRun(sport_id=sp_fb.id, model_name="ensemble_hybrid_prod", model_version="v1", run_type="production")
+    run_nba = ModelRun(sport_id=sp_nba.id, model_name="ensemble_nba_prod", model_version="v2", run_type="production")
+    session.add_all([run_fb, run_nba])
+    session.flush()
+
+    # Evento de fútbol liquidado con +25 u de ganancia -> bankroll Fútbol = 125 u
+    ev_fb = Event(
+        sport_id=sp_fb.id,
+        league_id=lg_fb.id,
+        season="2026-27",
+        event_date=(now_utc - timedelta(days=1)).date(),
+        event_datetime_utc=now_utc - timedelta(days=1),
+        home_id=fb_h.id,
+        away_id=fb_a.id,
+        status="finished",
+        home_score=2,
+        away_score=0,
+    )
+    session.add(ev_fb)
+    session.flush()
+    session.add(
+        PaperPick(
+            event_id=ev_fb.id,
+            model_run_id=run_fb.id,
+            market="1x2",
+            selection="home",
+            selection_label="Gana Arsenal",
+            odds_key="odds_1x2_home",
+            model_prob=0.65,
+            market_odds=2.0,
+            market_fair_prob=0.50,
+            odds_source="oddspapi_pinnacle",
+            ev=0.30,
+            edge=0.15,
+            stake_kelly=25.0,
+            stake_flat=1.0,
+            bankroll_at_pick=100.0,
+            status="won",
+            pnl_kelly=25.0,
+            pnl_flat=1.0,
+            created_at_utc=now_utc - timedelta(days=2),
+            settled_at_utc=now_utc - timedelta(hours=12),
+        )
+    )
+
+    # Evento NBA futuro (en 2 horas) con distribución fuertemente a favor de Boston y Over
+    ko_nba = now_utc + timedelta(hours=2)
+    ev_nba = Event(
+        sport_id=sp_nba.id,
+        league_id=lg_nba.id,
+        season="2026-27",
+        event_date=ko_nba.date(),
+        event_datetime_utc=ko_nba,
+        home_id=nba_h.id,
+        away_id=nba_a.id,
+        status="scheduled",
+    )
+    session.add(ev_nba)
+    session.flush()
+
+    dist = BivariatePointsDist(
+        mu_home=120.0,
+        mu_away=108.0,
+        sigma_home=11.8,
+        sigma_away=11.8,
+        rho=0.25,
+        p_home_win_override=0.78,
+    )
+    seal_ts = now_utc - timedelta(minutes=10)
+    session.add_all(
+        [
+            Prediction(
+                event_id=ev_nba.id,
+                model_run_id=run_nba.id,
+                market="winner",
+                prediction_json={"home": 0.78, "away": 0.22},
+                created_at_utc=seal_ts,
+            ),
+            Prediction(
+                event_id=ev_nba.id,
+                model_run_id=run_nba.id,
+                market="points_dist",
+                prediction_json=dist.to_dict(),
+                created_at_utc=seal_ts,
+            ),
+        ]
+    )
+
+    # Cuotas con valor claro en Spread (-5.0 entero!) y Total (220.5)
+    odds_items = [
+        ("odds_winner_home", 1.50, "home", nba_h.id),
+        ("odds_winner_away", 2.75, "away", nba_a.id),
+        ("odds_spread_line", -5.0, "match", None),
+        ("odds_spread_home", 2.00, "home", nba_h.id),
+        ("odds_spread_away", 1.85, "away", nba_a.id),
+        ("odds_total_line", 220.5, "match", None),
+        ("odds_total_over", 2.05, "match", None),
+        ("odds_total_under", 1.80, "match", None),
+    ]
+    for mn, mv, sd, pid in odds_items:
+        session.add(
+            EventStat(
+                event_id=ev_nba.id,
+                participant_id=pid,
+                side=sd,
+                category="odds",
+                metric_name=mn,
+                metric_value=mv,
+                source="oddspapi_pinnacle",
+                recorded_at_utc=seal_ts,
+            )
+        )
+
+    # Señal de lesión HIGH en Boston para verificar modulación contextual
+    session.add(
+        ContextSignal(
+            event_id=ev_nba.id,
+            participant_id=nba_h.id,
+            signal_type="injury",
+            impact_level="high",
+            summary="Parte médico NBA ESPN (Boston Celtics): 3 titulares Out",
+            extracted_at_utc=seal_ts,
+            expires_at_utc=now_utc + timedelta(hours=24),
+            raw_json={"extraction_tier": "A_deterministic", "source": "espn_nba_injuries", "side": "home"},
+        )
+    )
+    session.commit()
+
+    # Generar picks NBA: bankroll debe ser 100.0 (NO 125.0 de Fútbol!)
+    gen_res = generate_and_seal_paper_picks(session, sport_code="nba", days_ahead=3)
+    assert gen_res["picks_created"] >= 2
+
+    nba_picks = session.scalars(select(PaperPick).where(PaperPick.event_id == ev_nba.id)).all()
+    markets_picked = {p.market for p in nba_picks}
+    # No debe incluir simultáneamente winner y spread (misma familia)
+    assert not ({"winner", "spread"}.issubset(markets_picked))
+    assert "total_points" in markets_picked
+    for p in nba_picks:
+        assert p.bankroll_at_pick == 100.0
+        assert p.context_multiplier < 1.0  # Modulado por lesión HIGH en home
+
+    # Verificar actualización de closing odds respetando línea
+    clv_res = refresh_closing_odds_for_pending_picks(session, sport_code="nba", window_minutes=180)
+    assert clv_res["picks_checked"] == len(nba_picks)
+
+    # Finalizar el partido con 115-110 (total=225 -> Over 220.5 WON; si se eligió spread -5.0 -> VOID!)
+    ev_nba.status = "finished"
+    ev_nba.home_score = 115
+    ev_nba.away_score = 110
+    session.commit()
+
+    settle_res = settle_paper_picks(session, sport_code="nba")
+    assert settle_res["settled"] == len(nba_picks)
+    assert settle_res["rejected_leakage"] == 0
+
+    tot_pick = next(p for p in nba_picks if p.market == "total_points")
+    assert tot_pick.status == "won"
+    assert tot_pick.pnl_kelly > 0
+
+    sp_pick = next((p for p in nba_picks if p.market == "spread"), None)
+    if sp_pick is not None and sp_pick.selection == "home_-5.0":
+        assert sp_pick.status == "void"
+        assert sp_pick.pnl_kelly == 0.0
+
+    # Verificar que los resúmenes de paper trading son 100% independientes entre deportes
+    sum_fb = summarize_paper_trading(session, sport_code="football")
+    sum_nba = summarize_paper_trading(session, sport_code="nba")
+    assert sum_fb["bankroll_kelly"] == 125.0
+    assert sum_nba["bankroll_kelly"] != 125.0
+    assert sum_nba["settled_picks"] == len(nba_picks)
+
+    # Auditoría de predicciones selladas de NBA escribe métricas propias en eval_metrics
+    aud_res = audit_sealed_production_predictions(session, sport_code="nba")
+    assert aud_res["runs_audited"] == 1
+    assert aud_res["settled_events"] == 1
+    nba_eval_mkts = {
+        m.market
+        for m in session.scalars(select(EvalMetric).where(EvalMetric.model_run_id == run_nba.id)).all()
+    }
+    assert {"winner", "spread", "total_points", "home_points", "away_points", "team_points"}.issubset(
+        nba_eval_mkts
+    )
+
+
+def test_nba_overnight_utc_timezone_window_and_rag_store_persistence(tmp_path):
+    """Regresión P0-1 y P0-2: juegos nocturnos NBA (event_date=ayer UTC, tipoff futuro) y store.save()."""
+    session = _make_memory_session()
+    now_utc = datetime.now(timezone.utc)
+
+    sp = Sport(code="nba", name="Basketball")
+    session.add(sp)
+    session.flush()
+    lg = League(sport_id=sp.id, code="USA-NBA", name="NBA", country="USA")
+    session.add(lg)
+    session.flush()
+    h = Participant(sport_id=sp.id, canonical_name="Los Angeles Lakers")
+    a = Participant(sport_id=sp.id, canonical_name="Phoenix Suns")
+    session.add_all([h, a])
+    session.flush()
+    run = ModelRun(sport_id=sp.id, model_name="ensemble_nba_prod", model_version="v2", run_type="production")
+    session.add(run)
+    session.flush()
+
+    # Simular juego nocturno US/COT: event_date ayer UTC, pero event_datetime_utc en +2 horas
+    ev_night = Event(
+        sport_id=sp.id,
+        league_id=lg.id,
+        season="2026-27",
+        event_date=(now_utc - timedelta(days=1)).date(),
+        event_datetime_utc=now_utc + timedelta(hours=2),
+        home_id=h.id,
+        away_id=a.id,
+        status="scheduled",
+    )
+    session.add(ev_night)
+    session.flush()
+
+    dist = BivariatePointsDist(mu_home=118.0, mu_away=111.0, sigma_home=12.0, sigma_away=11.8, rho=0.25)
+    session.add(
+        Prediction(
+            event_id=ev_night.id,
+            model_run_id=run.id,
+            market="points_dist",
+            prediction_json=dist.to_dict(),
+            created_at_utc=now_utc - timedelta(minutes=10),
+        )
+    )
+    for mn, mv, sd in (
+        ("odds_winner_home", 1.85, "home"),
+        ("odds_winner_away", 2.00, "away"),
+    ):
+        session.add(
+            EventStat(
+                event_id=ev_night.id,
+                side=sd,
+                category="odds",
+                metric_name=mn,
+                metric_value=mv,
+                source="oddspapi_pinnacle",
+            )
+        )
+    session.commit()
+
+    # P0-1: Tanto odds, context como picks deben incluir el partido nocturno sin fuga
+    assert len(_load_scheduled_nba_events(session, days_ahead=3)) == 1
+    assert len(_load_upcoming_nba_events(session, days_ahead=3)) == 1
+    pk_res = generate_and_seal_paper_picks(session, sport_code="nba", days_ahead=3)
+    assert pk_res["picks_created"] >= 1
+
+    # P0-2: Verificar que enrich_upcoming_nba_context llama store.save() en disco
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict):
+            self.status_code = status_code
+            self._payload = payload
+            self.content = b"<rss><channel></channel></rss>"
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return self._payload
+
+    class _FakeHttp:
+        def get(self, url, **_kwargs):
+            if "injuries" in url:
+                return _FakeResp(
+                    200,
+                    {
+                        "injuries": [
+                            {
+                                "displayName": "Los Angeles Lakers",
+                                "injuries": [
+                                    {
+                                        "status": "Out",
+                                        "shortComment": "Test player out",
+                                        "athlete": {"displayName": "Test Star"},
+                                        "details": {"type": "Knee"},
+                                    }
+                                ],
+                            }
+                        ]
+                    },
+                )
+            return _FakeResp(200, {"articles": []})
+
+    rag_dir = tmp_path / "rag"
+    store = LocalRagStore(store_dir=rag_dir)
+    ctx_res = enrich_upcoming_nba_context(
+        session,
+        days_ahead=3,
+        use_llm=False,
+        rag_store=store,
+        _http_session=_FakeHttp(),
+    )
+    assert ctx_res["rag_index"]["added"] == 1
+    reloaded = LocalRagStore(store_dir=rag_dir)
+    assert reloaded.load() == 1

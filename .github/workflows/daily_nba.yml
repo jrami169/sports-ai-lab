@@ -1,0 +1,129 @@
+name: Sports AI Lab — Daily NBA Pipeline & Dashboard ($0 Cloud)
+
+on:
+  schedule:
+    # Lunes a Viernes: 21:30 UTC = 16:30 America/Bogota (tras reportes de lesionados NBA)
+    - cron: "30 21 * * 1-5"
+    # Sábados y Domingos: 15:30 UTC = 10:30 America/Bogota (cubre matinees de fin de semana)
+    - cron: "30 15 * * 6,0"
+  workflow_dispatch:
+    inputs:
+      days_ahead:
+        description: "Días futuros para calendario, cuotas y predicciones NBA"
+        required: false
+        default: "7"
+      use_llm:
+        description: "Activar extracción/briefs LLM en contexto NBA"
+        required: false
+        type: boolean
+        default: false
+      skip_odds:
+        description: "Omitir ingesta de cuotas NBA"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+# Mismo grupo de concurrencia que Fútbol y CLV para evitar colisiones sobre db-latest
+concurrency:
+  group: daily-sports-ai-pipeline
+  cancel-in-progress: false
+
+jobs:
+  run-nba-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore SQLite DB & RAG state from rolling Release (db-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p output/cloud_state
+          if gh release view db-latest >/dev/null 2>&1; then
+            gh release download db-latest --dir output/cloud_state --pattern "sports_ai_lab.db.gz" --clobber
+            cp -f output/cloud_state/sports_ai_lab.db.gz output/cloud_state/sports_ai_lab.prev.db.gz
+            if gh release view db-latest --json assets --jq '.assets[].name' | grep -qx "rag_store.tar.gz"; then
+              gh release download db-latest --dir output/cloud_state --pattern "rag_store.tar.gz" --clobber
+            fi
+            python scripts/db_state_sync.py unpack --state-dir output/cloud_state
+          else
+            echo "::error::No existe el Release 'db-latest' con sports_ai_lab.db.gz."
+            exit 1
+          fi
+
+      - name: Run daily NBA pipeline (Audit -> Sync -> Odds -> Predict -> Injuries/RAG -> Picks -> Dashboards)
+        env:
+          DATABASE_URL: sqlite:///data/db/sports_ai_lab.db
+          DAYS_AHEAD_INPUT: ${{ inputs.days_ahead }}
+          USE_LLM_INPUT: ${{ inputs.use_llm }}
+          SKIP_ODDS_INPUT: ${{ inputs.skip_odds }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ODDSPAPI_API_KEY: ${{ secrets.ODDSPAPI_API_KEY }}
+        run: |
+          DAYS_AHEAD="${DAYS_AHEAD_INPUT:-7}"
+          if ! [[ "$DAYS_AHEAD" =~ ^[0-9]+$ ]] || [ "$DAYS_AHEAD" -gt 30 ]; then
+            echo "::error::days_ahead inválido: '$DAYS_AHEAD' (debe ser entero 0..30)"
+            exit 1
+          fi
+          ARGS=("--days-ahead" "$DAYS_AHEAD" "--context-days-ahead" "2")
+          if [ "$USE_LLM_INPUT" = "true" ]; then
+            ARGS+=("--use-llm")
+          fi
+          if [ "$SKIP_ODDS_INPUT" = "true" ]; then
+            ARGS+=("--skip-odds")
+          fi
+          python scripts/run_daily_nba_pipeline.py "${ARGS[@]}"
+
+      - name: Pack updated SQLite DB & RAG state
+        run: |
+          python scripts/db_state_sync.py pack --state-dir output/cloud_state
+
+      - name: Persist updated DB back to rolling Release (db-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f output/cloud_state/sports_ai_lab.prev.db.gz ]; then
+            gh release upload db-latest output/cloud_state/sports_ai_lab.prev.db.gz --clobber
+          fi
+          gh release upload db-latest output/cloud_state/sports_ai_lab.db.gz --clobber
+          if [ -f output/cloud_state/rag_store.tar.gz ]; then
+            gh release upload db-latest output/cloud_state/rag_store.tar.gz --clobber
+          fi
+
+      - name: Upload multi-sport Dashboard HTML artifact (index.html + nba.html)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: output/dashboard
+
+  deploy-pages:
+    needs: run-nba-pipeline
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

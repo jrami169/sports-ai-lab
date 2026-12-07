@@ -70,16 +70,27 @@ sports:
       injuries_epl: fpl_api
 
   nba:
-    enabled: false
+    enabled: true
     phase: 2
     leagues:
       - code: USA-NBA
         name: NBA
         country: USA
+        espn_slug: nba
+        logo_url: https://a.espncdn.com/i/teamlogos/leagues/500/nba.png
+        logo_dark_url: https://a.espncdn.com/i/teamlogos/leagues/500-dark/nba.png
     markets:
       - winner
-      - team_points
+      - spread
       - total_points
+      - team_points
+    data_sources:
+      historical_start_year: 2016
+      primary:
+        - sportsdataverse_espn_nba
+        - espn_nba_api
+        - local_elo_nba
+      injuries: espn_nba_injuries
 
   tennis:
     enabled: false

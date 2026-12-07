@@ -348,7 +348,8 @@ def collect_dashboard_data(
 ) -> dict[str, Any]:
     """Recopila todos los datos verificados desde SQLite para renderizar el dashboard."""
     now_utc = datetime.now(timezone.utc)
-    ref_today = today or now_utc.date()
+    bogota_tz = timezone(timedelta(hours=-5))
+    ref_today = today or now_utc.astimezone(bogota_tz).date()
     odds_cfg = get_sports_config().get("odds", {})
     sport_cfg = get_sports_config().get("sports", {}).get(sport_code, {})
     espn_slug_by_code = {
@@ -1803,6 +1804,17 @@ def render_dashboard_html(
     write_dated_snapshot: bool = False,
 ) -> tuple[Path, dict[str, Any]]:
     """Renderiza el Dashboard HTML autónomo a disco desde SQLite."""
+    if sport_code == "nba":
+        from src.core.dashboard.nba_generator import render_nba_dashboard_html
+
+        return render_nba_dashboard_html(
+            session,
+            output_path=output_path,
+            days_ahead=days_ahead,
+            today=today,
+            write_dated_snapshot=write_dated_snapshot,
+        )
+
     data = collect_dashboard_data(
         session,
         sport_code=sport_code,
