@@ -22,10 +22,6 @@
         </div>
 
         <div class="qs-top-controls">
-          <div class="qs-segmented" id="qs-mode-switch" role="group" aria-label="Modo de stake">
-            <button type="button" class="qs-seg-btn active" data-qs-mode="kelly">Stake Dinámico</button>
-            <button type="button" class="qs-seg-btn" data-qs-mode="flat">Stake Fijo 1 u</button>
-          </div>
           <span class="qs-sample-pill {{ paper_summary.sample_tier|default('initial') }}" id="qs-sample-badge" title="Tamaño de muestra resuelta para calibrar el peso estadístico del periodo">
             {% if paper_summary.sample_tier == 'solid' %}Muestra sólida{% elif paper_summary.sample_tier == 'validating' %}En validación{% else %}Muestra inicial{% endif %}
           </span>
@@ -75,13 +71,13 @@
             </div>
 
             <div class="qs-kpi-tile">
-              <div class="qs-kpi-lbl"><span>Yield · Expectancy</span></div>
+              <div class="qs-kpi-lbl"><span>Yield · Promedio</span></div>
               <div class="qs-kpi-val {% if paper_summary.yield_kelly is not none and paper_summary.yield_kelly >= 0 %}pos{% elif paper_summary.yield_kelly is not none %}neg{% endif %}" id="qs-yield-val">
                 {% if paper_summary.yield_kelly is not none %}{{ "%+.1f"|format(paper_summary.yield_kelly * 100) }}%{% else %}—{% endif %}
               </div>
               <div class="qs-kpi-sub" id="qs-yield-sub">
                 {% if paper_summary.expectancy_kelly is not none %}{{ "%+.2f"|format(paper_summary.expectancy_kelly) }} u/pick{% else %}—{% endif %}
-                · PF {{ "%.2f"|format(paper_summary.profit_factor_kelly) if paper_summary.profit_factor_kelly is not none else "—" }}
+                · Gan/Perd {{ "%.2f"|format(paper_summary.profit_factor_kelly) ~ "×" if paper_summary.profit_factor_kelly is not none else "—" }}
               </div>
             </div>
 
@@ -95,20 +91,12 @@
             </div>
 
             <div class="qs-kpi-tile">
-              <div class="qs-kpi-lbl"><span>Sin Top 3 · En Juego</span></div>
-              <div class="qs-kpi-val {% if (paper_summary.pnl_ex_top3_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-extop3-val">
-                {{ "%+.2f"|format(paper_summary.pnl_ex_top3_kelly|default(0.0)) }} u
+              <div class="qs-kpi-lbl"><span>En Juego</span></div>
+              <div class="qs-kpi-val" id="qs-open-val">
+                {{ "%.0f"|format(paper_summary.open_exposure_kelly|default(0.0)) }} u
               </div>
-              <div class="qs-kpi-sub" id="qs-open-sub">En juego: {{ "%.0f"|format(paper_summary.open_exposure_kelly|default(0.0)) }} u</div>
+              <div class="qs-kpi-sub" id="qs-open-sub">{{ paper_summary.pending_picks|default(0) }} picks pendientes</div>
             </div>
-          </div>
-
-          <div class="qs-ref-strip" id="qs-ref-strip">
-            <span><strong>Referencia Stake Fijo (1 u)</strong></span>
-            <span>
-              <strong style="color:{% if (paper_summary.pnl_flat|default(0)) >= 0 %}var(--green-text){% else %}var(--red-text){% endif %};">{{ "%+.2f"|format(paper_summary.pnl_flat|default(0.0)) }} u</strong>
-              · Saldo {{ "%.2f"|format(paper_summary.bankroll_flat|default(100.0)) }} u · DD {{ "%.1f"|format((paper_summary.max_drawdown_flat|default(0.0)) * 100) }}%
-            </span>
           </div>
         </div>
 
@@ -117,9 +105,8 @@
             <div>
               <div class="qs-card-title" id="qs-chart-title">Evolución del Bankroll (Base 100 u)</div>
               <div class="qs-chart-legend" id="qs-chart-legend">
-                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Stake Dinámico</span>
+                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Balance Total</span>
                 <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span>
-                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#818cf8;"></span>Stake Fijo 1 u</span>
               </div>
             </div>
             <div class="qs-segmented" id="qs-chart-mode" role="group" aria-label="Tipo de gráfico">
@@ -200,7 +187,7 @@
         <div class="qs-card" style="margin-bottom:14px;">
           <div class="qs-card-head">
             <span class="qs-card-title" id="qs-mkt-bars-title">Balance por Mercado (Aporte en Unidades)</span>
-            <span class="qs-card-sub">Verde suma al balance · Rojo resta · Marcador vertical = acierto esperado</span>
+            <span class="qs-card-sub">Verde suma al balance · Rojo resta</span>
           </div>
           <div id="qs-markets-bars"></div>
         </div>

@@ -1694,7 +1694,6 @@ def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: 
     assert summary["current_streak"]["count"] >= 1
     assert summary["sample_tier"] in ("initial", "validating", "solid")
     for token in (
-        'id="qs-mode-switch"',
         'id="qs-chart-mode"',
         'id="qs-cal-grid"',
         'id="qs-calplot-stage"',
@@ -1704,6 +1703,8 @@ def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: 
     ):
         assert token in html
     assert 'data-perf-tab="calibration"' not in html
+    assert "Sin Top 3" not in html
+    assert "Stake Fijo" not in html
 
 
 

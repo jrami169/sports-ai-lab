@@ -4,7 +4,6 @@
 
         const qsState = {
           period: 'all',
-          mode: 'kelly',       // 'kelly' | 'flat'
           chartView: 'equity', // 'equity' | 'daily' | 'drawdown'
           calMonth: null,
           selectedDate: '',
@@ -30,16 +29,16 @@
           return PERF_PERIODS[qsState.period] || PERF_PERIODS.all || Object.values(PERF_PERIODS)[0] || null;
         }
         function pickPnl(obj) {
-          return Number(qsState.mode === 'flat' ? (obj.pnl_flat || 0) : (obj.pnl_kelly || 0));
+          return Number(obj.pnl_kelly || 0);
         }
         function pickYield(obj) {
-          return qsState.mode === 'flat' ? obj.yield_flat : obj.yield_kelly;
+          return obj.yield_kelly;
         }
         function pickStaked(obj) {
-          return Number(qsState.mode === 'flat' ? (obj.staked_flat || 0) : (obj.staked_kelly || 0));
+          return Number(obj.staked_kelly || 0);
         }
         function pickStake(obj) {
-          return Number(qsState.mode === 'flat' ? (obj.stake_flat || 1) : (obj.stake_kelly || 1));
+          return Number(obj.stake_kelly || 1);
         }
         function renderLeagueBadge(name) {
           if (typeof LEAGUE_LOGOS !== 'undefined' && LEAGUE_LOGOS && LEAGUE_LOGOS[name] && typeof renderLeagueIconHtml === 'function') {
@@ -63,21 +62,19 @@
         }
 
         function renderHero(data) {
-          const isFlat = qsState.mode === 'flat';
           const pLabel = data.period_label || (qsState.period === 'all' ? 'Totalizado' : qsState.period);
           const initBk = Number(data.initial_bankroll || 100);
           const pnl = pickPnl(data);
-          const bk = Number(isFlat ? (data.bankroll_flat ?? initBk) : (data.bankroll_kelly ?? initBk));
-          const roi = Number(isFlat ? (data.roi_flat ?? 0) : (data.roi_kelly ?? 0));
+          const bk = Number(data.bankroll_kelly ?? initBk);
+          const roi = Number(data.roi_kelly ?? 0);
           const yld = pickYield(data);
-          const dd = Number(isFlat ? (data.max_drawdown_flat ?? 0) : (data.max_drawdown_kelly ?? 0));
-          const pf = isFlat ? data.profit_factor_flat : data.profit_factor_kelly;
-          const exp = isFlat ? data.expectancy_flat : data.expectancy_kelly;
-          const exTop3 = Number(isFlat ? (data.pnl_ex_top3_flat ?? 0) : (data.pnl_ex_top3_kelly ?? 0));
-          const openExp = Number(isFlat ? (data.open_exposure_flat ?? 0) : (data.open_exposure_kelly ?? 0));
+          const dd = Number(data.max_drawdown_kelly ?? 0);
+          const pf = data.profit_factor_kelly;
+          const exp = data.expectancy_kelly;
+          const openExp = Number(data.open_exposure_kelly ?? 0);
 
           const titleEl = document.getElementById('qs-period-title');
-          if (titleEl) titleEl.textContent = `Balance · ${pLabel} (${isFlat ? 'Stake Fijo 1 u' : 'Stake Dinámico'})`;
+          if (titleEl) titleEl.textContent = `Balance · ${pLabel}`;
 
           const cntEl = document.getElementById('qs-counts-badge');
           if (cntEl) cntEl.textContent = `${data.settled_picks || 0} resueltos · ${data.pending_picks || 0} pend.`;
@@ -130,8 +127,8 @@
           const yldSub = document.getElementById('qs-yield-sub');
           if (yldSub) {
             const expStr = exp != null ? `${exp >= 0 ? '+' : ''}${Number(exp).toFixed(2)} u/pick` : '—';
-            const pfStr = pf != null ? (pf >= 99 ? '∞' : Number(pf).toFixed(2)) : '—';
-            yldSub.textContent = `${expStr} · PF ${pfStr}`;
+            const pfStr = pf != null ? (pf >= 99 ? '∞' : `${Number(pf).toFixed(2)}×`) : '—';
+            yldSub.textContent = `${expStr} · Gan/Perd ${pfStr}`;
           }
 
           const ddEl = document.getElementById('qs-dd-val');
@@ -153,22 +150,10 @@
             }
           }
 
-          const exEl = document.getElementById('qs-extop3-val');
-          if (exEl) {
-            exEl.textContent = qSigned(exTop3);
-            exEl.className = 'qs-kpi-val ' + (exTop3 >= 0 ? 'pos' : 'neg');
-          }
+          const opVal = document.getElementById('qs-open-val');
+          if (opVal) opVal.textContent = `${openExp.toFixed(0)} u`;
           const opEl = document.getElementById('qs-open-sub');
-          if (opEl) opEl.textContent = `En juego: ${openExp.toFixed(0)} u (${data.pending_picks || 0} pend.)`;
-
-          const refEl = document.getElementById('qs-ref-strip');
-          if (refEl) {
-            const altLabel = isFlat ? 'Referencia Stake Dinámico' : 'Referencia Stake Fijo (1 u)';
-            const altPnl = Number(isFlat ? (data.pnl_kelly || 0) : (data.pnl_flat || 0));
-            const altBk = Number(isFlat ? (data.bankroll_kelly || 100) : (data.bankroll_flat || 100));
-            const altDd = Number(isFlat ? (data.max_drawdown_kelly || 0) : (data.max_drawdown_flat || 0)) * 100;
-            refEl.innerHTML = `<span><strong>${altLabel}</strong></span><span><strong style="color:${altPnl >= 0 ? 'var(--green-text)' : 'var(--red-text)'};">${qSigned(altPnl)}</strong> · Saldo ${altBk.toFixed(2)} u · DD ${altDd.toFixed(1)}%</span>`;
-          }
+          if (opEl) opEl.textContent = `${data.pending_picks || 0} picks pendientes`;
         }
 
         function attachSvgTooltip(stage, tooltipEl, svgEl, items, getX, renderTipHtml) {
@@ -219,7 +204,6 @@
           const legEl = document.getElementById('qs-chart-legend');
           if (!stage) return;
 
-          const isFlat = qsState.mode === 'flat';
           const view = qsState.chartView;
           const W = 640, H = 220, padL = 52, padR = 16, padT = 16, padB = 26;
           const innerW = W - padL - padR;
@@ -227,18 +211,16 @@
 
           if (view === 'equity') {
             const pts = data.equity_curve || [];
-            if (titleEl) titleEl.textContent = `Evolución del Bankroll (${isFlat ? 'Stake Fijo 1 u' : 'Stake Dinámico'} · Base 100 u)`;
+            if (titleEl) titleEl.textContent = 'Evolución del Bankroll (Base 100 u)';
             if (legEl) {
-              legEl.innerHTML = isFlat
-                ? `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#818cf8;"></span>Stake Fijo 1 u</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5; opacity:0.45;"></span>Stake Dinámico</span>`
-                : `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Stake Dinámico</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#818cf8;"></span>Stake Fijo 1 u</span>`;
+              legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Balance Total</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span>`;
             }
             if (pts.length < 2) {
               stage.innerHTML = `<div class="qs-empty">Se requieren al menos 2 picks liquidados para trazar la curva interactiva.</div>`;
               return;
             }
             const vals = [];
-            pts.forEach((p) => { vals.push(Number(p.kelly), Number(p.flat), Number(p.kelly_principal ?? p.kelly)); });
+            pts.forEach((p) => { vals.push(Number(p.kelly), Number(p.kelly_principal ?? p.kelly)); });
             const baseVal = Number(data.initial_bankroll || 100);
             vals.push(baseVal);
             let yMin = Math.min(...vals), yMax = Math.max(...vals);
@@ -248,13 +230,11 @@
             const xAt = (i) => padL + (i / (pts.length - 1)) * innerW;
             const yAt = (v) => padT + ((yMax - v) / (yMax - yMin)) * innerH;
             const baseY = yAt(baseVal);
-            const mainKey = isFlat ? 'flat' : 'kelly';
-            const mainColor = isFlat ? '#818cf8' : '#374df5';
+            const mainColor = '#374df5';
 
             const polyK = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.kelly)).toFixed(1)}`).join(' ');
             const polyP = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.kelly_principal ?? p.kelly)).toFixed(1)}`).join(' ');
-            const polyF = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.flat)).toFixed(1)}`).join(' ');
-            const areaMain = `${padL},${(padT + innerH).toFixed(1)} ` + pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p[mainKey])).toFixed(1)}`).join(' ') + ` ${(padL + innerW).toFixed(1)},${(padT + innerH).toFixed(1)}`;
+            const areaMain = `${padL},${(padT + innerH).toFixed(1)} ` + pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.kelly)).toFixed(1)}`).join(' ') + ` ${(padL + innerW).toFixed(1)},${(padT + innerH).toFixed(1)}`;
 
             const xLabels = [0, Math.floor((pts.length - 1) / 2), pts.length - 1]
               .filter((v, idx, a) => a.indexOf(v) === idx)
@@ -273,9 +253,8 @@
                 <line x1="${padL}" y1="${(padT + innerH / 2).toFixed(1)}" x2="${W - padR}" y2="${(padT + innerH / 2).toFixed(1)}" stroke="var(--chart-grid, #2a3447)" stroke-opacity="0.45"/>
                 <line x1="${padL}" y1="${baseY.toFixed(1)}" x2="${W - padR}" y2="${baseY.toFixed(1)}" stroke="var(--chart-grid, #2a3447)" stroke-dasharray="4 4" stroke-width="1.2"/>
                 <polygon fill="url(#qsAreaGrad)" points="${areaMain}"/>
-                <polyline fill="none" stroke="#818cf8" stroke-width="${isFlat ? '2.8' : '1.7'}" stroke-opacity="${isFlat ? '1' : '0.78'}" stroke-linejoin="round" points="${polyF}"/>
-                ${!isFlat ? `<polyline fill="none" stroke="#16c784" stroke-width="2" stroke-dasharray="5 3" stroke-linejoin="round" points="${polyP}"/>` : ''}
-                <polyline fill="none" stroke="#374df5" stroke-width="${isFlat ? '1.6' : '2.8'}" stroke-opacity="${isFlat ? '0.45' : '1'}" stroke-linejoin="round" points="${polyK}"/>
+                <polyline fill="none" stroke="#16c784" stroke-width="2" stroke-dasharray="5 3" stroke-linejoin="round" points="${polyP}"/>
+                <polyline fill="none" stroke="#374df5" stroke-width="2.8" stroke-linejoin="round" points="${polyK}"/>
                 <line class="qs-hover-line" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + innerH}" stroke="var(--text, #f1f5f9)" stroke-opacity="0.35" stroke-dasharray="3 3" opacity="0"/>
                 <circle class="qs-hover-dot" cx="${padL}" cy="${baseY}" r="4.5" fill="${mainColor}" stroke="var(--surface)" stroke-width="2" opacity="0"/>
                 <text x="${padL - 7}" y="${padT + 4}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">${yMax.toFixed(0)}u</text>
@@ -288,14 +267,14 @@
             const svgEl = stage.querySelector('svg');
             const tipEl = stage.querySelector('.qs-tooltip');
             attachSvgTooltip(stage, tipEl, svgEl, pts, xAt, (pt) => {
-              const mv = Number(pt[mainKey]);
-              const dp = Number(isFlat ? (pt.pnl_flat || 0) : (pt.pnl_kelly || 0));
-              const dd = Number(isFlat ? (pt.drawdown_flat || 0) : (pt.drawdown_kelly || 0));
+              const mv = Number(pt.kelly);
+              const dp = Number(pt.pnl_kelly || 0);
+              const dd = Number(pt.drawdown_kelly || 0);
               return {
                 cy: yAt(mv),
                 html: `<div class="qs-tooltip-title">#${pt.step} · ${qEsc(pt.date)}</div>`
                   + (pt.label && pt.step > 0 ? `<div style="color:#94a3b8; margin-bottom:4px;">${qEsc(pt.label)}</div>` : '')
-                  + `<div class="qs-tooltip-row"><span>Saldo ${isFlat ? '1u' : 'Din.'}:</span><strong>${mv.toFixed(2)} u</strong></div>`
+                  + `<div class="qs-tooltip-row"><span>Saldo:</span><strong>${mv.toFixed(2)} u</strong></div>`
                   + (pt.step > 0 ? `<div class="qs-tooltip-row"><span>Pick PnL:</span><strong style="color:${dp >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(dp)}</strong></div>` : '')
                   + `<div class="qs-tooltip-row"><span>Drawdown:</span><span>${dd.toFixed(1)}%</span></div>`,
               };
@@ -305,7 +284,7 @@
 
           if (view === 'daily') {
             const days = data.daily_series || [];
-            if (titleEl) titleEl.textContent = `PnL Neto por Jornada (${isFlat ? 'Stake Fijo 1 u' : 'Stake Dinámico'})`;
+            if (titleEl) titleEl.textContent = 'PnL Neto por Jornada';
             if (legEl) {
               legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Jornada positiva</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#ef4444;"></span>Jornada negativa</span>`;
             }
@@ -354,7 +333,7 @@
             `;
             attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), days, xCenter, (d) => {
               const pv = pickPnl(d);
-              const cum = Number(isFlat ? d.cum_flat : d.cum_kelly);
+              const cum = Number(d.cum_kelly);
               return {
                 cy: yAt(pv),
                 html: `<div class="qs-tooltip-title">${qEsc(d.date)}</div>`
@@ -368,7 +347,7 @@
 
           // Drawdown underwater chart
           const pts = data.equity_curve || [];
-          if (titleEl) titleEl.textContent = `Curva de Drawdown (${isFlat ? 'Stake Fijo 1 u' : 'Stake Dinámico'})`;
+          if (titleEl) titleEl.textContent = 'Curva de Drawdown';
           if (legEl) {
             legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#ef4444;"></span>Caída desde máximo histórico (%)</span>`;
           }
@@ -376,12 +355,11 @@
             stage.innerHTML = `<div class="qs-empty">Se requieren al menos 2 picks liquidados para trazar el drawdown.</div>`;
             return;
           }
-          const ddKey = isFlat ? 'drawdown_flat' : 'drawdown_kelly';
-          const dds = pts.map((p) => Number(p[ddKey] || 0));
+          const dds = pts.map((p) => Number(p.drawdown_kelly || 0));
           const minDd = Math.min(-5, Math.min(...dds) * 1.15);
           const xAt = (i) => padL + (i / (pts.length - 1)) * innerW;
           const yAt = (v) => padT + ((0 - v) / (0 - minDd)) * innerH;
-          const poly = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p[ddKey] || 0)).toFixed(1)}`).join(' ');
+          const poly = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.drawdown_kelly || 0)).toFixed(1)}`).join(' ');
           const area = `${padL},${padT} ${poly} ${(padL + innerW).toFixed(1)},${padT}`;
 
           stage.innerHTML = `
@@ -405,12 +383,12 @@
             <div class="qs-tooltip"></div>
           `;
           attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), pts, xAt, (pt) => {
-            const dv = Number(pt[ddKey] || 0);
+            const dv = Number(pt.drawdown_kelly || 0);
             return {
               cy: yAt(dv),
               html: `<div class="qs-tooltip-title">#${pt.step} · ${qEsc(pt.date)}</div>`
                 + `<div class="qs-tooltip-row"><span>Drawdown:</span><strong style="color:#fca5a5">${dv.toFixed(2)}%</strong></div>`
-                + `<div class="qs-tooltip-row"><span>Saldo:</span><span>${Number(isFlat ? pt.flat : pt.kelly).toFixed(2)} u</span></div>`,
+                + `<div class="qs-tooltip-row"><span>Saldo:</span><span>${Number(pt.kelly).toFixed(2)} u</span></div>`,
             };
           });
         }
@@ -512,10 +490,8 @@
           const lmCnt = data.line_move_count || 0;
           const lmBeat = data.line_move_beat_rate != null ? (data.line_move_beat_rate * 100).toFixed(0) + '%' : '—';
 
-          const isFlat = qsState.mode === 'flat';
-          const pnl = pickPnl(data);
-          const ex3 = Number(isFlat ? (data.pnl_ex_top3_flat || 0) : (data.pnl_ex_top3_kelly || 0));
-          const pf = isFlat ? data.profit_factor_flat : data.profit_factor_kelly;
+          const pf = data.profit_factor_kelly;
+          const expPick = data.expectancy_kelly;
 
           grid.innerHTML = `
             <div class="qs-health-tile">
@@ -533,17 +509,16 @@
               <span class="qs-kpi-sub">${lmCnt > 0 ? `Batidas: ${lmBeat} (${lmCnt} mov.)` : 'Pendiente de cierres'}</span>
             </div>
             <div class="qs-health-tile">
-              <span class="qs-kpi-lbl">Robustez (Sin Top 3)</span>
-              <span class="qs-health-val" style="color:${ex3 >= 0 ? 'var(--green-text)' : 'var(--red-text)'};">${qSigned(ex3)}</span>
-              <span class="qs-kpi-sub">Profit Factor: ${pf != null ? (pf >= 99 ? '∞' : Number(pf).toFixed(2)) : '—'}</span>
+              <span class="qs-kpi-lbl">Ganado / Perdido</span>
+              <span class="qs-health-val" style="color:${pf != null ? (pf >= 1 ? 'var(--green-text)' : 'var(--red-text)') : 'var(--text)'};">
+                ${pf != null ? (pf >= 99 ? '∞' : `${Number(pf).toFixed(2)}×`) : '—'}
+              </span>
+              <span class="qs-kpi-sub">Promedio: ${expPick != null ? `${expPick >= 0 ? '+' : ''}${Number(expPick).toFixed(2)} u/pick` : '—'}</span>
             </div>
           `;
 
           if (alertBox) {
             const notes = [];
-            if (pnl > 0 && ex3 < 0) {
-              notes.push(`Concentración alta: el balance positivo (${qSigned(pnl)}) depende de los 3 mayores ganadores (sin ellos sería ${qSigned(ex3)}).`);
-            }
             if ((data.won || 0) + (data.lost || 0) < 30) {
               notes.push('Muestra aún inicial (<30 picks decididos): interpretar el Yield con cautela estadística.');
             }
@@ -580,14 +555,12 @@
           const pnl = pickPnl(item);
           const stk = pickStaked(item);
           const pnlCls = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : 'neutral';
-          const altPnl = Number(qsState.mode === 'flat' ? (item.pnl_kelly || 0) : (item.pnl_flat || 0));
-          const altLbl = qsState.mode === 'flat' ? 'Din.' : '1u';
           const decN = (item.won || 0) + (item.lost || 0);
           const lowN = !isTier && decN > 0 && decN < 15 ? '<span class="qs-pill warn" style="padding:1px 6px; font-size:0.65rem;">n bajo</span>' : '';
           const ico = isLeague ? renderLeagueBadge(item.label) : '';
           const subTxt = isTier
             ? `${item.settled_picks || 0} resueltos · ${item.pending_picks || 0} pend. · Cuota media ${item.avg_odds != null ? Number(item.avg_odds).toFixed(2) : '—'} · Jugado ${Math.round(stk)} u`
-            : `Jugado: ${Math.round(stk)} u · ${altLbl}: ${qSigned(altPnl)}${expWr != null ? ` · Esp. ${expWr.toFixed(0)}%` : ''}`;
+            : `Jugado: ${Math.round(stk)} u${expWr != null ? ` · Esp. ${expWr.toFixed(0)}%` : ''}`;
 
           return `
             <div class="qs-stat-row${featured ? ' featured' : ''}">
@@ -783,7 +756,7 @@
               <td class="left">${qEsc(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${qEsc(rs.market_label)}</div></td>
               <td>${qEsc(rs.score)}</td>
               <td>@${Number(rs.market_odds || 0).toFixed(2)}</td>
-              <td>${qsState.mode === 'flat' ? '1 u' : `Stake ${Math.max(1, Math.round(pickStake(rs)))}`}</td>
+              <td>Stake ${Math.max(1, Math.round(pickStake(rs)))}</td>
               <td>${lmHtml}</td>
               <td>${stBadge}</td>
               <td style="color:${pCol}; font-weight:800;">${qSigned(pv)}</td>
@@ -842,17 +815,6 @@
             qsState.period = btn.dataset.perfPeriod;
             qsState.selectedDate = '';
             qsState.calMonth = null;
-            renderAll();
-          });
-        }
-
-        const modeSwitch = document.getElementById('qs-mode-switch');
-        if (modeSwitch) {
-          modeSwitch.addEventListener('click', (e) => {
-            const btn = e.target.closest('[data-qs-mode]');
-            if (!btn) return;
-            qsState.mode = btn.dataset.qsMode;
-            modeSwitch.querySelectorAll('[data-qs-mode]').forEach((b) => b.classList.toggle('active', b === btn));
             renderAll();
           });
         }
