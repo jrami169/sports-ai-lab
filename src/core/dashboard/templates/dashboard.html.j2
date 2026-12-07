@@ -57,6 +57,16 @@
       --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
       --chart-grid: #2a3447;
       --chart-label: #8b98ad;
+      --sport-active-bg: #f8fafc;
+      --sport-active-fg: #0b0e14;
+      --mobile-sport-active-bg: rgba(255, 255, 255, 0.05);
+      --mobile-sport-active-fg: #ffffff;
+      --mobile-sport-indicator: #f8fafc;
+      --floating-nav-bg: rgba(19, 24, 34, 0.88);
+      --floating-nav-border: rgba(255, 255, 255, 0.12);
+      --floating-nav-shadow: 0 12px 32px rgba(0, 0, 0, 0.52), 0 2px 10px rgba(0, 0, 0, 0.3);
+      --floating-nav-active-bg: rgba(55, 77, 245, 0.2);
+      --floating-nav-active-fg: #8fa2ff;
       --radius: 12px;
       --radius-sm: 8px;
       --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -102,9 +112,24 @@
       --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.12);
       --chart-grid: #cbd5e1;
       --chart-label: #64748b;
+      --sport-active-bg: #111827;
+      --sport-active-fg: #ffffff;
+      --mobile-sport-active-bg: rgba(55, 77, 245, 0.07);
+      --mobile-sport-active-fg: #2c3ec4;
+      --mobile-sport-indicator: #374df5;
+      --floating-nav-bg: rgba(255, 255, 255, 0.92);
+      --floating-nav-border: rgba(15, 23, 42, 0.1);
+      --floating-nav-shadow: 0 10px 28px rgba(15, 23, 42, 0.16), 0 2px 8px rgba(15, 23, 42, 0.08);
+      --floating-nav-active-bg: rgba(55, 77, 245, 0.12);
+      --floating-nav-active-fg: #2c3ec4;
     }
 
     * { box-sizing: border-box; }
+    html, body {
+      max-width: 100%;
+      width: 100%;
+      overflow-x: clip;
+    }
     body {
       margin: 0;
       min-height: 100vh;
@@ -115,6 +140,16 @@
       -webkit-font-smoothing: antialiased;
       transition: background-color 0.18s ease, color 0.18s ease;
     }
+    body.mobile-detail-active { overflow: hidden; }
+    .ico-svg {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      display: inline-block;
+      vertical-align: middle;
+    }
+    [data-theme="dark"] .theme-ico-moon { display: none; }
+    [data-theme="light"] .theme-ico-sun { display: none; }
     button, input, select { font-family: inherit; }
     a { color: var(--brand-text); text-decoration: none; }
     a:hover { text-decoration: underline; }
@@ -286,33 +321,40 @@
     .sport-pill {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
+      gap: 7px;
+      padding: 6px 13px;
       border-radius: 999px;
-      font-size: 0.78rem;
+      font-size: 0.8rem;
       font-weight: 700;
       border: 1px solid transparent;
       background: transparent;
       color: var(--muted);
       cursor: default;
+      transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .sport-pill .ico-svg {
+      width: 17px;
+      height: 17px;
     }
     .sport-pill.active {
-      background: var(--brand-soft);
-      color: var(--brand-text);
-      border-color: rgba(55, 77, 245, 0.35);
+      background: var(--sport-active-bg);
+      color: var(--sport-active-fg);
+      border-color: transparent;
     }
     a.sport-pill {
       cursor: pointer;
       text-decoration: none;
-      transition: background-color 0.15s ease, color 0.15s ease;
     }
     a.sport-pill:hover {
       background: var(--surface-2);
       color: var(--text);
       text-decoration: none;
     }
+    .sport-pill[aria-disabled="true"] {
+      opacity: 0.62;
+    }
     .sport-soon {
-      font-size: 0.62rem;
+      font-size: 0.6rem;
       font-weight: 700;
       text-transform: uppercase;
       padding: 1px 5px;
@@ -336,12 +378,21 @@
       background: transparent;
       color: var(--muted);
       border: none;
-      padding: 11px 14px;
-      font-size: 0.84rem;
+      padding: 11px 13px;
+      font-size: 0.83rem;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       transition: color 0.15s;
+    }
+    .tab-btn .ico-svg {
+      width: 15px;
+      height: 15px;
+      opacity: 0.82;
+    }
+    .tab-btn.active .ico-svg,
+    .tab-btn:hover .ico-svg {
+      opacity: 1;
     }
     .tab-btn:hover { color: var(--text); }
     .tab-btn:focus-visible, .detail-tab-btn:focus-visible {
@@ -2007,35 +2058,62 @@
     .metric-def p { margin: 0; color: var(--text-2); }
     .metric-def .example { margin-top: 6px; font-size: 0.78rem; color: var(--muted); }
 
-    /* Mobile Bottom App Navigation */
+    /* Mobile Floating Pill Bottom Navigation (Sofascore Style) */
     .mobile-bottom-nav {
       display: none;
       position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 70;
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-      box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.25);
-      grid-template-columns: repeat(4, 1fr);
-      padding: 5px 4px env(safe-area-inset-bottom, 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      bottom: max(12px, env(safe-area-inset-bottom, 12px));
+      width: calc(100% - 24px);
+      max-width: 440px;
+      z-index: 80;
+      background: var(--floating-nav-bg);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--floating-nav-border);
+      border-radius: 999px;
+      box-shadow: var(--floating-nav-shadow);
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      padding: 5px 6px;
+      gap: 2px;
+      transition: opacity 0.18s ease, transform 0.18s ease;
     }
     .mnav-btn {
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 2px;
+      gap: 3px;
       background: transparent;
       border: none;
+      border-radius: 999px;
       color: var(--muted);
-      font-size: 0.68rem;
+      font-size: 0.65rem;
       font-weight: 700;
-      padding: 4px 2px;
+      line-height: 1.1;
+      padding: 7px 4px;
       cursor: pointer;
+      min-width: 0;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
-    .mnav-btn.active { color: var(--tab-active-text); }
+    .mnav-btn .ico-svg {
+      width: 19px;
+      height: 19px;
+    }
+    .mnav-btn.active {
+      background: var(--floating-nav-active-bg);
+      color: var(--floating-nav-active-fg);
+    }
+    body.mobile-detail-active .mobile-bottom-nav {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateX(-50%) translateY(18px);
+    }
+    @keyframes mobileDetailFadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
 
     /* ==================== PRO PICKS & STAKE + PERFORMANCE STUDIO ==================== */
     .stake-bars {
@@ -3433,30 +3511,35 @@
     .calib-metric-val { font-size: 0.86rem; font-weight: 800; color: var(--text); margin-top: 2px; }
 
     /* ==================== RESPONSIVE BREAKPOINTS ==================== */
+    .app-main, .tab-panel, .sofa-grid, .center-feed, .league-group, .app-card,
+    .picks-workspace, .picks-feed-col, .combo-workspace, .perf-hero-grid {
+      max-width: 100%;
+      min-width: 0;
+    }
     @media (max-width: 1180px) {
       .sofa-grid {
-        grid-template-columns: minmax(340px, 1fr) minmax(400px, 490px);
+        grid-template-columns: minmax(0, 1fr) minmax(360px, 470px);
       }
       .sofa-grid.detail-closed {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .sofa-grid.detail-expanded {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
       .left-rail { display: none; }
       .compact-filter-bar { display: flex; }
       .radar-compact-filters { display: flex; }
-      .picks-workspace { grid-template-columns: 1fr; }
-      .picks-rail { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
-      .perf-hero-grid { grid-template-columns: 1fr; }
+      .picks-workspace { grid-template-columns: minmax(0, 1fr); }
+      .picks-rail { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+      .perf-hero-grid { grid-template-columns: minmax(0, 1fr); }
     }
 
     @media (max-width: 960px) {
-      .sofa-grid { grid-template-columns: 1fr; }
-      .sofa-grid.detail-closed .detail-pane { display: block; }
+      .sofa-grid { grid-template-columns: minmax(0, 1fr); }
       .sofa-grid.detail-expanded .center-feed { display: flex; }
-      .tier-strip { grid-template-columns: repeat(2, 1fr); }
-      .pick-ticket { grid-template-columns: 1fr; gap: 10px; }
+      .tab-panel.detail-expanded-view .compact-filter-bar { display: flex !important; }
+      .tier-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .pick-ticket { grid-template-columns: minmax(0, 1fr); gap: 10px; }
       .ticket-stake-col { justify-self: start; }
       .pm-pick-row {
         grid-template-columns: minmax(0, 1fr) auto;
@@ -3478,52 +3561,136 @@
         flex-wrap: wrap;
       }
       .pm-head { flex-wrap: wrap; gap: 8px; }
-      .pm-context-body { grid-template-columns: 1fr; }
-      .stat-row-card { grid-template-columns: 1fr; gap: 10px; }
+      .pm-context-body { grid-template-columns: minmax(0, 1fr); }
+      .stat-row-card { grid-template-columns: minmax(0, 1fr); gap: 10px; }
       .stat-row-nums { justify-self: start; }
-      .detail-pane {
+      /* Full-screen detail view on mobile (never below match list, never causes horizontal scroll) */
+      .detail-pane,
+      .sofa-grid.detail-closed .detail-pane,
+      .sofa-grid.detail-expanded .detail-pane {
+        display: none;
         position: fixed;
         inset: 0;
         top: 0;
-        max-height: 100vh;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: 100%;
+        max-width: 100%;
         height: 100vh;
-        z-index: 90;
+        height: 100dvh;
+        max-height: 100dvh;
+        margin: 0;
+        z-index: 95;
         border-radius: 0;
         border: none;
-        transform: translateX(100%);
-        transition: transform 0.22s ease;
-        pointer-events: none;
+        overflow-y: auto;
+        overflow-x: clip;
+        -webkit-overflow-scrolling: touch;
+        background: var(--surface);
       }
-      .detail-pane.mobile-open {
-        transform: translateX(0);
-        pointer-events: auto;
+      .detail-pane.mobile-open,
+      .sofa-grid.detail-closed .detail-pane.mobile-open,
+      .sofa-grid.detail-expanded .detail-pane.mobile-open {
+        display: block;
+        animation: mobileDetailFadeIn 0.16s ease-out;
+      }
+      .detail-pane .detail-pane-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 25;
+        border-radius: 0;
       }
       .mobile-back-btn { display: inline-flex; }
       #detail-expand-btn { display: none !important; }
-      .detail-tabs { top: 47px; }
+      .detail-tabs { position: sticky; top: 47px; }
     }
 
-    @media (max-width: 760px) {
+    @media (max-width: 768px) {
       .topbar-inner {
-        grid-template-columns: 1fr auto;
-        gap: 10px;
-        padding: 9px 12px;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 8px;
+        padding: 8px 12px;
       }
+      .brand-title { font-size: 0.98rem; }
+      .brand-sub { font-size: 0.66rem; }
       .global-search-wrap {
         grid-column: 1 / -1;
         order: 3;
       }
       .updated-chip { display: none; }
+      .icon-action-btn { padding: 6px 9px; font-size: 0.76rem; }
+
+      /* Sofascore Mobile Top Minimalist Sport Bar */
+      .subnav-inner {
+        padding: 0;
+        overflow: visible;
+      }
+      .sport-strip {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 0;
+        gap: 0;
+      }
+      .sport-pill {
+        width: 100%;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 3px;
+        padding: 9px 6px 8px;
+        border-radius: 0;
+        border: none;
+        border-bottom: 2.5px solid transparent;
+        background: transparent;
+        color: var(--muted);
+      }
+      .sport-pill .ico-svg {
+        width: 20px;
+        height: 20px;
+      }
+      .sport-pill.active {
+        background: var(--mobile-sport-active-bg);
+        color: var(--mobile-sport-active-fg);
+        border-bottom-color: var(--mobile-sport-indicator);
+      }
+      .sport-pill.active .sport-label {
+        font-size: 0.69rem;
+        font-weight: 700;
+        line-height: 1.1;
+      }
+      .sport-pill:not(.active) .sport-label,
+      .sport-pill:not(.active) .sport-soon {
+        display: none;
+      }
       .nav-tabs { display: none; }
       .mobile-bottom-nav { display: grid; }
-      .app-main { padding: 12px 12px 76px; }
-      .snapshot-grid { grid-template-columns: 1fr; }
-      .mini-1x2-strip { grid-template-columns: repeat(3, 37px); }
+      .app-main { padding: 12px 10px calc(92px + env(safe-area-inset-bottom, 0px)); }
+      .snapshot-grid { grid-template-columns: minmax(0, 1fr); }
+      .mini-1x2-strip { grid-template-columns: repeat(3, 36px); gap: 2px; }
       .row-team-elo { display: none; }
+      .match-row {
+        grid-template-columns: 46px minmax(0, 1fr) auto;
+        gap: 7px;
+        padding: 9px 10px;
+      }
+      .row-time-col { padding-right: 7px; }
+      .m1x2-val { font-size: 0.68rem; }
+      .feed-toolbar { padding: 8px 10px; }
+      .detail-hero { padding: 14px 12px 12px; }
+      .detail-pane-body { padding: 12px 12px 24px; }
+      .perf-kpi-grid, .calib-grid, .glossary-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (max-width: 420px) {
+      .icon-action-btn .action-lbl { display: none; }
+      .icon-action-btn { padding: 7px; border-radius: 50%; }
+      .match-row { grid-template-columns: 42px minmax(0, 1fr) auto; gap: 6px; padding: 8px; }
+      .mini-1x2-strip { grid-template-columns: repeat(3, 33px); }
     }
 
     /* ==================== COMBINADOR REDESIGN (3-COLUMN APP WORKSPACE) ==================== */
-    .mobile-bottom-nav { grid-template-columns: repeat(5, 1fr) !important; }
     .combo-workspace {
       display: grid;
       grid-template-columns: 296px minmax(0, 1fr) 360px;
@@ -3544,7 +3711,7 @@
       }
     }
     @media (max-width: 920px) {
-      .combo-workspace { grid-template-columns: 1fr; }
+      .combo-workspace { grid-template-columns: minmax(0, 1fr); }
       .combo-slip-col { position: static !important; max-height: none !important; }
     }
     .combo-card {
@@ -4318,11 +4485,15 @@
 
         <div class="topbar-actions">
           <span class="updated-chip" title="Actualizado en UTC: {{ generated_at_utc }}">Actualizado: {{ generated_at_bogota|default(generated_at_utc) }}</span>
-          <button type="button" id="theme-toggle-btn" class="icon-action-btn" title="Cambiar entre modo oscuro y modo claro">
-            <span id="theme-toggle-icon" aria-hidden="true">☀️</span>
-            <span id="theme-toggle-label">Claro</span>
+          <button type="button" id="theme-toggle-btn" class="icon-action-btn" title="Cambiar entre modo oscuro y modo claro" aria-label="Cambiar tema">
+            <svg class="ico-svg theme-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+            <svg class="ico-svg theme-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>
+            <span id="theme-toggle-label" class="action-lbl">Claro</span>
           </button>
-          <button type="button" id="open-guide-btn" class="icon-action-btn">? Guía</button>
+          <button type="button" id="open-guide-btn" class="icon-action-btn" aria-label="Guía rápida">
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M9.5 9.5a2.6 2.6 0 0 1 5 .9c0 1.6-2.5 2.2-2.5 3.6"></path><circle cx="12" cy="17.2" r="0.6" fill="currentColor"></circle></svg>
+            <span class="action-lbl">Guía</span>
+          </button>
         </div>
       </div>
     </header>
@@ -4330,23 +4501,37 @@
     <div class="app-subnav">
       <div class="subnav-inner">
         <div class="sport-strip" aria-label="Deportes">
-          <span class="sport-pill active">⚽ {{ sport_name }}</span>
-          <a href="nba.html" class="sport-pill">🏀 NBA</a>
-          <span class="sport-pill" aria-disabled="true">🎾 Tenis <span class="sport-soon">Pronto</span></span>
+          <span class="sport-pill active" aria-current="page" aria-label="{{ sport_name }}">
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><polygon points="12 7.5 16 10.4 14.5 15 9.5 15 8 10.4" fill="currentColor" stroke="none"></polygon><path d="M12 2.5v5M21 9l-5 1.4M17.6 19.7L14.5 15M6.4 19.7L9.5 15M3 9l5 1.4"></path></svg>
+            <span class="sport-label">{{ sport_name }}</span>
+          </span>
+          <a href="nba.html" class="sport-pill" aria-label="NBA" title="NBA">
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M2.5 12h19M12 2.5v19"></path><path d="M5.5 5.3a13.5 13.5 0 0 1 0 13.4M18.5 5.3a13.5 13.5 0 0 0 0 13.4"></path></svg>
+            <span class="sport-label">NBA</span>
+          </a>
+          <span class="sport-pill" aria-disabled="true" aria-label="Tenis (Pronto)" title="Tenis · Próximamente">
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="14.5" cy="8.5" rx="5.5" ry="6.5" transform="rotate(42 14.5 8.5)"></ellipse><path d="M9.8 14.2L4 20M11.5 6.8l5.7 5.7M14.5 5l4.5 4.5M10.5 10l4.5 4.5"></path><circle cx="6.2" cy="7.2" r="1.7" fill="currentColor" stroke="none"></circle></svg>
+            <span class="sport-label">Tenis</span>
+            <span class="sport-soon">Pronto</span>
+          </span>
         </div>
 
         <nav class="nav-tabs" role="tablist" aria-label="Vistas principales">
           <button type="button" class="tab-btn active" data-tab="matches" role="tab" aria-selected="true">
-            Partidos
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"></rect><path d="M16 2.5v4M8 2.5v4M3 10h18M8 14.5h3M13.5 14.5h2.5"></path></svg>
+            <span>Partidos</span>
           </button>
           <button type="button" class="tab-btn" data-tab="radar" role="tab" aria-selected="false">
-            Picks
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.7 12 17.6 6.2 20.7 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"></polygon></svg>
+            <span>Picks</span>
           </button>
           <button type="button" class="tab-btn" data-tab="combos" role="tab" aria-selected="false">
-            Combinador
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 8 12 13 3 8 12 3"></polygon><polyline points="3 12.5 12 17.5 21 12.5"></polyline><polyline points="3 17 12 22 21 17"></polyline></svg>
+            <span>Combinador</span>
           </button>
           <button type="button" class="tab-btn" data-tab="audit" role="tab" aria-selected="false">
-            Rendimiento
+            <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 16.5 9 10.5 13.5 15 21 7.5"></polyline><polyline points="15.5 7.5 21 7.5 21 13"></polyline></svg>
+            <span>Rendimiento</span>
           </button>
         </nav>
       </div>
@@ -6005,22 +6190,22 @@
     </footer>
   </main>
 
-  <!-- BARRA DE NAVEGACIÓN INFERIOR EN MÓVIL -->
+  <!-- BARRA DE NAVEGACIÓN FLOTANTE INFERIOR EN MÓVIL (ESTILO SOFASCORE) -->
   <nav class="mobile-bottom-nav" aria-label="Navegación móvil">
     <button type="button" class="mnav-btn active" data-tab="matches">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+      <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"></rect><path d="M16 2.5v4M8 2.5v4M3 10h18M8 14.5h3M13.5 14.5h2.5"></path></svg>
       <span>Partidos</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="radar">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
+      <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2.8 14.9 8.7 21.4 9.6 16.7 14.2 17.8 20.7 12 17.6 6.2 20.7 7.3 14.2 2.6 9.6 9.1 8.7 12 2.8"></polygon></svg>
       <span>Picks</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="combos">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><line x1="20" y1="4" x2="8.12" y2="15.88"></line><line x1="14.47" y1="14.48" x2="20" y2="20"></line><line x1="8.12" y1="8.12" x2="12" y2="12"></line></svg>
+      <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 8 12 13 3 8 12 3"></polygon><polyline points="3 12.5 12 17.5 21 12.5"></polyline><polyline points="3 17 12 22 21 17"></polyline></svg>
       <span>Combinar</span>
     </button>
     <button type="button" class="mnav-btn" data-tab="audit">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+      <svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 16.5 9 10.5 13.5 15 21 7.5"></polyline><polyline points="15.5 7.5 21 7.5 21 13"></polyline></svg>
       <span>Rendimiento</span>
     </button>
   </nav>
@@ -6098,12 +6283,10 @@
 
       // ==================== THEME TOGGLE (DARK / LIGHT) ====================
       const themeBtn = document.getElementById('theme-toggle-btn');
-      const themeIcon = document.getElementById('theme-toggle-icon');
       const themeLabel = document.getElementById('theme-toggle-label');
 
       function syncThemeUi() {
         const cur = document.documentElement.getAttribute('data-theme') || 'dark';
-        if (themeIcon) themeIcon.textContent = cur === 'dark' ? '☀️' : '🌙';
         if (themeLabel) themeLabel.textContent = cur === 'dark' ? 'Claro' : 'Oscuro';
       }
       syncThemeUi();
@@ -6197,6 +6380,11 @@
       const tabPanels = document.querySelectorAll('.tab-panel');
       const detailPane = document.getElementById('detail-pane');
 
+      function setMobileDetailOpen(open) {
+        if (detailPane) detailPane.classList.toggle('mobile-open', Boolean(open));
+        document.body.classList.toggle('mobile-detail-active', Boolean(open));
+      }
+
       function switchMainTab(tabName) {
         allTabTriggers.forEach((b) => {
           const isAct = b.dataset.tab === tabName;
@@ -6204,7 +6392,7 @@
           if (b.hasAttribute('aria-selected')) b.setAttribute('aria-selected', isAct ? 'true' : 'false');
         });
         tabPanels.forEach((p) => p.classList.toggle('active', p.id === 'tab-' + tabName));
-        if (detailPane) detailPane.classList.remove('mobile-open');
+        setMobileDetailOpen(false);
         if (tabName === 'radar' && typeof applyRadarFilters === 'function') applyRadarFilters();
       }
 
@@ -6263,7 +6451,7 @@
         detailPanels.forEach((p) => p.classList.remove('active-detail'));
         if (detailPlaceholder) detailPlaceholder.classList.remove('hidden');
         if (detailTopbarTitle) detailTopbarTitle.textContent = 'Análisis del Partido';
-        if (detailPane) detailPane.classList.remove('mobile-open');
+        setMobileDetailOpen(false);
         syncDetailLayoutMode();
       }
 
@@ -6296,7 +6484,7 @@
         if (detailPane) {
           detailPane.scrollTop = 0;
           if (openMobile && hasActive && isMobileDrawerMode()) {
-            detailPane.classList.add('mobile-open');
+            setMobileDetailOpen(true);
           }
         }
       }
@@ -6328,7 +6516,7 @@
       if (detailCloseBtn) {
         detailCloseBtn.addEventListener('click', () => {
           if (isMobileDrawerMode() && detailPane) {
-            detailPane.classList.remove('mobile-open');
+            setMobileDetailOpen(false);
           } else {
             closeDetailPane();
           }
@@ -6337,8 +6525,14 @@
 
       const mobileDetailClose = document.getElementById('mobile-detail-close');
       if (mobileDetailClose && detailPane) {
-        mobileDetailClose.addEventListener('click', () => detailPane.classList.remove('mobile-open'));
+        mobileDetailClose.addEventListener('click', () => setMobileDetailOpen(false));
       }
+
+      window.addEventListener('resize', () => {
+        if (!isMobileDrawerMode() && document.body.classList.contains('mobile-detail-active')) {
+          setMobileDetailOpen(false);
+        }
+      });
 
       document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
@@ -6347,7 +6541,7 @@
           detailViewMode = 'parallel';
           syncDetailLayoutMode();
         } else if (isMobileDrawerMode() && detailPane && detailPane.classList.contains('mobile-open')) {
-          detailPane.classList.remove('mobile-open');
+          setMobileDetailOpen(false);
         }
       });
 
