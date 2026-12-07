@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import penaltyblog as pb
+from scipy.special import expit, logit
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
@@ -30,10 +31,16 @@ from src.sports.football.models import (
 )
 
 # Pesos óptimos validados:
-# - 1X2 y BTTS: validados en Hito 1.2 y confirmados en walk-forward 2025-26..2026-27 + Pinnacle.
+# - 1X2: validado en Hito 1.2 y confirmado en walk-forward 2025-26..2026-27 + Pinnacle.
+# - BTTS: re-optimizado en Meta-Val 2024-25 (N=1446) y verificado OOS en 2025-26..2026-27 (N=1981)
+#   + ventana en vivo Pinnacle/Bet365: reemplaza `stat_dixon_coles` crudo (-3.4 pp sesgo hacia No)
+#   por versión calibrada vía Platt (`STAT_DC_BTTS_PLATT`) e incorpora `lightgbm` con recencia
+#   (`half_life_days=730`), `catboost_global` y `xgboost_global` combinados en espacio logit.
 # - Goles (over_under, total_goals, home_goals, away_goals): re-optimizados en 2023-24..2024-25 (N=2892)
 #   y verificados out-of-sample en 2025-26..2026-27 (N=1944) + cuotas fair Pinnacle/Bet365 (N=45),
 #   reduciendo el sobre-peso estadístico de 41-52% a 16-31%.
+STAT_DC_BTTS_PLATT: tuple[float, float] = (0.6137, 0.1742)
+
 PRODUCTION_ENSEMBLE_WEIGHTS: dict[str, dict[str, float]] = {
     "1x2": {
         "stat_bivariate_poisson": 0.047,
@@ -43,9 +50,10 @@ PRODUCTION_ENSEMBLE_WEIGHTS: dict[str, dict[str, float]] = {
         "catboost_blend": 0.378,
     },
     "btts": {
-        "stat_dixon_coles": 0.336,
-        "lightgbm_global": 0.432,
-        "lightgbm_blend": 0.232,
+        "stat_dixon_coles_cal": 0.500,
+        "lightgbm_recent_btts": 0.250,
+        "catboost_global": 0.130,
+        "xgboost_global": 0.120,
     },
     "over_under": {
         "stat_bivariate_poisson": 0.162,
@@ -165,12 +173,27 @@ def _fit_predict_stat_production(
     return _stack_single_preds([preds_by_idx[i] for i in upcoming_meta.index])
 
 
+def calibrate_btts_platt(
+    probs: np.ndarray,
+    platt: tuple[float, float] = STAT_DC_BTTS_PLATT,
+) -> np.ndarray:
+    """Calibra probabilidades BTTS en espacio logit para corregir sobreconfianza y sesgo MLE."""
+    slope, intercept = platt
+    z = logit(clip_probs(np.asarray(probs, dtype=float)))
+    return clip_probs(expit(slope * z + intercept))
+
+
 def _combine_with_weights(
     member_preds: dict[str, dict[str, np.ndarray]],
     weight_map: dict[str, float],
     key: str,
+    *,
+    logit_pool: bool = False,
 ) -> np.ndarray:
     total_w = sum(weight_map.values())
+    if logit_pool:
+        acc_z = sum((w / total_w) * logit(clip_probs(member_preds[m][key])) for m, w in weight_map.items())
+        return clip_probs(expit(acc_z))
     acc = sum((w / total_w) * member_preds[m][key] for m, w in weight_map.items())
     if key.startswith("p_"):
         return clip_probs(acc)
@@ -231,18 +254,21 @@ def generate_upcoming_predictions(
         "stat_bivariate_poisson": _fit_predict_stat_production(finished_all, upcoming_meta, "bivariate_poisson"),
         "stat_dixon_coles": _fit_predict_stat_production(finished_all, upcoming_meta, "dixon_coles"),
     }
+    member_preds["stat_dixon_coles_cal"] = {
+        "p_btts": calibrate_btts_platt(member_preds["stat_dixon_coles"]["p_btts"]),
+    }
 
     # 2. Bloque B: Entrenar SOLO los pares (algo, scope, mercado) con peso > 0 y reutilizar global en blend
     raw_global_cache: dict[str, dict[str, np.ndarray]] = {}
-    ml_jobs: tuple[tuple[str, str, set[str]], ...] = (
-        ("lightgbm", "global", {"1x2", "btts", "over_under", "total_goals", "home_goals", "away_goals"}),
-        ("lightgbm", "blend", {"btts", "over_under", "total_goals", "home_goals"}),
-        ("catboost", "global", {"1x2", "over_under", "total_goals", "home_goals", "away_goals"}),
-        ("catboost", "blend", {"1x2", "home_goals", "away_goals"}),
-        ("xgboost", "global", {"1x2", "over_under", "total_goals", "home_goals"}),
+    ml_jobs: tuple[tuple[str, str, str, set[str], float | None], ...] = (
+        ("lightgbm_global", "lightgbm", "global", {"1x2", "over_under", "total_goals", "home_goals", "away_goals"}, None),
+        ("lightgbm_blend", "lightgbm", "blend", {"over_under", "total_goals", "home_goals"}, None),
+        ("lightgbm_recent_btts", "lightgbm", "global", {"btts"}, 730.0),
+        ("catboost_global", "catboost", "global", {"1x2", "btts", "over_under", "total_goals", "home_goals", "away_goals"}, None),
+        ("catboost_blend", "catboost", "blend", {"1x2", "home_goals", "away_goals"}, None),
+        ("xgboost_global", "xgboost", "global", {"1x2", "btts", "over_under", "total_goals", "home_goals"}, None),
     )
-    for algo, scope, m_filter in ml_jobs:
-        key = f"{algo}_{scope}"
+    for key, algo, scope, m_filter, hl_days in ml_jobs:
         raw_p = predict_ml_suite(
             meta_df,
             feat_df,
@@ -250,17 +276,18 @@ def generate_upcoming_predictions(
             up_mask_ordered,
             algo=algo,
             scope=scope,
+            half_life_days=hl_days,
             markets_filter=m_filter,
             precomputed_global=raw_global_cache.get(algo) if scope == "blend" else None,
         )
-        if scope == "global":
+        if key == f"{algo}_global":
             raw_global_cache[algo] = raw_p
         member_preds[key] = _align(raw_p)
 
     # 3. Bloque C: Combinación Ensemble Híbrido con coherencia y monotonía entre líneas
     p_1x2 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["1x2"], "p_1x2")
     p_dnb_h = derive_dnb_from_1x2(p_1x2)
-    p_btts = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["btts"], "p_btts")
+    p_btts = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["btts"], "p_btts", logit_pool=True)
     p_o15 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_15")
     p_o25 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_25")
     p_o35 = _combine_with_weights(member_preds, PRODUCTION_ENSEMBLE_WEIGHTS["over_under"], "p_over_35")
@@ -311,13 +338,13 @@ def generate_upcoming_predictions(
             model_version=model_version,
             run_type="production",
             train_window_desc=win_desc,
-            params_json={"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "days_ahead": days_ahead},
+            params_json={"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "btts_dc_platt": STAT_DC_BTTS_PLATT, "days_ahead": days_ahead},
         )
         session.add(run)
         session.flush()
     else:
         run.train_window_desc = win_desc
-        run.params_json = {"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "days_ahead": days_ahead}
+        run.params_json = {"weights": PRODUCTION_ENSEMBLE_WEIGHTS, "btts_dc_platt": STAT_DC_BTTS_PLATT, "days_ahead": days_ahead}
 
     seal_now = datetime.now(timezone.utc)
     pred_rows: list[dict[str, Any]] = []

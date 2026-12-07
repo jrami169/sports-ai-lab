@@ -269,17 +269,19 @@ TUNED_ML_PARAMS: dict[str, dict[str, dict[str, Any]]] = {
             "min_split_gain": 0.165,
         },
         "btts": {
-            "n_estimators": 284,
-            "learning_rate": 0.0275,
+            # Regularización balanceada validada en walk-forward 2024-25 y holdout 2025-26..2026-27
+            # (evita compresión extrema de num_leaves=4 / reg_lambda=35 que generaba sesgo contra mercado)
+            "n_estimators": 260,
+            "learning_rate": 0.02,
             "max_depth": 4,
-            "num_leaves": 4,
-            "min_child_samples": 119,
-            "subsample": 0.660,
+            "num_leaves": 8,
+            "min_child_samples": 65,
+            "subsample": 0.70,
             "subsample_freq": 1,
-            "colsample_bytree": 0.479,
-            "reg_alpha": 11.207,
-            "reg_lambda": 34.968,
-            "min_split_gain": 0.202,
+            "colsample_bytree": 0.55,
+            "reg_alpha": 2.0,
+            "reg_lambda": 12.0,
+            "min_split_gain": 0.05,
         },
         "over_25": {
             "n_estimators": 254,

@@ -379,3 +379,35 @@ def test_build_feature_matrix_clears_zombie_history_for_returning_promoted_club(
     # En la jornada 2 de 2024-25 (fila 3), su EWMA refleja solo el 0-2 reciente (0.0 goles a favor)
     assert X.iloc[3]["h_gf_e10"] == 0.0
     assert X.iloc[3]["h_ga_e10"] == 2.0
+
+
+def test_btts_platt_calibration_and_ensemble_weights() -> None:
+    """Verifica que la calibración Platt de Dixon-Coles BTTS corrija el sesgo negativo y la sobreconfianza."""
+    from src.sports.football.predict import (
+        PRODUCTION_ENSEMBLE_WEIGHTS,
+        STAT_DC_BTTS_PLATT,
+        _combine_with_weights,
+        calibrate_btts_platt,
+    )
+
+    btts_w = PRODUCTION_ENSEMBLE_WEIGHTS["btts"]
+    assert abs(sum(btts_w.values()) - 1.0) < 1e-9
+    assert "stat_dixon_coles_cal" in btts_w
+    assert "stat_dixon_coles" not in btts_w
+
+    raw_p = np.array([0.10, 0.35, 0.50, 0.65, 0.90])
+    cal_p = calibrate_btts_platt(raw_p, STAT_DC_BTTS_PLATT)
+    # Monotonía estricta y rango válido
+    assert np.all(np.diff(cal_p) > 0)
+    assert np.all((cal_p > 0.0) & (cal_p < 1.0))
+    # Intercepto positivo corrige el sesgo hacia "No" en el centro (0.50 -> >0.53)
+    assert cal_p[2] > 0.53
+    # Slope < 1 reduce extremos sobreconfiados (0.10 sube, 0.90 baja)
+    assert cal_p[0] > raw_p[0]
+    assert cal_p[-1] < raw_p[-1]
+
+    # Logit pooling produce salidas coherentes en (0, 1)
+    members = {k: {"p_btts": np.array([0.52, 0.60])} for k in btts_w}
+    pooled = _combine_with_weights(members, btts_w, "p_btts", logit_pool=True)
+    assert np.allclose(pooled, np.array([0.52, 0.60]), atol=1e-6)
+
