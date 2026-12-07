@@ -2,7 +2,7 @@
 
 Ejecuta en orden estricto las 7 etapas diarias de NBA:
 1. Auditoría día siguiente (`audit_daily.py --sport nba` — marcadores ESPN + liquidación picks/métricas)
-2. Sync diario NBA (`ingest_nba.py --mode daily` — resultados recientes + calendario + Elo pre-partido)
+2. Sync diario NBA (`ingest_nba.py --skip-historical` — resultados recientes + calendario + Elo pre-partido)
 3. Cuotas $0 NBA (`ingest_nba_odds.py` — OddsPapi v4 Pinnacle/Bet365 + ESPN Pickcenter)
 4. Predicciones selladas (`predict_nba.py` — Ensemble Optuna v2 + BivariatePointsDist)
 5. Contexto médico y RAG (`enrich_nba_context.py` — ESPN NBA `/injuries` + noticias/RSS; degradable)
@@ -69,8 +69,7 @@ def main() -> None:
                 [
                     py,
                     "scripts/ingest_nba.py",
-                    "--mode",
-                    "daily",
+                    "--skip-historical",
                     "--days-back",
                     str(args.days_back),
                     "--days-ahead",

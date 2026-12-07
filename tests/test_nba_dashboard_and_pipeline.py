@@ -241,9 +241,11 @@ def test_daily_nba_github_workflow_yaml_and_schedule():
     assert wf["concurrency"]["group"] == "daily-sports-ai-pipeline"
     assert wf["concurrency"]["cancel-in-progress"] is False
 
-    # P1-4: verificar que el orquestador NBA corre ingest antes de audit --skip-sync
+    # P1-4: verificar que el orquestador NBA corre ingest (--skip-historical) antes de audit --skip-sync
     pipe_src = (PROJECT_ROOT / "scripts" / "run_daily_nba_pipeline.py").read_text(encoding="utf-8")
     assert pipe_src.index('"ingest_nba_daily"') < pipe_src.index('"audit_nba"')
+    assert '"--skip-historical"' in pipe_src
+    assert '"--mode"' not in pipe_src
     assert '"--skip-sync"' in pipe_src
 
 
