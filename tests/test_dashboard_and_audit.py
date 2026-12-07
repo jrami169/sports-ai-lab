@@ -1700,11 +1700,14 @@ def test_team_crests_paper_combos_in_performance_and_monthly_balances(tmp_path: 
         'id="qs-matrix-host"',
         'id="qs-hist-filters"',
         'data-perf-tab="quant"',
+        'class="qs-tip',
     ):
         assert token in html
     assert 'data-perf-tab="calibration"' not in html
     assert "Sin Top 3" not in html
     assert "Stake Fijo" not in html
+    assert "Salud del Modelo" not in html
+    assert "Caída Máx." not in html
 
 
 

@@ -1,12 +1,11 @@
-      // ==================== QUANT PERFORMANCE STUDIO (ALTERNATIVA 3) ====================
+      // ==================== QUANT PERFORMANCE STUDIO ====================
       (function initQuantPerfStudio() {
         if (typeof PERF_PERIODS === 'undefined' || !PERF_PERIODS) return;
 
         const qsState = {
           period: 'all',
-          chartView: 'equity', // 'equity' | 'daily' | 'drawdown'
+          chartView: 'equity', // 'equity' | 'daily'
           calMonth: null,
-          selectedDate: '',
         };
 
         const MONTH_ES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
@@ -28,18 +27,10 @@
         function getPeriodData() {
           return PERF_PERIODS[qsState.period] || PERF_PERIODS.all || Object.values(PERF_PERIODS)[0] || null;
         }
-        function pickPnl(obj) {
-          return Number(obj.pnl_kelly || 0);
-        }
-        function pickYield(obj) {
-          return obj.yield_kelly;
-        }
-        function pickStaked(obj) {
-          return Number(obj.staked_kelly || 0);
-        }
-        function pickStake(obj) {
-          return Number(obj.stake_kelly || 1);
-        }
+        function pickPnl(obj) { return Number(obj.pnl_kelly || 0); }
+        function pickYield(obj) { return obj.yield_kelly; }
+        function pickStaked(obj) { return Number(obj.staked_kelly || 0); }
+        function pickStake(obj) { return Number(obj.stake_kelly || 1); }
         function renderLeagueBadge(name) {
           if (typeof LEAGUE_LOGOS !== 'undefined' && LEAGUE_LOGOS && LEAGUE_LOGOS[name] && typeof renderLeagueIconHtml === 'function') {
             return renderLeagueIconHtml(name, '', null, 'lg-ico-sm');
@@ -68,10 +59,7 @@
           const bk = Number(data.bankroll_kelly ?? initBk);
           const roi = Number(data.roi_kelly ?? 0);
           const yld = pickYield(data);
-          const dd = Number(data.max_drawdown_kelly ?? 0);
-          const pf = data.profit_factor_kelly;
           const exp = data.expectancy_kelly;
-          const openExp = Number(data.open_exposure_kelly ?? 0);
 
           const titleEl = document.getElementById('qs-period-title');
           if (titleEl) titleEl.textContent = `Balance · ${pLabel}`;
@@ -116,7 +104,7 @@
           const wrBar = document.getElementById('qs-wr-bar');
           if (wrBar) {
             wrBar.innerHTML = (wr != null ? `<div class="qs-bar-g" style="width:${wr.toFixed(1)}%"></div><div class="qs-bar-r" style="width:${(100 - wr).toFixed(1)}%"></div>` : '')
-              + (expWr != null ? `<div class="qs-bar-marker" style="left:${Math.min(99, Math.max(1, expWr)).toFixed(1)}%" title="Acierto esperado: ${expWr.toFixed(1)}%"></div>` : '');
+              + (expWr != null ? `<div class="qs-bar-marker" style="left:${Math.min(99, Math.max(1, expWr)).toFixed(1)}%"></div>` : '');
           }
 
           const yldEl = document.getElementById('qs-yield-val');
@@ -126,34 +114,10 @@
           }
           const yldSub = document.getElementById('qs-yield-sub');
           if (yldSub) {
-            const expStr = exp != null ? `${exp >= 0 ? '+' : ''}${Number(exp).toFixed(2)} u/pick` : '—';
-            const pfStr = pf != null ? (pf >= 99 ? '∞' : `${Number(pf).toFixed(2)}×`) : '—';
-            yldSub.textContent = `${expStr} · Gan/Perd ${pfStr}`;
+            yldSub.textContent = exp != null
+              ? `Promedio ${exp >= 0 ? '+' : ''}${Number(exp).toFixed(2)} u/pick`
+              : 'Sin picks resueltos';
           }
-
-          const ddEl = document.getElementById('qs-dd-val');
-          if (ddEl) ddEl.textContent = `${(dd * 100).toFixed(1)}%`;
-          const ddSub = document.getElementById('qs-dd-sub');
-          if (ddSub) ddSub.textContent = `Máx. ${data.max_win_streak || 0}G / ${data.max_loss_streak || 0}P`;
-          const stPill = document.getElementById('qs-streak-pill');
-          if (stPill) {
-            const cs = data.current_streak || { type: 'N', count: 0 };
-            if (cs.count > 0 && cs.type === 'W') {
-              stPill.textContent = `Racha ${cs.count}G`;
-              stPill.className = 'qs-pill pos';
-            } else if (cs.count > 0 && cs.type === 'L') {
-              stPill.textContent = `Racha ${cs.count}P`;
-              stPill.className = 'qs-pill neg';
-            } else {
-              stPill.textContent = 'Sin racha';
-              stPill.className = 'qs-pill';
-            }
-          }
-
-          const opVal = document.getElementById('qs-open-val');
-          if (opVal) opVal.textContent = `${openExp.toFixed(0)} u`;
-          const opEl = document.getElementById('qs-open-sub');
-          if (opEl) opEl.textContent = `${data.pending_picks || 0} picks pendientes`;
         }
 
         function attachSvgTooltip(stage, tooltipEl, svgEl, items, getX, renderTipHtml) {
@@ -202,6 +166,7 @@
           const stage = document.getElementById('qs-chart-stage');
           const titleEl = document.getElementById('qs-chart-title');
           const legEl = document.getElementById('qs-chart-legend');
+          const tipBtn = document.getElementById('qs-chart-tip');
           if (!stage) return;
 
           const view = qsState.chartView;
@@ -212,6 +177,7 @@
           if (view === 'equity') {
             const pts = data.equity_curve || [];
             if (titleEl) titleEl.textContent = 'Evolución del Bankroll (Base 100 u)';
+            if (tipBtn) tipBtn.setAttribute('data-tip', 'Muestra cómo evoluciona tu saldo pick a pick desde 100 u. La línea azul incluye todos los picks y la verde solo los Picks Principales (#1 por partido). Pasa el cursor para ver cada pick.');
             if (legEl) {
               legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Balance Total</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span>`;
             }
@@ -264,131 +230,79 @@
               </svg>
               <div class="qs-tooltip"></div>
             `;
-            const svgEl = stage.querySelector('svg');
-            const tipEl = stage.querySelector('.qs-tooltip');
-            attachSvgTooltip(stage, tipEl, svgEl, pts, xAt, (pt) => {
+            attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), pts, xAt, (pt) => {
               const mv = Number(pt.kelly);
               const dp = Number(pt.pnl_kelly || 0);
-              const dd = Number(pt.drawdown_kelly || 0);
               return {
                 cy: yAt(mv),
                 html: `<div class="qs-tooltip-title">#${pt.step} · ${qEsc(pt.date)}</div>`
                   + (pt.label && pt.step > 0 ? `<div style="color:#94a3b8; margin-bottom:4px;">${qEsc(pt.label)}</div>` : '')
                   + `<div class="qs-tooltip-row"><span>Saldo:</span><strong>${mv.toFixed(2)} u</strong></div>`
-                  + (pt.step > 0 ? `<div class="qs-tooltip-row"><span>Pick PnL:</span><strong style="color:${dp >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(dp)}</strong></div>` : '')
-                  + `<div class="qs-tooltip-row"><span>Drawdown:</span><span>${dd.toFixed(1)}%</span></div>`,
+                  + (pt.step > 0 ? `<div class="qs-tooltip-row"><span>Resultado:</span><strong style="color:${dp >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(dp)}</strong></div>` : ''),
               };
             });
             return;
           }
 
-          if (view === 'daily') {
-            const days = data.daily_series || [];
-            if (titleEl) titleEl.textContent = 'PnL Neto por Jornada';
-            if (legEl) {
-              legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Jornada positiva</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#ef4444;"></span>Jornada negativa</span>`;
-            }
-            if (!days.length) {
-              stage.innerHTML = `<div class="qs-empty">Sin jornadas liquidadas en este periodo.</div>`;
-              return;
-            }
-            const vals = days.map((d) => pickPnl(d));
-            const maxAbs = Math.max(2, ...vals.map((v) => Math.abs(v))) * 1.15;
-            const yAt = (v) => padT + ((maxAbs - v) / (2 * maxAbs)) * innerH;
-            const zeroY = yAt(0);
-            const slotW = innerW / days.length;
-            const barW = Math.max(8, Math.min(44, slotW * 0.62));
-            const xCenter = (i) => padL + slotW * (i + 0.5);
-
-            const bars = days.map((d, i) => {
-              const v = pickPnl(d);
-              const cx = xCenter(i);
-              const yTop = v >= 0 ? yAt(v) : zeroY;
-              const bh = Math.max(2, Math.abs(yAt(v) - zeroY));
-              const col = v >= 0 ? '#16c784' : '#ef4444';
-              const showVal = days.length <= 14;
-              const lblY = v >= 0 ? Math.max(padT + 10, yTop - 4) : Math.min(padT + innerH - 2, yTop + bh + 11);
-              return `<rect x="${(cx - barW / 2).toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${col}" fill-opacity="0.88"/>`
-                + (showVal ? `<text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="${col}" font-size="9.5" font-weight="700">${v >= 0 ? '+' : ''}${v.toFixed(1)}</text>` : '');
-            }).join('');
-
-            const stepLbl = Math.max(1, Math.ceil(days.length / 6));
-            const xLbls = days.map((d, i) => (i % stepLbl === 0 || i === days.length - 1)
-              ? `<text x="${xCenter(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="var(--chart-label, #8b98ad)" font-size="9.5">${qEsc(d.date.slice(5))}</text>`
-              : '').join('');
-
-            stage.innerHTML = `
-              <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:225px; display:block; cursor:crosshair;">
-                <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--chart-grid, #2a3447)" stroke-opacity="0.35"/>
-                <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="var(--border-strong, #475569)" stroke-width="1.2"/>
-                <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--chart-grid, #2a3447)" stroke-opacity="0.35"/>
-                ${bars}
-                <line class="qs-hover-line" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + innerH}" stroke="var(--text, #f1f5f9)" stroke-opacity="0.3" stroke-dasharray="3 3" opacity="0"/>
-                <text x="${padL - 7}" y="${padT + 4}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">+${maxAbs.toFixed(0)}u</text>
-                <text x="${padL - 7}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">0u</text>
-                <text x="${padL - 7}" y="${padT + innerH + 3}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">-${maxAbs.toFixed(0)}u</text>
-                ${xLbls}
-              </svg>
-              <div class="qs-tooltip"></div>
-            `;
-            attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), days, xCenter, (d) => {
-              const pv = pickPnl(d);
-              const cum = Number(d.cum_kelly);
-              return {
-                cy: yAt(pv),
-                html: `<div class="qs-tooltip-title">${qEsc(d.date)}</div>`
-                  + `<div class="qs-tooltip-row"><span>Récord:</span><strong>${d.won}G · ${d.lost}P · ${d.void}N</strong></div>`
-                  + `<div class="qs-tooltip-row"><span>PnL del día:</span><strong style="color:${pv >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(pv)}</strong></div>`
-                  + `<div class="qs-tooltip-row"><span>Saldo acum.:</span><span>${cum.toFixed(2)} u</span></div>`,
-              };
-            });
-            return;
-          }
-
-          // Drawdown underwater chart
-          const pts = data.equity_curve || [];
-          if (titleEl) titleEl.textContent = 'Curva de Drawdown';
+          // Daily PnL Bar Chart
+          const days = data.daily_series || [];
+          if (titleEl) titleEl.textContent = 'PnL Neto por Jornada';
+          if (tipBtn) tipBtn.setAttribute('data-tip', 'Ganancia o pérdida neta de cada día. Barras verdes hacia arriba son jornadas positivas y barras rojas hacia abajo son jornadas negativas. Pasa el cursor para ver el récord del día.');
           if (legEl) {
-            legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#ef4444;"></span>Caída desde máximo histórico (%)</span>`;
+            legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Jornada positiva</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#ef4444;"></span>Jornada negativa</span>`;
           }
-          if (pts.length < 2) {
-            stage.innerHTML = `<div class="qs-empty">Se requieren al menos 2 picks liquidados para trazar el drawdown.</div>`;
+          if (!days.length) {
+            stage.innerHTML = `<div class="qs-empty">Sin jornadas liquidadas en este periodo.</div>`;
             return;
           }
-          const dds = pts.map((p) => Number(p.drawdown_kelly || 0));
-          const minDd = Math.min(-5, Math.min(...dds) * 1.15);
-          const xAt = (i) => padL + (i / (pts.length - 1)) * innerW;
-          const yAt = (v) => padT + ((0 - v) / (0 - minDd)) * innerH;
-          const poly = pts.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.drawdown_kelly || 0)).toFixed(1)}`).join(' ');
-          const area = `${padL},${padT} ${poly} ${(padL + innerW).toFixed(1)},${padT}`;
+          const vals = days.map((d) => pickPnl(d));
+          const maxAbs = Math.max(2, ...vals.map((v) => Math.abs(v))) * 1.15;
+          const yAt = (v) => padT + ((maxAbs - v) / (2 * maxAbs)) * innerH;
+          const zeroY = yAt(0);
+          const slotW = innerW / days.length;
+          const barW = Math.max(8, Math.min(44, slotW * 0.62));
+          const xCenter = (i) => padL + slotW * (i + 0.5);
+
+          const bars = days.map((d, i) => {
+            const v = pickPnl(d);
+            const cx = xCenter(i);
+            const yTop = v >= 0 ? yAt(v) : zeroY;
+            const bh = Math.max(2, Math.abs(yAt(v) - zeroY));
+            const col = v >= 0 ? '#16c784' : '#ef4444';
+            const showVal = days.length <= 14;
+            const lblY = v >= 0 ? Math.max(padT + 10, yTop - 4) : Math.min(padT + innerH - 2, yTop + bh + 11);
+            return `<rect x="${(cx - barW / 2).toFixed(1)}" y="${yTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${col}" fill-opacity="0.88"/>`
+              + (showVal ? `<text x="${cx.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="middle" fill="${col}" font-size="9.5" font-weight="700">${v >= 0 ? '+' : ''}${v.toFixed(1)}</text>` : '');
+          }).join('');
+
+          const stepLbl = Math.max(1, Math.ceil(days.length / 6));
+          const xLbls = days.map((d, i) => (i % stepLbl === 0 || i === days.length - 1)
+            ? `<text x="${xCenter(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="var(--chart-label, #8b98ad)" font-size="9.5">${qEsc(d.date.slice(5))}</text>`
+            : '').join('');
 
           stage.innerHTML = `
             <svg viewBox="0 0 ${W} ${H}" style="width:100%; height:225px; display:block; cursor:crosshair;">
-              <defs>
-                <linearGradient id="qsDdGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#ef4444" stop-opacity="0.08"/>
-                  <stop offset="100%" stop-color="#ef4444" stop-opacity="0.38"/>
-                </linearGradient>
-              </defs>
-              <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--border-strong, #475569)" stroke-width="1.2"/>
-              <line x1="${padL}" y1="${(padT + innerH / 2).toFixed(1)}" x2="${W - padR}" y2="${(padT + innerH / 2).toFixed(1)}" stroke="var(--chart-grid, #2a3447)" stroke-opacity="0.45"/>
-              <polygon fill="url(#qsDdGrad)" points="${area}"/>
-              <polyline fill="none" stroke="#ef4444" stroke-width="2.4" stroke-linejoin="round" points="${poly}"/>
-              <line class="qs-hover-line" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + innerH}" stroke="var(--text, #f1f5f9)" stroke-opacity="0.35" stroke-dasharray="3 3" opacity="0"/>
-              <circle class="qs-hover-dot" cx="${padL}" cy="${padT}" r="4.5" fill="#ef4444" stroke="var(--surface)" stroke-width="2" opacity="0"/>
-              <text x="${padL - 7}" y="${padT + 4}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">0%</text>
-              <text x="${padL - 7}" y="${(padT + innerH / 2 + 4).toFixed(1)}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">${(minDd / 2).toFixed(1)}%</text>
-              <text x="${padL - 7}" y="${padT + innerH + 3}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">${minDd.toFixed(1)}%</text>
+              <line x1="${padL}" y1="${padT}" x2="${W - padR}" y2="${padT}" stroke="var(--chart-grid, #2a3447)" stroke-opacity="0.35"/>
+              <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="var(--border-strong, #475569)" stroke-width="1.2"/>
+              <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="var(--chart-grid, #2a3447)" stroke-opacity="0.35"/>
+              ${bars}
+              <line class="qs-hover-line" x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + innerH}" stroke="var(--text, #f1f5f9)" stroke-opacity="0.3" stroke-dasharray="3 3" opacity="0"/>
+              <text x="${padL - 7}" y="${padT + 4}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">+${maxAbs.toFixed(0)}u</text>
+              <text x="${padL - 7}" y="${(zeroY + 3).toFixed(1)}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">0u</text>
+              <text x="${padL - 7}" y="${padT + innerH + 3}" text-anchor="end" fill="var(--chart-label, #8b98ad)" font-size="10">-${maxAbs.toFixed(0)}u</text>
+              ${xLbls}
             </svg>
             <div class="qs-tooltip"></div>
           `;
-          attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), pts, xAt, (pt) => {
-            const dv = Number(pt.drawdown_kelly || 0);
+          attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), days, xCenter, (d) => {
+            const pv = pickPnl(d);
+            const cum = Number(d.cum_kelly);
             return {
-              cy: yAt(dv),
-              html: `<div class="qs-tooltip-title">#${pt.step} · ${qEsc(pt.date)}</div>`
-                + `<div class="qs-tooltip-row"><span>Drawdown:</span><strong style="color:#fca5a5">${dv.toFixed(2)}%</strong></div>`
-                + `<div class="qs-tooltip-row"><span>Saldo:</span><span>${Number(pt.kelly).toFixed(2)} u</span></div>`,
+              cy: yAt(pv),
+              html: `<div class="qs-tooltip-title">${qEsc(d.date)}</div>`
+                + `<div class="qs-tooltip-row"><span>Récord:</span><strong>${d.won}G · ${d.lost}P · ${d.void}N</strong></div>`
+                + `<div class="qs-tooltip-row"><span>PnL del día:</span><strong style="color:${pv >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(pv)}</strong></div>`
+                + `<div class="qs-tooltip-row"><span>Saldo acum.:</span><span>${cum.toFixed(2)} u</span></div>`,
             };
           });
         }
@@ -396,7 +310,6 @@
         function renderCalendar(data) {
           const sel = document.getElementById('qs-cal-month-select');
           const grid = document.getElementById('qs-cal-grid');
-          const detail = document.getElementById('qs-cal-day-detail');
           if (!sel || !grid) return;
 
           const days = data.daily_series || [];
@@ -404,7 +317,6 @@
           if (!months.length) {
             sel.innerHTML = '<option value="">Sin datos</option>';
             grid.innerHTML = '<div class="qs-empty" style="grid-column:1/-1;">Aún no hay jornadas liquidadas para dibujar el calendario.</div>';
-            if (detail) detail.textContent = '';
             return;
           }
           if (!qsState.calMonth || !months.includes(qsState.calMonth)) {
@@ -420,7 +332,7 @@
           const mo = parseInt(moStr, 10);
           const firstDay = new Date(Date.UTC(yr, mo - 1, 1));
           const daysInMonth = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
-          const startOffset = (firstDay.getUTCDay() + 6) % 7; // Monday = 0
+          const startOffset = (firstDay.getUTCDay() + 6) % 7;
 
           const byDate = {};
           const monthVals = [];
@@ -446,8 +358,7 @@
                 ? `rgba(22, 199, 132, ${intensity.toFixed(2)})`
                 : (pv < 0 ? `rgba(239, 68, 68, ${intensity.toFixed(2)})` : 'var(--surface-2)');
               const fg = pv > 0 ? 'var(--green-text)' : (pv < 0 ? 'var(--red-text)' : 'var(--muted)');
-              const selCls = qsState.selectedDate === iso ? ' selected' : '';
-              html += `<div class="qs-cal-cell has-data${selCls}" data-cal-date="${iso}" style="background:${bg};" title="${iso}: ${qSigned(pv)} (${d.won}G-${d.lost}P)">`
+              html += `<div class="qs-cal-cell" style="background:${bg};" title="${iso}: ${qSigned(pv)} (${d.won}G-${d.lost}P)">`
                 + `<span class="qs-cal-day"><span>${day}</span><span>${d.settled}p</span></span>`
                 + `<span class="qs-cal-pnl" style="color:${fg};">${pv >= 0 ? '+' : ''}${pv.toFixed(1)}u</span>`
                 + `<span class="qs-cal-rec">${d.won}G-${d.lost}P</span>`
@@ -455,135 +366,41 @@
             }
           }
           grid.innerHTML = html;
-
-          if (detail) {
-            if (qsState.selectedDate && byDate[qsState.selectedDate]) {
-              const sd = byDate[qsState.selectedDate];
-              detail.innerHTML = `Jornada seleccionada: <strong>${qEsc(sd.date)}</strong> · ${sd.won}G / ${sd.lost}P / ${sd.void}N · Balance <strong>${qSigned(pickPnl(sd))}</strong> · <button type="button" class="qs-filter-clear" id="qs-open-day-hist" style="padding:2px 8px; margin-left:4px;">Ver picks en Historial →</button>`;
-              const btnH = document.getElementById('qs-open-day-hist');
-              if (btnH) {
-                btnH.addEventListener('click', () => {
-                  const dateInp = document.getElementById('qs-hist-date');
-                  if (dateInp) dateInp.value = sd.date;
-                  renderHistory(getPeriodData());
-                  const histBtn = document.querySelector('#perf-subnav [data-perf-tab="history"]');
-                  if (histBtn) histBtn.click();
-                });
-              }
-            } else {
-              detail.textContent = 'Tip: haz clic en cualquier día coloreado para auditar sus picks.';
-            }
-          }
         }
 
-        function renderModelHealth(data) {
-          const grid = document.getElementById('qs-health-grid');
-          const alertBox = document.getElementById('qs-health-alert');
-          if (!grid) return;
+        function renderDivergingBars(items, { isLeague = false, preserveOrder = false, featuredIndex = -1, colLabel = 'Categoría' } = {}) {
+          if (!items || !items.length) return '<div class="qs-empty">Sin picks liquidados en este periodo.</div>';
+          const list = preserveOrder ? [...items] : [...items].sort((a, b) => pickPnl(b) - pickPnl(a));
+          const maxAbs = Math.max(1, ...list.map((it) => Math.abs(pickPnl(it))));
 
-          const wr = data.win_rate != null ? data.win_rate * 100 : null;
-          const expWr = data.expected_win_rate != null ? data.expected_win_rate * 100 : null;
-          const mktWr = data.market_win_rate != null ? data.market_win_rate * 100 : null;
-          const diffMod = (wr != null && expWr != null) ? (wr - expWr) : null;
-
-          const lm = data.avg_line_move_pp;
-          const lmCnt = data.line_move_count || 0;
-          const lmBeat = data.line_move_beat_rate != null ? (data.line_move_beat_rate * 100).toFixed(0) + '%' : '—';
-
-          const pf = data.profit_factor_kelly;
-          const expPick = data.expectancy_kelly;
-
-          grid.innerHTML = `
-            <div class="qs-health-tile">
-              <span class="qs-kpi-lbl">Real vs Esperado</span>
-              <span class="qs-health-val" style="color:${diffMod != null ? (diffMod >= -3 ? 'var(--green-text)' : 'var(--amber-text)') : 'var(--text)'};">
-                ${diffMod != null ? `${diffMod >= 0 ? '+' : ''}${diffMod.toFixed(1)} pp` : '—'}
-              </span>
-              <span class="qs-kpi-sub">Mod: ${expWr != null ? expWr.toFixed(1) + '%' : '—'} · Mkt: ${mktWr != null ? mktWr.toFixed(1) + '%' : '—'}</span>
-            </div>
-            <div class="qs-health-tile">
-              <span class="qs-kpi-lbl">Movimiento de Línea</span>
-              <span class="qs-health-val" style="color:${lm != null ? (lm >= 0 ? 'var(--green-text)' : 'var(--red-text)') : 'var(--text)'};">
-                ${lm != null ? `${lm >= 0 ? '+' : ''}${Number(lm).toFixed(2)} pp` : '—'}
-              </span>
-              <span class="qs-kpi-sub">${lmCnt > 0 ? `Batidas: ${lmBeat} (${lmCnt} mov.)` : 'Pendiente de cierres'}</span>
-            </div>
-            <div class="qs-health-tile">
-              <span class="qs-kpi-lbl">Ganado / Perdido</span>
-              <span class="qs-health-val" style="color:${pf != null ? (pf >= 1 ? 'var(--green-text)' : 'var(--red-text)') : 'var(--text)'};">
-                ${pf != null ? (pf >= 99 ? '∞' : `${Number(pf).toFixed(2)}×`) : '—'}
-              </span>
-              <span class="qs-kpi-sub">Promedio: ${expPick != null ? `${expPick >= 0 ? '+' : ''}${Number(expPick).toFixed(2)} u/pick` : '—'}</span>
-            </div>
-          `;
-
-          if (alertBox) {
-            const notes = [];
-            if ((data.won || 0) + (data.lost || 0) < 30) {
-              notes.push('Muestra aún inicial (<30 picks decididos): interpretar el Yield con cautela estadística.');
-            }
-            alertBox.innerHTML = notes.length ? `<div class="qs-alert-box">${notes.map((n) => `<div>• ${qEsc(n)}</div>`).join('')}</div>` : '';
-          }
-        }
-
-        function renderDivergingBars(items, { isLeague = false } = {}) {
-          if (!items || !items.length) return '<div class="qs-empty">Sin datos liquidados.</div>';
-          const sorted = [...items].sort((a, b) => pickPnl(b) - pickPnl(a));
-          const maxAbs = Math.max(1, ...sorted.map((it) => Math.abs(pickPnl(it))));
-          return sorted.map((it) => {
+          const head = `<div class="qs-div-colhead"><span>${qEsc(colLabel)}</span><span class="c-center">Aporte al Balance</span><span class="c-center">Yield</span><span class="c-right">Balance</span></div>`;
+          const rows = list.map((it, idx) => {
             const v = pickPnl(it);
+            const yld = pickYield(it);
+            const wr = it.win_rate != null ? (Number(it.win_rate) * 100).toFixed(0) + '%' : '—';
+            const expWr = it.expected_win_rate != null ? ` · Esp. ${(Number(it.expected_win_rate) * 100).toFixed(0)}%` : '';
             const pctW = Math.min(49.5, (Math.abs(v) / maxAbs) * 48.5);
             const cls = v >= 0 ? 'pos' : 'neg';
+            const yCls = yld == null ? '' : (Number(yld) >= 0 ? 'pos' : 'neg');
             const ico = isLeague ? renderLeagueBadge(it.label) : '';
+            const featCls = idx === featuredIndex ? ' featured' : '';
+            const subTxt = `${it.won || 0}G-${it.lost || 0}P${it.void ? `-${it.void}N` : ''} · ${wr}${expWr} · ${Math.round(pickStaked(it))} u`;
             return `
-              <div class="qs-div-row">
-                <div class="qs-div-lbl" title="${qEsc(it.label)}">${ico}<span>${qEsc(it.label)}</span></div>
+              <div class="qs-div-row${featCls}">
+                <div class="qs-div-meta">
+                  <span class="qs-div-lbl" title="${qEsc(it.label)}">${ico}<span>${qEsc(it.label)}</span></span>
+                  <span class="qs-div-sub">${qEsc(subTxt)}</span>
+                </div>
                 <div class="qs-div-track">
                   <div class="qs-div-axis"></div>
                   <div class="qs-div-bar ${cls}" style="width:${pctW.toFixed(1)}%"></div>
                 </div>
+                <span class="qs-div-yield ${yCls}">${qPct(yld, true)}</span>
                 <div class="qs-div-val ${cls}">${qSigned(v)}</div>
               </div>
             `;
           }).join('');
-        }
-
-        function renderStatRowHtml(item, { isTier = false, featured = false, isLeague = false } = {}) {
-          const wr = item.win_rate != null ? Number(item.win_rate) * 100 : null;
-          const expWr = item.expected_win_rate != null ? Number(item.expected_win_rate) * 100 : null;
-          const yld = pickYield(item);
-          const pnl = pickPnl(item);
-          const stk = pickStaked(item);
-          const pnlCls = pnl > 0 ? 'pos' : pnl < 0 ? 'neg' : 'neutral';
-          const decN = (item.won || 0) + (item.lost || 0);
-          const lowN = !isTier && decN > 0 && decN < 15 ? '<span class="qs-pill warn" style="padding:1px 6px; font-size:0.65rem;">n bajo</span>' : '';
-          const ico = isLeague ? renderLeagueBadge(item.label) : '';
-          const subTxt = isTier
-            ? `${item.settled_picks || 0} resueltos · ${item.pending_picks || 0} pend. · Cuota media ${item.avg_odds != null ? Number(item.avg_odds).toFixed(2) : '—'} · Jugado ${Math.round(stk)} u`
-            : `Jugado: ${Math.round(stk)} u${expWr != null ? ` · Esp. ${expWr.toFixed(0)}%` : ''}`;
-
-          return `
-            <div class="qs-stat-row${featured ? ' featured' : ''}">
-              <div class="qs-stat-info">
-                <span class="qs-stat-name">${ico}<span>${qEsc(item.label)}</span>${lowN}</span>
-                <span class="qs-stat-sub">${qEsc(subTxt)}</span>
-              </div>
-              <div class="qs-stat-bar-col">
-                <div class="qs-stat-bar-top">
-                  <span>${item.won || 0}G / ${item.lost || 0}P / ${item.void || 0}N</span>
-                  <span>${wr != null ? wr.toFixed(1) + '%' : '—'}</span>
-                </div>
-                <div class="qs-bar-wrap">
-                  ${wr != null ? `<div class="qs-bar-g" style="width:${wr.toFixed(1)}%"></div><div class="qs-bar-r" style="width:${(100 - wr).toFixed(1)}%"></div>` : ''}
-                  ${expWr != null ? `<div class="qs-bar-marker" style="left:${Math.min(99, Math.max(1, expWr)).toFixed(1)}%" title="Acierto esperado: ${expWr.toFixed(1)}%"></div>` : ''}
-                </div>
-              </div>
-              <div class="qs-stat-nums">
-                ${yld != null ? `<span class="qs-pill ${yld >= 0 ? 'pos' : 'neg'}">Yield ${qPct(yld, true)}</span>` : ''}
-                <span class="qs-pnl-pill ${pnlCls}">${qSigned(pnl)}</span>
-              </div>
-            </div>
-          `;
+          return head + rows;
         }
 
         function renderCalibrationAndMatrix(data) {
@@ -656,7 +473,6 @@
             }
           }
 
-          // Matriz Heatmap
           const hm = data.heatmap_matrix;
           const hmTitle = document.getElementById('qs-matrix-title');
           const hmHost = document.getElementById('qs-matrix-host');
@@ -773,47 +589,38 @@
           renderHero(data);
           renderMainChart(data);
           renderCalendar(data);
-          renderModelHealth(data);
 
-          const tiersList = document.getElementById('qs-tiers-list');
-          if (tiersList && data.by_tier) {
+          const tiersBars = document.getElementById('qs-tiers-bars');
+          if (tiersBars && data.by_tier) {
             const ord = [data.by_tier.global, data.by_tier.principal, data.by_tier.secundario, data.by_tier.combinada].filter(Boolean);
-            tiersList.innerHTML = ord.map((t, idx) => renderStatRowHtml(t, { isTier: true, featured: idx === 1 })).join('');
+            tiersBars.innerHTML = renderDivergingBars(ord, { preserveOrder: true, featuredIndex: 1, colLabel: 'Clasificación' });
           }
+
+          const mkBars = document.getElementById('qs-markets-bars');
+          if (mkBars) mkBars.innerHTML = renderDivergingBars(data.by_market || [], { colLabel: 'Mercado' });
 
           const lgCard = document.getElementById('qs-leagues-card');
           const lgBars = document.getElementById('qs-leagues-bars');
-          const lgList = document.getElementById('qs-leagues-list');
           const lgs = data.by_league || [];
           if (lgCard) lgCard.style.display = lgs.length > 1 ? '' : 'none';
-          if (lgBars && lgs.length > 1) lgBars.innerHTML = renderDivergingBars(lgs, { isLeague: true });
-          if (lgList && lgs.length > 1) lgList.innerHTML = lgs.map((bl) => renderStatRowHtml(bl, { isLeague: true })).join('');
+          if (lgBars && lgs.length > 1) lgBars.innerHTML = renderDivergingBars(lgs, { isLeague: true, colLabel: 'Liga' });
 
-          const mkts = data.by_market || [];
-          const mkBars = document.getElementById('qs-markets-bars');
-          const mkList = document.getElementById('qs-markets-list');
-          if (mkBars) mkBars.innerHTML = renderDivergingBars(mkts);
-          if (mkList) mkList.innerHTML = mkts.length ? mkts.map((bm) => renderStatRowHtml(bm)).join('') : '<div class="qs-empty">Sin picks liquidados por mercado en este periodo.</div>';
+          const confBars = document.getElementById('qs-conf-bars');
+          const oddsBars = document.getElementById('qs-odds-bars');
+          if (confBars) confBars.innerHTML = renderDivergingBars(data.by_confidence || [], { preserveOrder: true, colLabel: 'Confianza' });
+          if (oddsBars) oddsBars.innerHTML = renderDivergingBars(data.by_odds_band || [], { preserveOrder: true, colLabel: 'Rango Cuota' });
 
           renderCalibrationAndMatrix(data);
-
-          const confList = document.getElementById('qs-conf-list');
-          const oddsList = document.getElementById('qs-odds-list');
-          if (confList) confList.innerHTML = (data.by_confidence || []).length ? data.by_confidence.map((c) => renderStatRowHtml(c)).join('') : '<div class="qs-empty">Sin datos aún.</div>';
-          if (oddsList) oddsList.innerHTML = (data.by_odds_band || []).length ? data.by_odds_band.map((o) => renderStatRowHtml(o)).join('') : '<div class="qs-empty">Sin datos aún.</div>';
-
           syncHistoryFilterOptions(data);
           renderHistory(data);
         }
 
-        // Eventos
         const periodBar = document.getElementById('perf-period-bar');
         if (periodBar) {
           periodBar.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-perf-period]');
             if (!btn) return;
             qsState.period = btn.dataset.perfPeriod;
-            qsState.selectedDate = '';
             qsState.calMonth = null;
             renderAll();
           });
@@ -845,18 +652,6 @@
         if (calSel) {
           calSel.addEventListener('change', () => {
             qsState.calMonth = calSel.value;
-            qsState.selectedDate = '';
-            renderCalendar(getPeriodData());
-          });
-        }
-
-        const calGrid = document.getElementById('qs-cal-grid');
-        if (calGrid) {
-          calGrid.addEventListener('click', (e) => {
-            const cell = e.target.closest('.qs-cal-cell[data-cal-date]');
-            if (!cell) return;
-            const dt = cell.dataset.calDate;
-            qsState.selectedDate = qsState.selectedDate === dt ? '' : dt;
             renderCalendar(getPeriodData());
           });
         }

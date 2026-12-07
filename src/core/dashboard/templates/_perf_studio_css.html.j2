@@ -1,4 +1,4 @@
-    /* ==================== QUANT PERFORMANCE STUDIO (ALTERNATIVA 3) ==================== */
+    /* ==================== QUANT PERFORMANCE STUDIO ==================== */
     .qs-top-bar {
       display: flex;
       align-items: center;
@@ -83,17 +83,90 @@
       padding: 4px 10px;
       border-radius: 999px;
       border: 1px solid var(--border);
+      white-space: nowrap;
     }
     .qs-sample-pill.initial { background: var(--amber-soft); color: var(--amber-text); border-color: rgba(245, 184, 46, 0.32); }
     .qs-sample-pill.validating { background: var(--brand-soft); color: var(--brand-text); border-color: rgba(55, 77, 245, 0.32); }
     .qs-sample-pill.solid { background: var(--green-soft); color: var(--green-text); border-color: rgba(22, 199, 132, 0.32); }
 
-    /* Hero Split */
+    /* Info Tooltips (?) — Hover + Focus/Tap accesible */
+    .qs-tip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 0.65rem;
+      font-weight: 800;
+      line-height: 1;
+      cursor: help;
+      padding: 0;
+      flex-shrink: 0;
+      transition: all 0.14s ease;
+    }
+    .qs-tip:hover, .qs-tip:focus-visible {
+      border-color: var(--brand);
+      color: var(--text);
+      background: var(--brand-soft);
+      outline: none;
+    }
+    .qs-tip::after {
+      content: attr(data-tip);
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 50%;
+      transform: translateX(-50%) translateY(4px);
+      width: max-content;
+      max-width: 260px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--header-bg, #111622);
+      color: var(--header-text, #f8fafc);
+      border: 1px solid var(--border-strong);
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+      font-size: 0.72rem;
+      font-weight: 500;
+      line-height: 1.42;
+      text-transform: none;
+      letter-spacing: 0;
+      text-align: left;
+      white-space: normal;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 0.14s ease, transform 0.14s ease;
+      z-index: 60;
+    }
+    .qs-tip.tip-right::after { left: 0; transform: translateX(0) translateY(4px); }
+    .qs-tip.tip-left::after { left: auto; right: 0; transform: translateX(0) translateY(4px); }
+    .qs-tip:hover::after, .qs-tip:focus-visible::after {
+      opacity: 1;
+      visibility: visible;
+      transform: translateX(-50%) translateY(0);
+    }
+    .qs-tip.tip-right:hover::after, .qs-tip.tip-right:focus-visible::after,
+    .qs-tip.tip-left:hover::after, .qs-tip.tip-left:focus-visible::after {
+      transform: translateX(0) translateY(0);
+    }
+
+    /* Hero Split + Grids */
     .qs-hero-grid {
       display: grid;
-      grid-template-columns: minmax(320px, 1.05fr) minmax(0, 1.35fr);
+      grid-template-columns: minmax(310px, 0.95fr) minmax(0, 1.45fr);
       gap: 14px;
       margin-bottom: 14px;
+    }
+    .qs-overview-grid {
+      display: grid;
+      grid-template-columns: minmax(300px, 0.95fr) minmax(0, 1.35fr);
+      gap: 14px;
+      margin-bottom: 16px;
+      align-items: stretch;
     }
     .qs-card {
       background: var(--surface);
@@ -112,6 +185,11 @@
       gap: 10px;
       flex-wrap: wrap;
     }
+    .qs-title-row {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
     .qs-card-title {
       font-size: 0.9rem;
       font-weight: 700;
@@ -122,6 +200,13 @@
       font-size: 0.74rem;
       color: var(--muted);
     }
+    .qs-balance-box {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-soft, var(--border));
+    }
     .qs-balance-row {
       display: flex;
       align-items: baseline;
@@ -130,7 +215,7 @@
       flex-wrap: wrap;
     }
     .qs-balance-val {
-      font-size: 1.95rem;
+      font-size: 2.15rem;
       font-weight: 800;
       letter-spacing: -0.03em;
       font-variant-numeric: tabular-nums;
@@ -167,16 +252,18 @@
     .qs-kpi-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 9px;
+      gap: 10px;
+      flex: 1;
     }
     .qs-kpi-tile {
       background: var(--surface-3);
       border: 1px solid var(--border-soft, var(--border));
-      border-radius: 10px;
-      padding: 10px 12px;
+      border-radius: 11px;
+      padding: 12px 13px;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      justify-content: space-between;
+      gap: 6px;
       min-width: 0;
     }
     .qs-kpi-lbl {
@@ -191,16 +278,16 @@
       gap: 6px;
     }
     .qs-kpi-val {
-      font-size: 1.15rem;
+      font-size: 1.32rem;
       font-weight: 800;
       font-variant-numeric: tabular-nums;
       color: var(--text);
-      line-height: 1.15;
+      line-height: 1.1;
     }
     .qs-kpi-val.pos { color: var(--green-text); }
     .qs-kpi-val.neg { color: var(--red-text); }
     .qs-kpi-sub {
-      font-size: 0.71rem;
+      font-size: 0.72rem;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
     }
@@ -235,26 +322,12 @@
       transform: translateX(-50%);
       pointer-events: none;
     }
-    .qs-ref-strip {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-      padding: 8px 11px;
-      border-radius: 9px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      font-size: 0.74rem;
-      color: var(--text-2);
-      font-variant-numeric: tabular-nums;
-    }
 
     /* Interactive Chart Host + Tooltip */
     .qs-chart-stage {
       position: relative;
       width: 100%;
-      min-height: 230px;
+      min-height: 225px;
       display: flex;
       flex-direction: column;
       justify-content: center;
@@ -266,6 +339,7 @@
       flex-wrap: wrap;
       font-size: 0.72rem;
       color: var(--muted);
+      margin-top: 3px;
     }
     .qs-leg-item { display: inline-flex; align-items: center; gap: 5px; }
     .qs-leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
@@ -290,9 +364,154 @@
     .qs-tooltip-title { font-weight: 700; margin-bottom: 3px; color: #f8fafc; }
     .qs-tooltip-row { display: flex; justify-content: space-between; gap: 10px; }
 
+    /* Calendar Heatmap (Estático) */
+    .qs-cal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .qs-cal-weekdays {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 5px;
+      text-align: center;
+      font-size: 0.67rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    .qs-cal-grid {
+      display: grid;
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+      gap: 5px;
+    }
+    .qs-cal-cell {
+      min-height: 48px;
+      border-radius: 8px;
+      border: 1px solid var(--border-soft, var(--border));
+      background: var(--surface-3);
+      padding: 4px 5px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      font-variant-numeric: tabular-nums;
+    }
+    .qs-cal-cell.empty { background: transparent; border-color: transparent; }
+    .qs-cal-day { font-size: 0.68rem; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; }
+    .qs-cal-pnl { font-size: 0.72rem; font-weight: 800; text-align: right; }
+    .qs-cal-rec { font-size: 0.62rem; color: var(--muted); text-align: right; }
+
+    /* Unified Diverging Bar Chart (Balance + Yield + Record) */
+    .qs-div-list { display: flex; flex-direction: column; }
+    .qs-div-row {
+      display: grid;
+      grid-template-columns: minmax(150px, 215px) minmax(120px, 1fr) 74px 76px;
+      align-items: center;
+      gap: 12px;
+      padding: 9px 4px;
+      border-bottom: 1px solid var(--border-soft, var(--border));
+      font-size: 0.8rem;
+    }
+    .qs-div-row:last-child { border-bottom: none; }
+    .qs-div-row.featured {
+      background: var(--selected-bg);
+      border-radius: 9px;
+      padding: 9px 10px;
+      margin: 2px -6px;
+      border-bottom-color: transparent;
+    }
+    .qs-div-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .qs-div-lbl {
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .qs-div-sub {
+      font-size: 0.69rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .qs-div-track {
+      position: relative;
+      height: 16px;
+      background: var(--surface-3);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .qs-div-axis {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 1.5px;
+      background: var(--border-strong);
+      z-index: 2;
+    }
+    .qs-div-bar {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      border-radius: 4px;
+    }
+    .qs-div-bar.pos { left: 50%; background: linear-gradient(90deg, #16c784, #4ade80); }
+    .qs-div-bar.neg { right: 50%; background: linear-gradient(270deg, #ef4444, #f87171); }
+    .qs-div-yield {
+      display: inline-flex;
+      justify-content: center;
+      align-items: center;
+      font-size: 0.71rem;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 7px;
+      font-variant-numeric: tabular-nums;
+      background: var(--surface-2);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .qs-div-yield.pos { background: var(--green-soft); color: var(--green-text); }
+    .qs-div-yield.neg { background: var(--red-soft); color: var(--red-text); }
+    .qs-div-val {
+      text-align: right;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.82rem;
+      white-space: nowrap;
+    }
+    .qs-div-val.pos { color: var(--green-text); }
+    .qs-div-val.neg { color: var(--red-text); }
+    .qs-div-colhead {
+      display: grid;
+      grid-template-columns: minmax(150px, 215px) minmax(120px, 1fr) 74px 76px;
+      gap: 12px;
+      padding: 0 4px 6px;
+      font-size: 0.67rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border);
+    }
+    .qs-div-colhead .c-center { text-align: center; }
+    .qs-div-colhead .c-right { text-align: right; }
+
     /* Sub-nav */
     .qs-subnav-bar {
-      margin: 4px 0 14px;
+      margin: 2px 0 14px;
       overflow-x: auto;
       padding-bottom: 2px;
     }
@@ -324,172 +543,12 @@
     .qs-subpanel { display: none; }
     .qs-subpanel.active { display: block; }
 
-    /* Grids inside subpanels */
     .qs-two-col {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
       margin-bottom: 14px;
     }
-    .qs-three-col {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 10px;
-    }
-
-    /* Model Health Card */
-    .qs-health-tile {
-      background: var(--surface-3);
-      border: 1px solid var(--border-soft, var(--border));
-      border-radius: 10px;
-      padding: 11px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-    }
-    .qs-health-val {
-      font-size: 1.15rem;
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
-    }
-    .qs-alert-box {
-      padding: 9px 12px;
-      border-radius: 9px;
-      font-size: 0.75rem;
-      line-height: 1.4;
-      border: 1px solid rgba(245, 184, 46, 0.35);
-      background: var(--amber-soft);
-      color: var(--amber-text);
-    }
-
-    /* Calendar Heatmap */
-    .qs-cal-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .qs-cal-weekdays {
-      display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
-      gap: 5px;
-      text-align: center;
-      font-size: 0.68rem;
-      font-weight: 700;
-      color: var(--muted);
-      text-transform: uppercase;
-    }
-    .qs-cal-grid {
-      display: grid;
-      grid-template-columns: repeat(7, minmax(0, 1fr));
-      gap: 5px;
-    }
-    .qs-cal-cell {
-      min-height: 52px;
-      border-radius: 8px;
-      border: 1px solid var(--border-soft, var(--border));
-      background: var(--surface-3);
-      padding: 5px 6px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      font-variant-numeric: tabular-nums;
-      transition: transform 0.12s ease, border-color 0.12s ease;
-    }
-    .qs-cal-cell.empty { background: transparent; border-color: transparent; pointer-events: none; }
-    .qs-cal-cell.has-data { cursor: pointer; }
-    .qs-cal-cell.has-data:hover { transform: translateY(-1px); border-color: var(--brand); }
-    .qs-cal-cell.selected { outline: 2px solid var(--brand); outline-offset: 1px; }
-    .qs-cal-day { font-size: 0.69rem; font-weight: 700; color: var(--muted); display: flex; justify-content: space-between; }
-    .qs-cal-pnl { font-size: 0.74rem; font-weight: 800; text-align: right; }
-    .qs-cal-rec { font-size: 0.63rem; color: var(--muted); text-align: right; }
-
-    /* Diverging Bar Chart */
-    .qs-div-row {
-      display: grid;
-      grid-template-columns: minmax(110px, 165px) 1fr 78px;
-      align-items: center;
-      gap: 10px;
-      padding: 6px 0;
-      border-bottom: 1px solid var(--border-soft, var(--border));
-      font-size: 0.78rem;
-    }
-    .qs-div-row:last-child { border-bottom: none; }
-    .qs-div-lbl {
-      font-weight: 600;
-      color: var(--text);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .qs-div-track {
-      position: relative;
-      height: 16px;
-      background: var(--surface-3);
-      border-radius: 6px;
-      overflow: hidden;
-    }
-    .qs-div-axis {
-      position: absolute;
-      left: 50%;
-      top: 0;
-      bottom: 0;
-      width: 1.5px;
-      background: var(--border-strong);
-      z-index: 2;
-    }
-    .qs-div-bar {
-      position: absolute;
-      top: 2px;
-      bottom: 2px;
-      border-radius: 4px;
-    }
-    .qs-div-bar.pos { left: 50%; background: linear-gradient(90deg, #16c784, #4ade80); }
-    .qs-div-bar.neg { right: 50%; background: linear-gradient(270deg, #ef4444, #f87171); }
-    .qs-div-val {
-      text-align: right;
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
-      font-size: 0.78rem;
-    }
-    .qs-div-val.pos { color: var(--green-text); }
-    .qs-div-val.neg { color: var(--red-text); }
-
-    /* Stat list rows */
-    .qs-stat-list { display: flex; flex-direction: column; gap: 8px; }
-    .qs-stat-row {
-      display: grid;
-      grid-template-columns: minmax(150px, 1.3fr) minmax(130px, 1fr) auto;
-      align-items: center;
-      gap: 12px;
-      padding: 10px 12px;
-      border-radius: 10px;
-      background: var(--surface-3);
-      border: 1px solid var(--border-soft, var(--border));
-    }
-    .qs-stat-row.featured { border-color: rgba(55, 77, 245, 0.42); background: var(--selected-bg); }
-    .qs-stat-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-    .qs-stat-name { font-size: 0.83rem; font-weight: 700; color: var(--text); display: inline-flex; align-items: center; gap: 6px; }
-    .qs-stat-sub { font-size: 0.71rem; color: var(--muted); font-variant-numeric: tabular-nums; }
-    .qs-stat-bar-col { display: flex; flex-direction: column; gap: 5px; }
-    .qs-stat-bar-top { display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-2); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .qs-stat-nums { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-    .qs-pnl-pill {
-      padding: 4px 9px;
-      border-radius: 8px;
-      font-size: 0.78rem;
-      font-weight: 800;
-      font-variant-numeric: tabular-nums;
-      min-width: 72px;
-      text-align: center;
-    }
-    .qs-pnl-pill.pos { background: var(--green-soft); color: var(--green-text); }
-    .qs-pnl-pill.neg { background: var(--red-soft); color: var(--red-text); }
-    .qs-pnl-pill.neutral { background: var(--surface-2); color: var(--muted); }
 
     /* Heatmap Matrix Table */
     .qs-matrix-wrap { overflow-x: auto; }
@@ -579,7 +638,7 @@
     }
     .qs-table tr:hover td { background: var(--surface-hover, rgba(255, 255, 255, 0.02)); }
     .qs-empty {
-      padding: 26px 16px;
+      padding: 24px 16px;
       text-align: center;
       color: var(--muted);
       font-size: 0.82rem;
@@ -589,13 +648,19 @@
     }
 
     @media (max-width: 960px) {
-      .qs-hero-grid, .qs-two-col { grid-template-columns: minmax(0, 1fr); }
-      .qs-three-col { grid-template-columns: minmax(0, 1fr); }
+      .qs-hero-grid, .qs-overview-grid, .qs-two-col { grid-template-columns: minmax(0, 1fr); }
     }
     @media (max-width: 640px) {
-      .qs-stat-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-      .qs-stat-nums { justify-content: flex-start; }
-      .qs-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .qs-div-row { grid-template-columns: minmax(90px, 120px) 1fr 66px; }
-      .qs-cal-cell { min-height: 44px; padding: 4px; }
+      .qs-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+      .qs-div-colhead { display: none; }
+      .qs-div-row {
+        grid-template-columns: 1fr auto auto;
+        grid-template-rows: auto auto;
+        gap: 6px 8px;
+      }
+      .qs-div-meta { grid-column: 1 / 2; }
+      .qs-div-yield { grid-column: 2 / 3; }
+      .qs-div-val { grid-column: 3 / 4; }
+      .qs-div-track { grid-column: 1 / -1; grid-row: 2; }
+      .qs-cal-cell { min-height: 42px; padding: 3px; }
     }

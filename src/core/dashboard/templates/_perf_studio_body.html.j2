@@ -2,7 +2,7 @@
       {% set exp_wr_all = (paper_summary.expected_win_rate * 100)|round(1) if paper_summary.expected_win_rate is not none else none %}
       {% set months_list = paper_summary.available_months if paper_summary.available_months is defined else (available_months if available_months is defined else []) %}
 
-      <!-- BARRA SUPERIOR: PERIODOS + SWITCH DINÁMICO/FIJO + SEMÁFORO MUESTRA -->
+      <!-- BARRA SUPERIOR: PERIODOS + SEMÁFORO DE MUESTRA -->
       <div class="qs-top-bar">
         <div class="qs-period-pills" id="perf-period-bar" role="group" aria-label="Filtrar balance de rendimiento por periodo">
           <button type="button" class="qs-period-btn active" data-perf-period="all">
@@ -22,31 +22,37 @@
         </div>
 
         <div class="qs-top-controls">
-          <span class="qs-sample-pill {{ paper_summary.sample_tier|default('initial') }}" id="qs-sample-badge" title="Tamaño de muestra resuelta para calibrar el peso estadístico del periodo">
+          <span class="qs-sample-pill {{ paper_summary.sample_tier|default('initial') }}" id="qs-sample-badge">
             {% if paper_summary.sample_tier == 'solid' %}Muestra sólida{% elif paper_summary.sample_tier == 'validating' %}En validación{% else %}Muestra inicial{% endif %}
           </span>
+          <button type="button" class="qs-tip tip-left" aria-label="Explicación del tamaño de muestra" data-tip="Indica cuántos picks ya se resolvieron: Inicial (<30), En validación (30–119) o Sólida (120+). Con muestras pequeñas hay más varianza.">?</button>
         </div>
       </div>
 
-      <!-- HERO 2 COLUMNAS: SCOREBOARD CUANTITATIVO + VISUALIZADOR INTERACTIVO -->
+      <!-- NIVEL 1 (HERO): 3 MÉTRICAS ESENCIALES + GRÁFICO INTERACTIVO -->
       <div class="qs-hero-grid">
         <div class="qs-card">
           <div class="qs-card-head">
-            <span class="qs-card-title" id="qs-period-title">Balance · Totalizado</span>
+            <span class="qs-title-row">
+              <span class="qs-card-title" id="qs-period-title">Balance · Totalizado</span>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el balance de unidades" data-tip="Ganancia o pérdida neta acumulada en unidades (u) sobre un capital base de 100 u. El ROI muestra cuánto creció ese capital inicial.">?</button>
+            </span>
             <span class="qs-pill accent" id="qs-counts-badge">{{ paper_summary.settled_picks|default(0) }} resueltos · {{ paper_summary.pending_picks|default(0) }} pend.</span>
           </div>
 
-          <div class="qs-balance-row">
-            <span class="qs-balance-val {% if (paper_summary.pnl_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-pnl-val">
-              {{ "%+.2f"|format(paper_summary.pnl_kelly|default(0.0)) }} u
-            </span>
-            <div class="qs-balance-meta">
-              <span class="qs-pill" id="qs-bankroll-pill">
-                Saldo <strong>{{ "%.2f"|format(paper_summary.bankroll_kelly|default(100.0)) }} u</strong> / {{ "%.0f"|format(paper_summary.initial_bankroll|default(100.0)) }} u
+          <div class="qs-balance-box">
+            <div class="qs-balance-row">
+              <span class="qs-balance-val {% if (paper_summary.pnl_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-pnl-val">
+                {{ "%+.2f"|format(paper_summary.pnl_kelly|default(0.0)) }} u
               </span>
-              <span class="qs-pill {% if (paper_summary.roi_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-roi-pill">
-                ROI {{ "%+.1f"|format((paper_summary.roi_kelly|default(0.0)) * 100) }}%
-              </span>
+              <div class="qs-balance-meta">
+                <span class="qs-pill" id="qs-bankroll-pill">
+                  Saldo <strong>{{ "%.2f"|format(paper_summary.bankroll_kelly|default(100.0)) }} u</strong> / {{ "%.0f"|format(paper_summary.initial_bankroll|default(100.0)) }} u
+                </span>
+                <span class="qs-pill {% if (paper_summary.roi_kelly|default(0)) >= 0 %}pos{% else %}neg{% endif %}" id="qs-roi-pill">
+                  ROI {{ "%+.1f"|format((paper_summary.roi_kelly|default(0.0)) * 100) }}%
+                </span>
+              </div>
             </div>
           </div>
 
@@ -54,6 +60,7 @@
             <div class="qs-kpi-tile">
               <div class="qs-kpi-lbl">
                 <span>Acierto Real vs Esp.</span>
+                <button type="button" class="qs-tip tip-right" aria-label="Cómo leer Acierto Real vs Esperado" data-tip="Porcentaje de picks ganados frente al promedio esperado según las probabilidades del modelo. La marca vertical sobre la barra señala el objetivo esperado.">?</button>
               </div>
               <div class="qs-kpi-val" id="qs-wr-val">{% if wr_all is not none %}{{ "%.1f"|format(wr_all) }}%{% else %}—{% endif %}</div>
               <div class="qs-kpi-sub" id="qs-wr-sub">
@@ -65,37 +72,22 @@
                   <div class="qs-bar-r" style="width:{{ (100 - wr_all)|round(1) }}%"></div>
                 {% endif %}
                 {% if exp_wr_all is not none %}
-                  <div class="qs-bar-marker" style="left:{{ exp_wr_all }}%" title="Acierto esperado del modelo: {{ '%.1f'|format(exp_wr_all) }}%"></div>
+                  <div class="qs-bar-marker" style="left:{{ exp_wr_all }}%"></div>
                 {% endif %}
               </div>
             </div>
 
             <div class="qs-kpi-tile">
-              <div class="qs-kpi-lbl"><span>Yield · Promedio</span></div>
+              <div class="qs-kpi-lbl">
+                <span>Yield</span>
+                <button type="button" class="qs-tip tip-left" aria-label="Qué significa Yield" data-tip="Rentabilidad real por volumen jugado: cuántas unidades ganas o pierdes por cada 100 u apostadas. Un Yield positivo sostenido indica ventaja real sobre las cuotas.">?</button>
+              </div>
               <div class="qs-kpi-val {% if paper_summary.yield_kelly is not none and paper_summary.yield_kelly >= 0 %}pos{% elif paper_summary.yield_kelly is not none %}neg{% endif %}" id="qs-yield-val">
                 {% if paper_summary.yield_kelly is not none %}{{ "%+.1f"|format(paper_summary.yield_kelly * 100) }}%{% else %}—{% endif %}
               </div>
               <div class="qs-kpi-sub" id="qs-yield-sub">
-                {% if paper_summary.expectancy_kelly is not none %}{{ "%+.2f"|format(paper_summary.expectancy_kelly) }} u/pick{% else %}—{% endif %}
-                · Gan/Perd {{ "%.2f"|format(paper_summary.profit_factor_kelly) ~ "×" if paper_summary.profit_factor_kelly is not none else "—" }}
+                {% if paper_summary.expectancy_kelly is not none %}Promedio {{ "%+.2f"|format(paper_summary.expectancy_kelly) }} u/pick{% else %}Sin picks resueltos{% endif %}
               </div>
-            </div>
-
-            <div class="qs-kpi-tile">
-              <div class="qs-kpi-lbl">
-                <span>Caída Máx. · Racha</span>
-                <span class="qs-pill" id="qs-streak-pill" style="padding:1px 6px; font-size:0.66rem;">—</span>
-              </div>
-              <div class="qs-kpi-val" id="qs-dd-val">{{ "%.1f"|format((paper_summary.max_drawdown_kelly|default(0.0)) * 100) }}%</div>
-              <div class="qs-kpi-sub" id="qs-dd-sub">Máx. {{ paper_summary.max_win_streak|default(0) }}G / {{ paper_summary.max_loss_streak|default(0) }}P</div>
-            </div>
-
-            <div class="qs-kpi-tile">
-              <div class="qs-kpi-lbl"><span>En Juego</span></div>
-              <div class="qs-kpi-val" id="qs-open-val">
-                {{ "%.0f"|format(paper_summary.open_exposure_kelly|default(0.0)) }} u
-              </div>
-              <div class="qs-kpi-sub" id="qs-open-sub">{{ paper_summary.pending_picks|default(0) }} picks pendientes</div>
             </div>
           </div>
         </div>
@@ -103,7 +95,10 @@
         <div class="qs-card">
           <div class="qs-card-head">
             <div>
-              <div class="qs-card-title" id="qs-chart-title">Evolución del Bankroll (Base 100 u)</div>
+              <div class="qs-title-row">
+                <span class="qs-card-title" id="qs-chart-title">Evolución del Bankroll (Base 100 u)</span>
+                <button type="button" class="qs-tip" id="qs-chart-tip" aria-label="Cómo interpretar este gráfico" data-tip="Muestra cómo evoluciona tu saldo pick a pick desde 100 u. La línea azul incluye todos los picks y la verde solo los Picks Principales (#1 por partido). Pasa el cursor para ver el detalle.">?</button>
+              </div>
               <div class="qs-chart-legend" id="qs-chart-legend">
                 <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Balance Total</span>
                 <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span>
@@ -112,7 +107,6 @@
             <div class="qs-segmented" id="qs-chart-mode" role="group" aria-label="Tipo de gráfico">
               <button type="button" class="qs-seg-btn active" data-chart-view="equity">Curva</button>
               <button type="button" class="qs-seg-btn" data-chart-view="daily">PnL Diario</button>
-              <button type="button" class="qs-seg-btn" data-chart-view="drawdown">Drawdown</button>
             </div>
           </div>
           <div class="qs-chart-stage" id="qs-chart-stage">
@@ -121,82 +115,91 @@
         </div>
       </div>
 
-      <!-- SUB-NAVEGACIÓN ANALÍTICA (5 VISTAS) -->
+      <!-- NIVEL 2 (ESTÁTICO SIEMPRE VISIBLE): CALENDARIO + CLASIFICACIÓN DE PICKS -->
+      <div class="qs-overview-grid">
+        <div class="qs-card" id="qs-calendar-card">
+          <div class="qs-cal-head">
+            <span class="qs-title-row">
+              <span class="qs-card-title">Calendario de Resultados</span>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el calendario" data-tip="Resumen diario del mes: cada celda muestra el balance neto en unidades y los aciertos/fallos de esa jornada. Verde intenso = gran día; rojo = jornada negativa.">?</button>
+            </span>
+            <select class="qs-filter-select" id="qs-cal-month-select" aria-label="Mes del calendario"></select>
+          </div>
+          <div class="qs-cal-weekdays">
+            <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
+          </div>
+          <div class="qs-cal-grid" id="qs-cal-grid"></div>
+        </div>
+
+        <div class="qs-card">
+          <div class="qs-card-head">
+            <span class="qs-title-row">
+              <span class="qs-card-title">Rendimiento por Clasificación</span>
+              <button type="button" class="qs-tip" aria-label="Cómo interpretar la clasificación" data-tip="Compara los Picks Principales (#1 de cada partido), Secundarios y Combinadas Dobles. Barra verde a la derecha suma al balance; roja a la izquierda resta. Yield mide eficiencia por volumen jugado.">?</button>
+            </span>
+            <span class="qs-card-sub">Balance divergente + Yield</span>
+          </div>
+          <div class="qs-div-list" id="qs-tiers-bars"></div>
+        </div>
+      </div>
+
+      <!-- NIVEL 3: SUB-NAVEGACIÓN DE PROFUNDIDAD (4 VISTAS LIMPIAS SIN REDUNDANCIA) -->
       <div class="qs-subnav-bar">
         <div class="qs-subnav" id="perf-subnav" role="tablist" aria-label="Desglose de rendimiento">
-          <button type="button" class="qs-tab-btn active" data-perf-tab="overview" role="tab">Resumen y Calendario</button>
-          <button type="button" class="qs-tab-btn" data-perf-tab="markets" role="tab">Por Mercado</button>
-          <button type="button" class="qs-tab-btn" data-perf-tab="quant" role="tab">Calibración y Matriz</button>
+          <button type="button" class="qs-tab-btn active" data-perf-tab="markets" role="tab">Mercados y Ligas</button>
           <button type="button" class="qs-tab-btn" data-perf-tab="bands" role="tab">Confianza y Cuotas</button>
+          <button type="button" class="qs-tab-btn" data-perf-tab="quant" role="tab">Calibración y Matriz</button>
           <button type="button" class="qs-tab-btn" data-perf-tab="history" role="tab">Historial</button>
         </div>
       </div>
 
-      <!-- SUB-VISTA 1: RESUMEN, SALUD DEL MODELO, CALENDARIO HEATMAP Y TIPO/LIGA -->
-      <div class="qs-subpanel active" data-perf-panel="overview">
-        <div class="qs-two-col">
-          <div class="qs-card" id="qs-calendar-card">
-            <div class="qs-cal-head">
-              <div>
-                <div class="qs-card-title">Calendario de Resultados</div>
-                <div class="qs-card-sub">Clic en una jornada para filtrar sus picks en el historial</div>
-              </div>
-              <div style="display:flex; align-items:center; gap:6px;">
-                <select class="qs-filter-select" id="qs-cal-month-select" aria-label="Mes del calendario"></select>
-              </div>
-            </div>
-            <div class="qs-cal-weekdays">
-              <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
-            </div>
-            <div class="qs-cal-grid" id="qs-cal-grid"></div>
-            <div id="qs-cal-day-detail" class="qs-card-sub" style="padding-top:4px;"></div>
-          </div>
-
-          <div class="qs-card" id="qs-health-card">
-            <div class="qs-card-head">
-              <div>
-                <div class="qs-card-title">Salud del Modelo y Robustez</div>
-                <div class="qs-card-sub">Señales adelantadas de calidad más allá de la varianza de corto plazo</div>
-              </div>
-            </div>
-            <div class="qs-three-col" id="qs-health-grid"></div>
-            <div id="qs-health-alert"></div>
-          </div>
-        </div>
-
+      <!-- SUB-VISTA 1: MERCADOS Y LIGAS (BARRAS DIVERGENTES UNIFICADAS CON YIELD) -->
+      <div class="qs-subpanel active" data-perf-panel="markets">
         <div class="qs-card" style="margin-bottom:14px;">
           <div class="qs-card-head">
-            <span class="qs-card-title">Clasificación de Picks</span>
-            <span class="qs-card-sub">Comparativa entre Picks Principales, Secundarios y Combinadas Dobles</span>
+            <span class="qs-title-row">
+              <span class="qs-card-title" id="qs-mkt-bars-title">Rendimiento por Mercado</span>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el rendimiento por mercado" data-tip="Cada barra muestra cuánto suma (verde, derecha) o resta (rojo, izquierda) ese mercado al balance total. El Yield indica la rentabilidad porcentual sobre lo apostado en ese mercado.">?</button>
+            </span>
+            <span class="qs-card-sub">Ordenado por balance neto · Incluye Yield y récord</span>
           </div>
-          <div class="qs-stat-list" id="qs-tiers-list"></div>
+          <div class="qs-div-list" id="qs-markets-bars"></div>
         </div>
 
         <div class="qs-card" id="qs-leagues-card">
           <div class="qs-card-head">
-            <span class="qs-card-title">Rendimiento por Liga</span>
-            <span class="qs-card-sub">Balance divergente y detalle por competición</span>
+            <span class="qs-title-row">
+              <span class="qs-card-title">Rendimiento por Liga</span>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el rendimiento por liga" data-tip="Compara el aporte neto en unidades y el Yield obtenido en cada competición. Permite detectar ligas donde el modelo rinde mejor o sufre más varianza.">?</button>
+            </span>
+            <span class="qs-card-sub">Aporte por competición · Incluye Yield y récord</span>
           </div>
-          <div id="qs-leagues-bars"></div>
-          <div class="qs-stat-list" id="qs-leagues-list"></div>
+          <div class="qs-div-list" id="qs-leagues-bars"></div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 2: POR MERCADO -->
-      <div class="qs-subpanel" data-perf-panel="markets">
-        <div class="qs-card" style="margin-bottom:14px;">
-          <div class="qs-card-head">
-            <span class="qs-card-title" id="qs-mkt-bars-title">Balance por Mercado (Aporte en Unidades)</span>
-            <span class="qs-card-sub">Verde suma al balance · Rojo resta</span>
+      <!-- SUB-VISTA 2: CONFIANZA Y RANGOS DE CUOTA (MISMO GRÁFICO DIVERGENTE + YIELD) -->
+      <div class="qs-subpanel" data-perf-panel="bands">
+        <div class="qs-two-col" style="margin-bottom:0;">
+          <div class="qs-card">
+            <div class="qs-card-head">
+              <span class="qs-title-row">
+                <span class="qs-card-title">Por Nivel de Stake (Confianza)</span>
+                <button type="button" class="qs-tip tip-right" aria-label="Cómo leer niveles de confianza" data-tip="Agrupa los picks según el stake sugerido (Base 1, Media 2–3, Alta 4–5). Lo ideal es que los stakes más altos tengan mejor Yield y balance positivo.">?</button>
+              </span>
+            </div>
+            <div class="qs-div-list" id="qs-conf-bars"></div>
           </div>
-          <div id="qs-markets-bars"></div>
-        </div>
-        <div class="qs-card">
-          <div class="qs-card-head">
-            <span class="qs-card-title">Detalle por Mercado</span>
-            <span class="qs-card-sub">Acierto Real vs Esperado del modelo, Yield y Balance</span>
+
+          <div class="qs-card">
+            <div class="qs-card-head">
+              <span class="qs-title-row">
+                <span class="qs-card-title">Por Rango de Cuota</span>
+                <button type="button" class="qs-tip tip-left" aria-label="Cómo leer rangos de cuota" data-tip="Muestra en qué zona de precios rinde mejor el modelo: favoritos (1.25–1.60), equilibrados (1.61–2.20) o cuotas altas (2.21+).">?</button>
+              </span>
+            </div>
+            <div class="qs-div-list" id="qs-odds-bars"></div>
           </div>
-          <div class="qs-stat-list" id="qs-markets-list"></div>
         </div>
       </div>
 
@@ -206,12 +209,15 @@
           <div class="qs-card">
             <div class="qs-card-head">
               <div>
-                <div class="qs-card-title">Curva de Calibración (Reliability Plot)</div>
-                <div class="qs-card-sub">Diagonal punteada = calibración perfecta · Tamaño del punto = volumen de picks</div>
-              </div>
-              <div class="qs-chart-legend">
-                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Modelo</span>
-                <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#94a3b8;"></span>Mercado justo</span>
+                <div class="qs-title-row">
+                  <span class="qs-card-title">Curva de Calibración</span>
+                  <button type="button" class="qs-tip tip-right" aria-label="Cómo interpretar la curva de calibración" data-tip="Compara la probabilidad que asignó el modelo (eje horizontal) contra el porcentaje real que terminó acertando (eje vertical). Cuanto más cerca estén los puntos azules de la diagonal punteada verde, mejor calibrado está el modelo.">?</button>
+                </div>
+                <div class="qs-chart-legend">
+                  <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Modelo</span>
+                  <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#94a3b8;"></span>Mercado justo</span>
+                  <span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Diagonal ideal</span>
+                </div>
               </div>
             </div>
             <div class="qs-chart-stage" id="qs-calplot-stage" style="min-height:240px;"></div>
@@ -219,10 +225,10 @@
 
           <div class="qs-card">
             <div class="qs-card-head">
-              <div>
-                <div class="qs-card-title">Tabla de Calibración por Probabilidad</div>
-                <div class="qs-card-sub">Contrasta la probabilidad asignada frente al acierto observado</div>
-              </div>
+              <span class="qs-title-row">
+                <span class="qs-card-title">Calibración por Probabilidad</span>
+                <button type="button" class="qs-tip tip-left" aria-label="Cómo leer la tabla de calibración" data-tip="Δ muestra la diferencia en puntos porcentuales (pp) entre el acierto real y lo predicho. Valores cercanos a 0 pp indican probabilidades fiables.">?</button>
+              </span>
             </div>
             <div class="qs-table-wrap" id="qs-calplot-table"></div>
           </div>
@@ -230,40 +236,24 @@
 
         <div class="qs-card">
           <div class="qs-card-head">
-            <div>
-              <div class="qs-card-title" id="qs-matrix-title">Matriz de Calor</div>
-              <div class="qs-card-sub">Celdas sombreadas según Yield · Muestra balance, récord y Yield por cruce</div>
-            </div>
+            <span class="qs-title-row">
+              <span class="qs-card-title" id="qs-matrix-title">Matriz de Calor</span>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo interpretar la matriz de calor" data-tip="Cruza cada mercado contra cada liga (o rango de cuota en NBA). Las celdas verdes son combinaciones rentables y las rojas son focos de pérdida; la intensidad del color refleja el Yield.">?</button>
+            </span>
+            <span class="qs-card-sub">Balance, récord y Yield por cruce</span>
           </div>
           <div class="qs-matrix-wrap" id="qs-matrix-host"></div>
         </div>
       </div>
 
-      <!-- SUB-VISTA 4: CONFIANZA Y RANGOS DE CUOTA -->
-      <div class="qs-subpanel" data-perf-panel="bands">
-        <div class="qs-two-col" style="margin-bottom:0;">
-          <div class="qs-card">
-            <div class="qs-card-head">
-              <span class="qs-card-title">Por Nivel de Stake (Confianza)</span>
-              <span class="qs-card-sub">Valida si mayor stake acierta más</span>
-            </div>
-            <div class="qs-stat-list" id="qs-conf-list"></div>
-          </div>
-          <div class="qs-card">
-            <div class="qs-card-head">
-              <span class="qs-card-title">Por Rango de Cuota</span>
-              <span class="qs-card-sub">Detecta zonas óptimas de precio</span>
-            </div>
-            <div class="qs-stat-list" id="qs-odds-list"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SUB-VISTA 5: HISTORIAL CON FILTROS INTERACTIVOS -->
+      <!-- SUB-VISTA 4: HISTORIAL CON FILTROS INTERACTIVOS -->
       <div class="qs-subpanel" data-perf-panel="history">
         <div class="qs-card">
           <div class="qs-card-head">
-            <span class="qs-card-title">Historial Liquidado</span>
+            <span class="qs-title-row">
+              <span class="qs-card-title">Historial Liquidado</span>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el historial y el movimiento de línea" data-tip="Listado de picks y combinadas resueltos. «Mov. Línea» indica cuántos puntos porcentuales se movió la cuota del mercado a nuestro favor (+) o en contra (−) antes del inicio del partido.">?</button>
+            </span>
             <span class="qs-pill" id="qs-hist-count-pill">0 picks</span>
           </div>
           <div class="qs-filter-bar" id="qs-hist-filters">
