@@ -912,11 +912,120 @@ def _lookup_elo_pre_match(df: pd.DataFrame, match_date: date) -> float | None:
     return None
 
 
+ELO_BASE_RATING = 1500.0
+ELO_PROMOTED_PRIOR = 1410.0
+ELO_PROMOTED_FLOOR = 1360.0
+ELO_SEASON_RETAIN = 0.75
+
+
+def _resolve_team_season_elo(
+    pid: int,
+    ratings: dict[int, float],
+    curr_season_teams: set[int],
+    prev_season_teams: set[int],
+    season_idx: int,
+) -> float:
+    """Resuelve el Elo pre-partido de un club aplicando prior de recién ascendido si estuvo ausente."""
+    if pid not in curr_season_teams:
+        if season_idx == 0:
+            ratings.setdefault(pid, ELO_BASE_RATING)
+        elif pid not in prev_season_teams:
+            # Recién ascendido o ausente >= 1 temporada: evitar premio artificial hacia 1500
+            if pid in ratings:
+                ratings[pid] = max(ELO_PROMOTED_FLOOR, min(ratings[pid], ELO_PROMOTED_PRIOR))
+            else:
+                ratings[pid] = ELO_PROMOTED_PRIOR
+        else:
+            ratings.setdefault(pid, ELO_BASE_RATING)
+        curr_season_teams.add(pid)
+    return ratings[pid]
+
+
+def _step_league_elo(
+    finished_events: list[Event],
+) -> tuple[dict[int, float], set[int], set[int], int, str | None, list[dict[str, Any]]]:
+    """Itera cronológicamente los partidos finalizados de una liga calculando Elo estrictamente pre-partido."""
+    ratings: dict[int, float] = {}
+    prev_season_teams: set[int] = set()
+    curr_season_teams: set[int] = set()
+    season_idx = 0
+    last_season: str | None = None
+    stat_rows: list[dict[str, Any]] = []
+
+    for ev in finished_events:
+        if last_season is not None and ev.season != last_season:
+            prev_season_teams = set(curr_season_teams)
+            curr_season_teams.clear()
+            season_idx += 1
+            # Regresión 25% hacia 1500 SOLO para clubes que compitieron en la temporada inmediata anterior
+            for pid in prev_season_teams:
+                ratings[pid] = (
+                    ELO_SEASON_RETAIN * ratings[pid] + (1.0 - ELO_SEASON_RETAIN) * ELO_BASE_RATING
+                )
+        last_season = ev.season
+
+        r_home = _resolve_team_season_elo(
+            ev.home_id, ratings, curr_season_teams, prev_season_teams, season_idx
+        )
+        r_away = _resolve_team_season_elo(
+            ev.away_id, ratings, curr_season_teams, prev_season_teams, season_idx
+        )
+
+        # Guardar estrictamente ANTES de aplicar el resultado del partido
+        stat_rows.append(
+            {
+                "event_id": ev.id,
+                "participant_id": ev.home_id,
+                "side": "home",
+                "category": "rating",
+                "metric_name": "elo_pre",
+                "metric_value": round(r_home, 2),
+                "source": "local_elo",
+            }
+        )
+        stat_rows.append(
+            {
+                "event_id": ev.id,
+                "participant_id": ev.away_id,
+                "side": "away",
+                "category": "rating",
+                "metric_name": "elo_pre",
+                "metric_value": round(r_away, 2),
+                "source": "local_elo",
+            }
+        )
+
+        # Actualizar Elo después del partido
+        hfa = 65.0
+        expected_home = 1.0 / (1.0 + 10.0 ** ((r_away - (r_home + hfa)) / 400.0))
+        if ev.home_score > ev.away_score:
+            actual_home = 1.0
+        elif ev.home_score == ev.away_score:
+            actual_home = 0.5
+        else:
+            actual_home = 0.0
+
+        gd = abs(ev.home_score - ev.away_score)
+        if gd <= 1:
+            g_mult = 1.0
+        elif gd == 2:
+            g_mult = 1.5
+        else:
+            g_mult = (11.0 + gd) / 8.0
+
+        delta = 20.0 * g_mult * (actual_home - expected_home)
+        ratings[ev.home_id] = r_home + delta
+        ratings[ev.away_id] = r_away - delta
+
+    return ratings, curr_season_teams, prev_season_teams, season_idx, last_season, stat_rows
+
+
 def compute_local_elo(session: Session) -> dict[str, Any]:
     """Calcula Elo histórico diario estrictamente pre-partido desde los resultados en SQLite.
 
-    Usa fórmula estándar de fútbol con ventaja de localía (+65), ajuste por margen de gol
-    y regresión del 25 % hacia la media (1500) al inicio de cada nueva temporada.
+    Usa fórmula estándar de fútbol con ventaja de localía (+65), ajuste por margen de gol,
+    regresión del 25 % hacia la media (1500) solo para clubes activos la temporada previa,
+    y prior realista de recién ascendido (1410) para debutantes o clubes ausentes >=1 temporada.
     """
     sport, leagues = _get_football_leagues(session)
     stat_rows: list[dict[str, Any]] = []
@@ -934,64 +1043,9 @@ def compute_local_elo(session: Session) -> dict[str, Any]:
                 .order_by(Event.event_date, Event.id)
             )
         )
-        ratings: dict[int, float] = {}
-        last_season: str | None = None
-
-        for ev in events:
-            if last_season is not None and ev.season != last_season:
-                for pid in list(ratings.keys()):
-                    ratings[pid] = 0.75 * ratings[pid] + 0.25 * 1500.0
-            last_season = ev.season
-
-            r_home = ratings.get(ev.home_id, 1500.0)
-            r_away = ratings.get(ev.away_id, 1500.0)
-
-            # Guardar estrictamente ANTES de aplicar el resultado del partido
-            stat_rows.append(
-                {
-                    "event_id": ev.id,
-                    "participant_id": ev.home_id,
-                    "side": "home",
-                    "category": "rating",
-                    "metric_name": "elo_pre",
-                    "metric_value": round(r_home, 2),
-                    "source": "local_elo",
-                }
-            )
-            stat_rows.append(
-                {
-                    "event_id": ev.id,
-                    "participant_id": ev.away_id,
-                    "side": "away",
-                    "category": "rating",
-                    "metric_name": "elo_pre",
-                    "metric_value": round(r_away, 2),
-                    "source": "local_elo",
-                }
-            )
-            matched_sides += 2
-
-            # Actualizar Elo después del partido
-            hfa = 65.0
-            expected_home = 1.0 / (1.0 + 10.0 ** ((r_away - (r_home + hfa)) / 400.0))
-            if ev.home_score > ev.away_score:
-                actual_home = 1.0
-            elif ev.home_score == ev.away_score:
-                actual_home = 0.5
-            else:
-                actual_home = 0.0
-
-            gd = abs(ev.home_score - ev.away_score)
-            if gd <= 1:
-                g_mult = 1.0
-            elif gd == 2:
-                g_mult = 1.5
-            else:
-                g_mult = (11.0 + gd) / 8.0
-
-            delta = 20.0 * g_mult * (actual_home - expected_home)
-            ratings[ev.home_id] = r_home + delta
-            ratings[ev.away_id] = r_away - delta
+        _, _, _, _, _, league_rows = _step_league_elo(events)
+        stat_rows.extend(league_rows)
+        matched_sides += len(league_rows)
 
     stats_written = bulk_upsert_event_stats(session, stat_rows)
     session.commit()
@@ -1371,36 +1425,34 @@ def _assign_elo_to_scheduled_events(session: Session) -> int:
                 .order_by(Event.event_date, Event.id)
             )
         )
-        ratings: dict[int, float] = {}
-        last_season: str | None = None
-        for ev in finished:
-            if last_season is not None and ev.season != last_season:
-                for pid in list(ratings.keys()):
-                    ratings[pid] = 0.75 * ratings[pid] + 0.25 * 1500.0
-            last_season = ev.season
-            r_h = ratings.get(ev.home_id, 1500.0)
-            r_a = ratings.get(ev.away_id, 1500.0)
-            exp_h = 1.0 / (1.0 + 10.0 ** ((r_a - (r_h + 65.0)) / 400.0))
-            act_h = 1.0 if ev.home_score > ev.away_score else (0.5 if ev.home_score == ev.away_score else 0.0)
-            gd = abs(ev.home_score - ev.away_score)
-            g_mult = 1.0 if gd <= 1 else (1.5 if gd == 2 else (11.0 + gd) / 8.0)
-            delta = 20.0 * g_mult * (act_h - exp_h)
-            ratings[ev.home_id] = r_h + delta
-            ratings[ev.away_id] = r_a - delta
+        ratings, curr_season_teams, prev_season_teams, season_idx, last_season, _ = _step_league_elo(
+            finished
+        )
 
         scheduled = list(
             session.scalars(
-                select(Event).where(Event.league_id == league.id, Event.status == "scheduled")
+                select(Event)
+                .where(Event.league_id == league.id, Event.status == "scheduled")
+                .order_by(Event.event_date, Event.id)
             )
         )
         regressed_for_season: str | None = None
         for ev in scheduled:
             if last_season is not None and ev.season != last_season and regressed_for_season != ev.season:
-                for pid in list(ratings.keys()):
-                    ratings[pid] = 0.75 * ratings[pid] + 0.25 * 1500.0
+                prev_season_teams = set(curr_season_teams)
+                curr_season_teams.clear()
+                season_idx += 1
+                for pid in prev_season_teams:
+                    ratings[pid] = (
+                        ELO_SEASON_RETAIN * ratings[pid] + (1.0 - ELO_SEASON_RETAIN) * ELO_BASE_RATING
+                    )
                 regressed_for_season = ev.season
-            r_h = ratings.get(ev.home_id, 1500.0)
-            r_a = ratings.get(ev.away_id, 1500.0)
+            r_h = _resolve_team_season_elo(
+                ev.home_id, ratings, curr_season_teams, prev_season_teams, season_idx
+            )
+            r_a = _resolve_team_season_elo(
+                ev.away_id, ratings, curr_season_teams, prev_season_teams, season_idx
+            )
             stat_rows.append(
                 {
                     "event_id": ev.id,

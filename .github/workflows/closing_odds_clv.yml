@@ -2,22 +2,28 @@ name: Sports AI Lab — Closing Odds Capture (CLV $0)
 
 on:
   schedule:
-    # Ventanas previas a los bloques reales de kickoff europeo (UTC):
-    # - 11:20 UTC -> partidos tempranos Serie A / Premier / LaLiga (11:30–13:30 UTC; escalonado tras pipelines 11:00/11:10 UTC)
-    # - 13:45 UTC -> bloque principal europeo (14:00–16:30 UTC, >50% de la jornada)
-    # - 17:00 UTC -> bloque tarde (17:00–19:30 UTC)
-    # - 19:15 UTC -> bloque noche (19:30–20:15 UTC)
-    # FinOps guard: 0 requests a OddsPapi si no hay picks pendientes en los próximos 180 min.
+    # Ventanas previas a bloques reales de kickoff europeo (Fútbol) y nocturno (NBA) en UTC:
+    # - 11:20 UTC -> partidos tempranos Serie A / Premier / LaLiga (11:30–15:20 UTC)
+    # - 13:45 UTC -> bloque principal europeo (14:00–17:45 UTC)
+    # - 17:00 UTC -> bloque tarde europeo + NBA temprano fin de semana (17:00–21:00 UTC)
+    # - 19:15 UTC -> bloque noche europeo + NBA tarde fin de semana (19:15–23:15 UTC)
+    # - 23:30 UTC -> bloque nocturno NBA principal (00:00–03:30 UTC, ~89% de la jornada en 1 req Pinnacle)
+    # FinOps guard independiente por deporte: 0 requests a OddsPapi si no hay picks pendientes en ventana.
     - cron: "20 11 * * *"
     - cron: "45 13 * * *"
     - cron: "0 17 * * *"
     - cron: "15 19 * * *"
+    - cron: "30 23 * * *"
   workflow_dispatch:
     inputs:
-      window_minutes:
-        description: "Ventana pre-kickoff en minutos (default: 180)"
+      sport:
+        description: "Deporte a capturar (all, football, nba)"
         required: false
-        default: "180"
+        default: "all"
+      window_minutes:
+        description: "Ventana pre-kickoff en minutos (default: 240)"
+        required: false
+        default: "240"
       force:
         description: "Forzar captura aunque no haya picks inminentes en ventana"
         required: false
@@ -66,11 +72,12 @@ jobs:
             exit 0
           fi
 
-      - name: Capture pre-kickoff closing odds (Pinnacle 1-req + ESPN)
+      - name: Capture pre-kickoff closing odds (Pinnacle 1-req/sport + ESPN)
         id: clv
         env:
           DATABASE_URL: sqlite:///data/db/sports_ai_lab.db
           ODDSPAPI_API_KEY: ${{ secrets.ODDSPAPI_API_KEY }}
+          SPORT_INPUT: ${{ inputs.sport }}
           WINDOW_MIN_INPUT: ${{ inputs.window_minutes }}
           FORCE_INPUT: ${{ inputs.force }}
         run: |
@@ -78,12 +85,17 @@ jobs:
             echo "db_changed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          WIN="${WINDOW_MIN_INPUT:-180}"
+          SPORT="${SPORT_INPUT:-all}"
+          if [[ "$SPORT" != "all" && "$SPORT" != "football" && "$SPORT" != "nba" ]]; then
+            echo "::error::sport inválido: '$SPORT' (all|football|nba)"
+            exit 1
+          fi
+          WIN="${WINDOW_MIN_INPUT:-240}"
           if ! [[ "$WIN" =~ ^[0-9]+$ ]] || [ "$WIN" -lt 15 ] || [ "$WIN" -gt 1440 ]; then
             echo "::error::window_minutes inválido: '$WIN' (15..1440)"
             exit 1
           fi
-          ARGS=("--window-minutes" "$WIN" "--github-output" "$GITHUB_OUTPUT")
+          ARGS=("--sport" "$SPORT" "--window-minutes" "$WIN" "--github-output" "$GITHUB_OUTPUT")
           if [ "$FORCE_INPUT" = "true" ]; then
             ARGS+=("--force")
           fi

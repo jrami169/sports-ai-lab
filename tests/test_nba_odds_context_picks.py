@@ -547,3 +547,174 @@ def test_nba_overnight_utc_timezone_window_and_rag_store_persistence(tmp_path):
     assert ctx_res["rag_index"]["added"] == 1
     reloaded = LocalRagStore(store_dir=rag_dir)
     assert reloaded.load() == 1
+
+
+def test_nba_closing_odds_line_movement_projection_and_capture_finops_guard():
+    """Verifica CLV NBA cuando Pinnacle mueve la línea en puntos + guarda FinOps en capture_closing_odds."""
+    from pathlib import Path
+    import yaml
+    from scripts.capture_closing_odds import capture_sport_closing_odds
+    from src.core.db.models import PaperPick
+    from src.core.evals.picks import settle_paper_picks
+
+    session = _make_memory_session()
+    now_utc = datetime.now(timezone.utc)
+    tipoff = now_utc + timedelta(minutes=90)
+
+    sp_fb = Sport(code="football", name="Football")
+    sp_nba = Sport(code="nba", name="Basketball")
+    session.add_all([sp_fb, sp_nba])
+    session.flush()
+    lg_nba = League(sport_id=sp_nba.id, code="USA-NBA", name="NBA", country="USA")
+    session.add(lg_nba)
+    session.flush()
+    h = Participant(sport_id=sp_nba.id, canonical_name="Minnesota Timberwolves")
+    a = Participant(sport_id=sp_nba.id, canonical_name="LA Clippers")
+    session.add_all([h, a])
+    session.flush()
+
+    ev = Event(
+        sport_id=sp_nba.id,
+        league_id=lg_nba.id,
+        season="2026-27",
+        event_date=tipoff.date(),
+        event_datetime_utc=tipoff,
+        home_id=h.id,
+        away_id=a.id,
+        status="scheduled",
+    )
+    run = ModelRun(
+        sport_id=sp_nba.id,
+        model_name="ensemble_nba_prod",
+        model_version="v2",
+        run_type="production",
+        train_window_desc="expanding",
+    )
+    session.add_all([ev, run])
+    session.flush()
+
+    session.add(
+        Prediction(
+            event_id=ev.id,
+            model_run_id=run.id,
+            market="points_dist",
+            prediction_json={
+                "mu_home": 116.0,
+                "mu_away": 107.0,
+                "sigma_home": 12.1,
+                "sigma_away": 11.8,
+                "rho": 0.25,
+            },
+            created_at_utc=now_utc - timedelta(hours=4),
+        )
+    )
+
+    # Pick sellado en apertura: MIN -5.5 @1.95 (fair 0.50) y Total Over 220.5 @1.95 (fair 0.50)
+    pk_sp = PaperPick(
+        event_id=ev.id,
+        model_run_id=run.id,
+        market="spread",
+        selection="home_-5.5",
+        selection_label="Minnesota Timberwolves -5.5",
+        odds_key="odds_spread_home",
+        odds_source="oddspapi_pinnacle",
+        model_prob=0.58,
+        market_odds=1.95,
+        market_fair_prob=0.50,
+        edge=0.08,
+        ev=0.131,
+        stake_kelly=3.0,
+        stake_flat=1.0,
+        bankroll_at_pick=100.0,
+        closing_odds=1.95,
+        closing_fair_prob=0.50,
+        closing_odds_source="oddspapi_pinnacle",
+        status="pending",
+        created_at_utc=now_utc - timedelta(hours=3),
+    )
+    pk_tot = PaperPick(
+        event_id=ev.id,
+        model_run_id=run.id,
+        market="total_points",
+        selection="over_220.5",
+        selection_label="Más de 220.5 pts",
+        odds_key="odds_total_over",
+        odds_source="oddspapi_pinnacle",
+        model_prob=0.58,
+        market_odds=1.95,
+        market_fair_prob=0.50,
+        edge=0.08,
+        ev=0.131,
+        stake_kelly=3.0,
+        stake_flat=1.0,
+        bankroll_at_pick=100.0,
+        closing_odds=1.95,
+        closing_fair_prob=0.50,
+        closing_odds_source="oddspapi_pinnacle",
+        status="pending",
+        created_at_utc=now_utc - timedelta(hours=3),
+    )
+    session.add_all([pk_sp, pk_tot])
+
+    # Cierre Pinnacle movido EN PUNTOS: spread a -7.5 (a favor de nuestro -5.5!) y total a 218.5 (en contra de Over 220.5!)
+    rec_ts = now_utc - timedelta(minutes=10)
+    for k, v in [
+        ("odds_spread_line", -7.5),
+        ("odds_spread_home", 1.94),
+        ("odds_spread_away", 1.94),
+        ("odds_total_line", 218.5),
+        ("odds_total_over", 1.94),
+        ("odds_total_under", 1.94),
+    ]:
+        session.add(
+            EventStat(
+                event_id=ev.id,
+                side="match",
+                category="odds",
+                metric_name=k,
+                metric_value=v,
+                source="oddspapi_pinnacle",
+                recorded_at_utc=rec_ts,
+            )
+        )
+    session.commit()
+
+    # 1. Guarda FinOps independiente: football no tiene picks -> 0 requests; nba sí tiene picks
+    res_fb = capture_sport_closing_odds(
+        session, sport_code="football", window_minutes=240, bookmakers=["pinnacle"], skip_oddspapi=True, skip_espn=True
+    )
+    assert res_fb["status"] == "skipped_no_imminent_picks"
+    assert res_fb["oddspapi_requests"] == 0
+
+    res_nba = capture_sport_closing_odds(
+        session, sport_code="nba", window_minutes=240, bookmakers=["pinnacle"], skip_oddspapi=True, skip_espn=True
+    )
+    assert res_nba["status"] == "ok"
+    assert res_nba["closing_updated"] == 2
+
+    session.refresh(pk_sp)
+    session.refresh(pk_tot)
+    assert pk_sp.closing_odds_source == "oddspapi_pinnacle_line_adj"
+    assert pk_tot.closing_odds_source == "oddspapi_pinnacle_line_adj"
+    # Spread se movió 2 pts a favor (-5.5 -> -7.5): closing_fair_prob en -5.5 debe subir (> 0.54)
+    assert pk_sp.closing_fair_prob is not None and pk_sp.closing_fair_prob > 0.54
+    # Total se movió 2 pts en contra (220.5 -> 218.5): closing_fair_prob de Over 220.5 debe bajar (< 0.47)
+    assert pk_tot.closing_fair_prob is not None and pk_tot.closing_fair_prob < 0.47
+
+    # Liquidar y confirmar signo de CLV
+    ev.status = "finished"
+    ev.home_score = 115
+    ev.away_score = 105
+    session.commit()
+    settle_paper_picks(session, sport_code="nba")
+    session.refresh(pk_sp)
+    session.refresh(pk_tot)
+    assert pk_sp.clv_pct is not None and pk_sp.clv_pct > 0.03
+    assert pk_tot.clv_pct is not None and pk_tot.clv_pct < -0.05
+
+    # 2. Verificar workflow YAML incluye ventana nocturna NBA y --sport
+    wf_path = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "closing_odds_clv.yml"
+    wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    on_block = wf.get("on") or wf.get(True)
+    crons = [item["cron"] for item in on_block["schedule"]]
+    assert "30 23 * * *" in crons

@@ -236,8 +236,7 @@ def test_daily_nba_github_workflow_yaml_and_schedule():
     on_block = wf.get("on") or wf.get(True)
     assert isinstance(on_block, dict)
     crons = [item["cron"] for item in on_block["schedule"]]
-    assert "30 21 * * 1-5" in crons  # 16:30 COT L-V
-    assert "30 15 * * 6,0" in crons  # 10:30 COT S-D (matinees)
+    assert "10 11 * * *" in crons  # 06:10 COT diario escalonado tras Fútbol
     assert wf["concurrency"]["group"] == "daily-sports-ai-pipeline"
     assert wf["concurrency"]["cancel-in-progress"] is False
 

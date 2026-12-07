@@ -484,6 +484,21 @@ def build_feature_matrix(
             pi_systems[lg] = pb.ratings.PiRatingSystem()
         pi_sys = pi_systems[lg]
 
+        # Limpiar memoria zombi SOLO cuando un equipo regresa tras ausentarse >=1 temporada completa
+        prev_s_chk = prev_season_map.get(seas)
+        if prev_s_chk is not None:
+            for pid_chk in (h, a):
+                if (
+                    season_games[(pid_chk, seas)] == 0
+                    and pid_chk not in prev_season_teams[(lg, prev_s_chk)]
+                    and dates_played[pid_chk]
+                    and (dt - dates_played[pid_chk][-1]).days > 270
+                ):
+                    hist[pid_chk].clear()
+                    hist_home[pid_chk].clear()
+                    hist_away[pid_chk].clear()
+                    pi_sys.team_ratings.pop(pid_chk, None)
+
         # ---- F1: Ratings dinámicos ----
         elo_h = float(r.elo_home) if not pd.isna(r.elo_home) else 1500.0
         elo_a = float(r.elo_away) if not pd.isna(r.elo_away) else 1500.0

@@ -299,3 +299,83 @@ def test_load_football_matches_filters_only_football_sport(tmp_path) -> None:
     assert len(df_all) == 2
     assert set(df_all["league"].unique()) == {"Premier League"}
     eng.dispose()
+
+
+def test_build_feature_matrix_clears_zombie_history_for_returning_promoted_club() -> None:
+    """Un equipo que regresa tras ausentarse >=1 temporada (>270d) no debe arrastrar EWMA viejos."""
+    rows = [
+        # Temporada 2022-23: equipo 10 anota 5 goles en su única aparición antigua
+        {
+            "event_id": 1, "league_id": 1, "league": "Premier League", "season": "2022-23",
+            "event_date": pd.Timestamp("2023-04-01"), "status": "finished",
+            "home_id": 10, "away_id": 20, "home_team": "OldClub", "away_team": "StayA",
+            "home_score": 5.0, "away_score": 0.0, "ht_home_score": 3.0, "ht_away_score": 0.0,
+            "elo_home": 1480.0, "elo_away": 1500.0,
+            "shots_home": 18.0, "shots_away": 6.0, "sot_home": 9.0, "sot_away": 2.0,
+            "corners_home": 8.0, "corners_away": 3.0, "fouls_home": 9.0, "fouls_away": 11.0,
+            "yellow_home": 1.0, "yellow_away": 2.0, "red_home": 0.0, "red_away": 0.0,
+            "xg_home": np.nan, "xg_away": np.nan, "npxg_home": np.nan, "npxg_away": np.nan,
+            "ppda_home": np.nan, "ppda_away": np.nan, "deep_home": np.nan, "deep_away": np.nan,
+            "xpts_home": np.nan, "xpts_away": np.nan,
+        },
+        # Temporada 2023-24: equipo 10 ausente; juegan 20 vs 30
+        {
+            "event_id": 2, "league_id": 1, "league": "Premier League", "season": "2023-24",
+            "event_date": pd.Timestamp("2024-03-01"), "status": "finished",
+            "home_id": 20, "away_id": 30, "home_team": "StayA", "away_team": "StayB",
+            "home_score": 1.0, "away_score": 1.0, "ht_home_score": 0.0, "ht_away_score": 1.0,
+            "elo_home": 1500.0, "elo_away": 1500.0,
+            "shots_home": 11.0, "shots_away": 10.0, "sot_home": 4.0, "sot_away": 4.0,
+            "corners_home": 5.0, "corners_away": 5.0, "fouls_home": 10.0, "fouls_away": 10.0,
+            "yellow_home": 2.0, "yellow_away": 2.0, "red_home": 0.0, "red_away": 0.0,
+            "xg_home": np.nan, "xg_away": np.nan, "npxg_home": np.nan, "npxg_away": np.nan,
+            "ppda_home": np.nan, "ppda_away": np.nan, "deep_home": np.nan, "deep_away": np.nan,
+            "xpts_home": np.nan, "xpts_away": np.nan,
+        },
+        # Temporada 2024-25: equipo 10 regresa tras >500 días; su historial previo debe estar limpio
+        {
+            "event_id": 3, "league_id": 1, "league": "Premier League", "season": "2024-25",
+            "event_date": pd.Timestamp("2024-08-20"), "status": "finished",
+            "home_id": 10, "away_id": 20, "home_team": "OldClub", "away_team": "StayA",
+            "home_score": 0.0, "away_score": 2.0, "ht_home_score": 0.0, "ht_away_score": 1.0,
+            "elo_home": 1410.0, "elo_away": 1505.0,
+            "shots_home": 7.0, "shots_away": 14.0, "sot_home": 2.0, "sot_away": 6.0,
+            "corners_home": 3.0, "corners_away": 6.0, "fouls_home": 12.0, "fouls_away": 9.0,
+            "yellow_home": 2.0, "yellow_away": 1.0, "red_home": 0.0, "red_away": 0.0,
+            "xg_home": np.nan, "xg_away": np.nan, "npxg_home": np.nan, "npxg_away": np.nan,
+            "ppda_home": np.nan, "ppda_away": np.nan, "deep_home": np.nan, "deep_away": np.nan,
+            "xpts_home": np.nan, "xpts_away": np.nan,
+        },
+        # Segundo partido de 2024-25: ahora sí debe reflejar SOLO el 0-2 reciente (NO el 5-0 de 2022-23)
+        {
+            "event_id": 4, "league_id": 1, "league": "Premier League", "season": "2024-25",
+            "event_date": pd.Timestamp("2024-08-27"), "status": "scheduled",
+            "home_id": 10, "away_id": 30, "home_team": "OldClub", "away_team": "StayB",
+            "home_score": np.nan, "away_score": np.nan, "ht_home_score": np.nan, "ht_away_score": np.nan,
+            "elo_home": 1400.0, "elo_away": 1500.0,
+            "shots_home": np.nan, "shots_away": np.nan, "sot_home": np.nan, "sot_away": np.nan,
+            "corners_home": np.nan, "corners_away": np.nan, "fouls_home": np.nan, "fouls_away": np.nan,
+            "yellow_home": np.nan, "yellow_away": np.nan, "red_home": np.nan, "red_away": np.nan,
+            "xg_home": np.nan, "xg_away": np.nan, "npxg_home": np.nan, "npxg_away": np.nan,
+            "ppda_home": np.nan, "ppda_away": np.nan, "deep_home": np.nan, "deep_away": np.nan,
+            "xpts_home": np.nan, "xpts_away": np.nan,
+        },
+    ]
+    df = pd.DataFrame(rows)
+    df["h2_home_score"] = df["home_score"] - df["ht_home_score"]
+    df["h2_away_score"] = df["away_score"] - df["ht_away_score"]
+    df["total_goals"] = df["home_score"] + df["away_score"]
+    df["goal_diff"] = df["home_score"] - df["away_score"]
+    df["over_15"] = np.where(df["total_goals"].notna(), (df["total_goals"] > 1.5).astype(float), np.nan)
+    df["over_25"] = np.where(df["total_goals"].notna(), (df["total_goals"] > 2.5).astype(float), np.nan)
+    df["over_35"] = np.where(df["total_goals"].notna(), (df["total_goals"] > 3.5).astype(float), np.nan)
+    df["btts"] = np.where(df["total_goals"].notna(), ((df["home_score"] > 0) & (df["away_score"] > 0)).astype(float), np.nan)
+    df["result_1x2"] = np.where(df["home_score"].isna(), np.nan, np.where(df["home_score"] > df["away_score"], 0.0, np.where(df["home_score"] == df["away_score"], 1.0, 2.0)))
+    df["has_real_xg"] = 0
+
+    _, X = build_feature_matrix(df, use_proxy_xg=False)
+    # En su regreso (fila 2), no tiene EWMA viejo del 5-0 de 2022-23
+    assert np.isnan(X.iloc[2]["h_gf_e10"])
+    # En la jornada 2 de 2024-25 (fila 3), su EWMA refleja solo el 0-2 reciente (0.0 goles a favor)
+    assert X.iloc[3]["h_gf_e10"] == 0.0
+    assert X.iloc[3]["h_ga_e10"] == 2.0

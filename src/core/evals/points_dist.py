@@ -132,6 +132,24 @@ def _normal_over_under_probs(mu: float, sigma: float, line: float) -> dict[str, 
     }
 
 
+def project_normal_line_prob(
+    closing_threshold: float,
+    p_over_at_closing: float,
+    target_threshold: float,
+    sigma: float,
+) -> dict[str, float]:
+    """Proyecta la probabilidad justa (no-push) en `target_threshold` desde una línea de cierre movida.
+
+    Dada una variable Normal `X ~ N(mu_close, sigma^2)` cuya probabilidad justa de superar
+    `closing_threshold` al cierre es `p_over_at_closing`, invierte `mu_close` y evalúa
+    `P_no_push(X > target_threshold)` con corrección de continuidad en enteros.
+    """
+    sig = max(float(sigma), 1.0)
+    p_c = float(np.clip(p_over_at_closing, 0.01, 0.99))
+    mu_close = float(closing_threshold) + sig * float(norm.ppf(p_c))
+    return _normal_over_under_probs(mu_close, sig, float(target_threshold))
+
+
 @dataclass(frozen=True)
 class BivariatePointsDist:
     """Distribución Normal Bivariada (Home, Away) para un partido."""

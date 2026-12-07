@@ -414,6 +414,20 @@ def test_pick_eligibility_kelly_cap_and_anti_longshot_filter():
     stake_capped = compute_kelly_stake(0.80, 2.0, 120.0, kelly_fraction=0.25, max_stake_pct=0.05)
     assert stake_capped == 5.0 and stake_capped.is_integer()
 
+    # Tope de EV efectivo para Kelly (max_ev_for_kelly=0.18): frena sobre-stake en EV extremos (+40% @2.82)
+    # Sin cap: f*=0.39/1.82=21.4% -> 0.25*f*=5.36% -> Stake 5; con cap 0.18: 0.25*(0.18/1.82)=2.47% -> Stake 2
+    stake_uncapped_hi = compute_kelly_stake(0.493, 2.82, 100.0, kelly_fraction=0.25, max_stake_pct=0.05)
+    stake_ev_capped = compute_kelly_stake(
+        0.493, 2.82, 100.0, kelly_fraction=0.25, max_stake_pct=0.05, max_ev_for_kelly=0.18
+    )
+    assert stake_uncapped_hi == 5.0
+    assert stake_ev_capped == 2.0
+    # Picks normales (EV <= 18%) no se alteran
+    assert (
+        compute_kelly_stake(0.55, 2.10, 100.0, kelly_fraction=0.25, max_stake_pct=0.05, max_ev_for_kelly=0.18)
+        == stake
+    )
+
 
 def test_paper_picks_seal_settlement_leakage_and_bankroll_summary():
     from src.core.db.models import PaperPick

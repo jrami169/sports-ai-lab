@@ -187,3 +187,60 @@ def test_compute_local_elo_zero_leakage_and_season_regression(tmp_path) -> None:
         assert e1_home == 1500.0
         # Al iniciar la nueva temporada, Arsenal (ev2 away) mantiene ventaja > 1500 pero regresada 25 %
         assert e2_away is not None and 1505.0 < e2_away < 1525.0
+
+
+def test_compute_local_elo_promoted_and_returning_clubs_no_phantom_inflation(tmp_path) -> None:
+    """Equipos debutantes o ausentes >=1 temporada no deben inflarse hacia 1500.0."""
+    db_file = tmp_path / "test_elo_promoted.db"
+    engine = init_db(f"sqlite:///{db_file.as_posix()}")
+
+    with session_scope(engine) as session:
+        seed_catalog_from_config(session)
+        sport = session.scalar(select(Sport).where(Sport.code == "football"))
+        league = session.scalar(select(League).where(League.code == "ENG-Premier League"))
+        ars = get_or_create_participant(session, sport.id, "Arsenal", "England")
+        che = get_or_create_participant(session, sport.id, "Chelsea", "England")
+        hull = get_or_create_participant(session, sport.id, "Hull", "England")
+        elv = get_or_create_participant(session, sport.id, "Elversberg", "Germany")
+
+        # Temporada 1: Hull pierde fuerte ante Arsenal -> Elo baja por debajo de 1500
+        ev1 = Event(
+            sport_id=sport.id, league_id=league.id, season="2022-23",
+            event_date=date(2023, 5, 1), home_id=ars.id, away_id=hull.id,
+            status="finished", home_score=4, away_score=0,
+        )
+        # Temporadas 2..4: Hull ausente (en segunda división); solo juegan Arsenal y Chelsea
+        ev2 = Event(
+            sport_id=sport.id, league_id=league.id, season="2023-24",
+            event_date=date(2024, 5, 1), home_id=ars.id, away_id=che.id,
+            status="finished", home_score=1, away_score=1,
+        )
+        ev3 = Event(
+            sport_id=sport.id, league_id=league.id, season="2024-25",
+            event_date=date(2025, 5, 1), home_id=che.id, away_id=ars.id,
+            status="finished", home_score=1, away_score=1,
+        )
+        # Temporada 5: Hull regresa y Elversberg debuta por primera vez
+        ev4 = Event(
+            sport_id=sport.id, league_id=league.id, season="2025-26",
+            event_date=date(2025, 8, 20), home_id=hull.id, away_id=elv.id,
+            status="finished", home_score=1, away_score=0,
+        )
+        session.add_all([ev1, ev2, ev3, ev4])
+        session.flush()
+
+        compute_local_elo(session)
+
+        hull_return = session.scalar(
+            select(EventStat.metric_value).where(
+                EventStat.event_id == ev4.id, EventStat.side == "home", EventStat.metric_name == "elo_pre"
+            )
+        )
+        elv_debut = session.scalar(
+            select(EventStat.metric_value).where(
+                EventStat.event_id == ev4.id, EventStat.side == "away", EventStat.metric_name == "elo_pre"
+            )
+        )
+        # Ni el equipo que retorna tras años fuera ni el debutante arrancan cerca de 1500
+        assert hull_return is not None and hull_return <= 1410.0
+        assert elv_debut == 1410.0

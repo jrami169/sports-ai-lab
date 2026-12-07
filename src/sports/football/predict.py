@@ -88,17 +88,19 @@ def _fit_predict_stat_production(
     model_key: str,
     xi: float = 0.0010,
     max_history_days: int = 1460,
-    min_team_matches: int = 20,
+    min_team_matches: int = 24,
+    recent_window_days: int = 730,
 ) -> dict[str, np.ndarray]:
     """Ajusta un modelo estadístico por liga sobre los últimos 4 años (xi=0.0010, validado OOS).
 
-    Aplica shrinkage lineal hacia el promedio reciente de la liga (últimos 120 partidos) cuando
-    alguno de los equipos tiene menos de `min_team_matches` en la ventana (ej. recién ascendidos),
-    evitando extremos no regularizados de máxima verosimilitud en penaltyblog.
+    Aplica shrinkage lineal hacia un prior de liga (últimos 120 partidos) cuando alguno de
+    los equipos tiene menos de `min_team_matches` en los últimos 2 años (`recent_window_days`),
+    evitando extremos MLE de penaltyblog en recién ascendidos o clubes que regresan tras años fuera.
     """
     cls = STAT_MODEL_CLASSES[model_key]
     ref_date = pd.Timestamp(datetime.now(timezone.utc).date())
     min_hist = ref_date - pd.Timedelta(days=max_history_days)
+    min_recent = ref_date - pd.Timedelta(days=recent_window_days)
     preds_by_idx: dict[int, dict[str, Any]] = {}
 
     for league_name, lg_up in upcoming_meta.groupby("league"):
@@ -108,8 +110,11 @@ def _fit_predict_stat_production(
         recent_lg = hist.tail(120)
         avg_h = float(recent_lg["home_score"].mean()) if len(recent_lg) else 1.5
         avg_a = float(recent_lg["away_score"].mean()) if len(recent_lg) else 1.2
-        team_counts = pd.concat([hist["home_team"], hist["away_team"]]).value_counts().to_dict()
-        known = set(team_counts.keys())
+        known = set(pd.concat([hist["home_team"], hist["away_team"]]).unique())
+        hist_recent = hist[hist["event_date"] >= min_recent]
+        recent_team_counts = (
+            pd.concat([hist_recent["home_team"], hist_recent["away_team"]]).value_counts().to_dict()
+        )
 
         fitted = None
         try:
@@ -128,13 +133,22 @@ def _fit_predict_stat_production(
 
         for idx, row in lg_up.iterrows():
             ht, at = str(row["home_team"]), str(row["away_team"])
-            nh, na = int(team_counts.get(ht, 0)), int(team_counts.get(at, 0))
+            nh, na = int(recent_team_counts.get(ht, 0)), int(recent_team_counts.get(at, 0))
             if fitted is not None and ht in known and at in known:
                 try:
                     raw_pred = _grid_to_single_pred(fitted.predict(ht, at))
                     alpha = 1.0 if min_team_matches <= 0 else min(1.0, min(nh, na) / float(min_team_matches))
                     if alpha < 1.0:
-                        prior_pred = _fallback_poisson_pred(avg_h, avg_a)
+                        # Prior asimétrico suave si solo uno de los clubes es recién ascendido/historial corto
+                        h_short = nh < min_team_matches
+                        a_short = na < min_team_matches
+                        if h_short and not a_short:
+                            prior_h, prior_a = avg_h * 0.90, avg_a * 1.10
+                        elif a_short and not h_short:
+                            prior_h, prior_a = avg_h * 1.10, avg_a * 0.90
+                        else:
+                            prior_h, prior_a = avg_h, avg_a
+                        prior_pred = _fallback_poisson_pred(prior_h, prior_a)
                         preds_by_idx[idx] = {
                             k: alpha * raw_pred[k] + (1.0 - alpha) * prior_pred[k]
                             for k in raw_pred

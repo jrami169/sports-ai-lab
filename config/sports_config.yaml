@@ -164,6 +164,7 @@ staking:
   max_stake_pct: 0.05
   min_stake_units: 1.0
   flat_stake_units: 1.0
+  max_ev_for_kelly: 0.18  # Tope prudente de EV efectivo en Kelly (+18%); frena sobre-stake por extrapolación sin bloquear el pick
   # Filtros anti-longshot: exige EV+, Edge+, probabilidad significativa y cuota razonable
   min_ev: 0.03
   min_edge: 0.02

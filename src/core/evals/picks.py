@@ -37,7 +37,7 @@ from src.core.db.models import (
     Prediction,
     Sport,
 )
-from src.core.evals.points_dist import BivariatePointsDist
+from src.core.evals.points_dist import BivariatePointsDist, project_normal_line_prob
 from src.core.evals.score_matrix import _condition_mask
 from src.core.evals.value import remove_vig_proportional
 
@@ -271,6 +271,11 @@ def get_staking_config() -> dict[str, Any]:
         "max_stake_pct": float(cfg.get("max_stake_pct", 0.05)),
         "min_stake_units": float(cfg.get("min_stake_units", 1.0)),
         "flat_stake_units": float(cfg.get("flat_stake_units", 1.0)),
+        "max_ev_for_kelly": (
+            float(cfg["max_ev_for_kelly"])
+            if cfg.get("max_ev_for_kelly") is not None
+            else None
+        ),
         "min_ev": float(cfg.get("min_ev", 0.03)),
         "min_edge": float(cfg.get("min_edge", 0.02)),
         "min_model_prob": float(cfg.get("min_model_prob", 0.40)),
@@ -454,13 +459,21 @@ def compute_kelly_stake(
     kelly_fraction: float = 0.25,
     max_stake_pct: float = 0.05,
     min_stake_units: float = 1.0,
+    max_ev_for_kelly: float | None = None,
 ) -> float:
-    """Calcula el stake en unidades enteras absolutas (Stake 1 = 1% del bankroll, tope 5 u)."""
+    """Calcula el stake en unidades enteras absolutas (Stake 1 = 1% del bankroll, tope 5 u).
+
+    Si `max_ev_for_kelly` está definido (> 0), acota el EV efectivo usado en `f* = EV / (odds - 1)`
+    para evitar sobre-exposición por extrapolación extrema frente a Pinnacle sin descartar el pick.
+    """
     if bankroll <= 0 or market_odds <= 1.0 or not (0.0 < model_prob < 1.0):
         return 0.0
     b = market_odds - 1.0
-    q = 1.0 - model_prob
-    f_star = (model_prob * b - q) / b
+    ev_raw = model_prob * market_odds - 1.0
+    if ev_raw <= 0:
+        return 0.0
+    eff_ev = min(ev_raw, float(max_ev_for_kelly)) if (max_ev_for_kelly is not None and max_ev_for_kelly > 0) else ev_raw
+    f_star = eff_ev / b
     if f_star <= 0:
         return 0.0
     pct = min(max_stake_pct, kelly_fraction * f_star)
@@ -1195,6 +1208,7 @@ def generate_and_seal_paper_picks(
                         kelly_fraction=cfg["kelly_fraction"],
                         max_stake_pct=cfg["max_stake_pct"],
                         min_stake_units=cfg["min_stake_units"],
+                        max_ev_for_kelly=cfg.get("max_ev_for_kelly"),
                     )
                     if raw_k > 0:
                         adj_k = apply_integer_context_stake(
@@ -1227,6 +1241,7 @@ def generate_and_seal_paper_picks(
                 kelly_fraction=cfg["kelly_fraction"],
                 max_stake_pct=cfg["max_stake_pct"],
                 min_stake_units=cfg["min_stake_units"],
+                max_ev_for_kelly=cfg.get("max_ev_for_kelly"),
             )
             if raw_stake_k <= 0:
                 continue
@@ -1626,6 +1641,145 @@ def find_imminent_pending_pick_events(
     return out
 
 
+_NBA_DEFAULT_SIGMAS: dict[str, float] = {
+    "spread": 14.60,
+    "total_points": 18.97,
+    "home_points": 12.10,
+    "away_points": 11.84,
+}
+
+
+def _load_nba_sigmas_for_events(
+    session: Session,
+    event_ids: list[int],
+) -> dict[int, dict[str, float]]:
+    """Carga las desviaciones estándar de `points_dist` del último ModelRun por evento NBA."""
+    if not event_ids:
+        return {}
+    rows = session.execute(
+        select(Prediction.event_id, Prediction.prediction_json)
+        .where(
+            Prediction.event_id.in_(event_ids),
+            Prediction.market == "points_dist",
+        )
+        .order_by(Prediction.model_run_id.asc(), Prediction.id.asc())
+    ).all()
+    out: dict[int, dict[str, float]] = {}
+    for eid, payload in rows:
+        if not isinstance(payload, dict):
+            continue
+        try:
+            dist = BivariatePointsDist.from_dict(payload)
+            out[int(eid)] = {
+                "spread": dist.sigma_margin,
+                "total_points": dist.sigma_total,
+                "home_points": dist.sigma_home,
+                "away_points": dist.sigma_away,
+            }
+        except Exception:  # noqa: BLE001
+            continue
+    return out
+
+
+def _nba_alt_spec_for_market(market: str) -> tuple[str, str, str] | None:
+    """Devuelve `(alt_prefix, side_a, side_b)` para buscar líneas alternativas NBA en `event_stats`."""
+    return {
+        "spread": ("spread", "home", "away"),
+        "total_points": ("total", "over", "under"),
+        "home_points": ("home_pts", "over", "under"),
+        "away_points": ("away_pts", "over", "under"),
+    }.get(market)
+
+
+def _match_closing_for_pick_source(
+    pk: PaperPick,
+    src: str,
+    s_map: dict[str, float],
+    target_key: str,
+    group_keys: list[str],
+    target_sum: float,
+    line_req: tuple[str, float] | None,
+    ev_sigmas: dict[str, float] | None = None,
+) -> tuple[float, float, str] | None:
+    """Resuelve `(closing_odds, closing_fair_prob, closing_source)` para una casa concreta.
+
+    Para mercados NBA con línea dinámica:
+    1. Si la línea exacta coincide con la línea principal o una línea alternativa, usa las cuotas reales.
+    2. Si la línea principal se movió en puntos (`<= 15 pts`), proyecta la probabilidad justa de cierre
+       a la línea original del pick mediante distribución Gaussiana (`{src}_line_adj`).
+    """
+    if line_req is None:
+        if all(k in s_map for k in group_keys):
+            raw_vals = [float(s_map[k]) for k in group_keys]
+            fps, _ = remove_vig_proportional(raw_vals, target_sum=target_sum)
+            if all(fp is not None for fp in fps):
+                idx = group_keys.index(target_key)
+                return float(raw_vals[idx]), float(fps[idx]), src  # type: ignore[arg-type]
+        return None
+
+    lk, expected_line = line_req
+
+    # Nivel 1A: línea principal coincide exactamente con la del pick
+    if (
+        lk in s_map
+        and abs(round(float(s_map[lk]), 1) - expected_line) <= 1e-3
+        and all(k in s_map for k in group_keys)
+    ):
+        raw_vals = [float(s_map[k]) for k in group_keys]
+        fps, _ = remove_vig_proportional(raw_vals, target_sum=target_sum)
+        if all(fp is not None for fp in fps):
+            idx = group_keys.index(target_key)
+            return float(raw_vals[idx]), float(fps[idx]), src  # type: ignore[arg-type]
+
+    # Nivel 1B: línea exacta disponible en cuotas alternativas NBA
+    alt_spec = _nba_alt_spec_for_market(pk.market)
+    if alt_spec is not None:
+        prefix, side_a, side_b = alt_spec
+        sel_side = pk.selection.split("_", 1)[0]
+        for alt_line, _ka, _kb, oa, ob in _extract_nba_alt_pairs(s_map, prefix, side_a, side_b):
+            if abs(round(alt_line, 1) - expected_line) <= 1e-3:
+                fps, _ = remove_vig_proportional([oa, ob], target_sum=1.0)
+                if all(fp is not None for fp in fps):
+                    idx = 0 if sel_side == side_a else 1
+                    return float([oa, ob][idx]), float(fps[idx]), src  # type: ignore[arg-type]
+
+    # Nivel 2: línea principal movida en puntos -> proyección Gaussiana a la línea original del pick
+    if lk in s_map and all(k in s_map for k in group_keys):
+        closing_line = round(float(s_map[lk]), 1)
+        if abs(closing_line - expected_line) <= 15.0:
+            raw_vals = [float(s_map[k]) for k in group_keys]
+            fps, overround = remove_vig_proportional(raw_vals, target_sum=1.0)
+            if all(fp is not None for fp in fps) and overround is not None and overround > 0:
+                sigma = float(
+                    (ev_sigmas or {}).get(pk.market, _NBA_DEFAULT_SIGMAS.get(pk.market, 14.6))
+                )
+                sel_side = pk.selection.split("_", 1)[0]
+                if pk.market == "spread":
+                    # Home cubre si M > -home_line; group_keys[0] es odds_spread_home
+                    proj = project_normal_line_prob(
+                        closing_threshold=-closing_line,
+                        p_over_at_closing=float(fps[0]),  # type: ignore[arg-type]
+                        target_threshold=-expected_line,
+                        sigma=sigma,
+                    )
+                    p_pick = proj["p_over_no_push"] if sel_side == "home" else proj["p_under_no_push"]
+                else:
+                    # group_keys[0] es odds_*_over
+                    proj = project_normal_line_prob(
+                        closing_threshold=closing_line,
+                        p_over_at_closing=float(fps[0]),  # type: ignore[arg-type]
+                        target_threshold=expected_line,
+                        sigma=sigma,
+                    )
+                    p_pick = proj["p_over_no_push"] if sel_side == "over" else proj["p_under_no_push"]
+
+                if 0.03 <= p_pick <= 0.97:
+                    adj_odds = max(1.02, 1.0 / (p_pick * float(overround)))
+                    return float(adj_odds), float(p_pick), f"{src}_line_adj"
+
+    return None
+
+
 def refresh_closing_odds_for_pending_picks(
     session: Session,
     *,
@@ -1661,6 +1815,7 @@ def refresh_closing_odds_for_pending_picks(
     ev_ids = [ev["event_id"] for ev in imminent]
     kickoffs = {ev["event_id"]: ev["event_datetime_utc"] for ev in imminent}
     odds_by_ev = _load_odds_by_source_for_events(session, kickoffs)
+    nba_sigmas_by_ev = _load_nba_sigmas_for_events(session, ev_ids) if sport_code == "nba" else {}
 
     pending_picks = list(
         session.scalars(
@@ -1695,19 +1850,21 @@ def refresh_closing_odds_for_pending_picks(
         chosen_pair: tuple[float, float, str] | None = None
         target_sum = 2.0 if pk.market == "double_chance" else 1.0
         line_req = _closing_line_requirement_for_pick(pk.market, pk.selection)
+        ev_sigmas = nba_sigmas_by_ev.get(int(pk.event_id))
         for src in preferred:
-            s_map = ev_odds[src]
-            if line_req is not None:
-                lk, expected_line = line_req
-                if lk not in s_map or abs(round(float(s_map[lk]), 1) - expected_line) > 1e-3:
-                    continue
-            if all(k in s_map for k in group_keys):
-                raw_vals = [float(s_map[k]) for k in group_keys]
-                fps, _ = remove_vig_proportional(raw_vals, target_sum=target_sum)
-                if all(fp is not None for fp in fps):
-                    idx = group_keys.index(target_key)
-                    chosen_pair = (float(raw_vals[idx]), float(fps[idx]), src)  # type: ignore[arg-type]
-                    break
+            matched = _match_closing_for_pick_source(
+                pk,
+                src,
+                ev_odds[src],
+                target_key,
+                group_keys,
+                target_sum,
+                line_req,
+                ev_sigmas=ev_sigmas,
+            )
+            if matched is not None:
+                chosen_pair = matched
+                break
 
         if chosen_pair is None:
             continue
