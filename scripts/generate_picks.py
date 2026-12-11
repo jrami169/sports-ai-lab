@@ -15,6 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from src.core.db.session import init_db, session_scope
 from src.core.evals.picks import (
     generate_and_seal_paper_picks,
+    get_staking_config,
     prune_redundant_pending_picks,
     recalibrate_pending_picks_v2,
     summarize_paper_trading,
@@ -84,8 +85,11 @@ def main() -> None:
         f"closing_actualizados={res.get('closing_updated', 0)} | "
         f"ajustados_contexto={res.get('context_adjusted', 0)}"
     )
+    cfg = get_staking_config(args.sport)
     print(
-        f"Bankroll virtual : Kelly v2 (Bayes w=0.55, máx 4u/pick, 6u/part.)={summary.get('bankroll_kelly', 100.0):.2f} u | "
+        f"Bankroll virtual : Kelly v2 (Bayes w={cfg['bayesian_model_weight']:.2f}, "
+        f"máx {cfg['max_stake_pct']*100:.1f}u/pick, {cfg['max_event_stake_units']:.1f}u/part.)="
+        f"{summary.get('bankroll_kelly', 100.0):.2f} u | "
         f"Flat 1u={summary.get('bankroll_flat', 100.0):.2f} u | "
         f"Total picks={summary.get('total_picks', 0)} (pendientes={summary.get('pending_picks', 0)}, "
         f"liquidados={summary.get('settled_picks', 0)})"

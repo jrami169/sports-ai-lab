@@ -310,23 +310,24 @@ def test_production_dashboard_multibook_average_dc_and_ux_updates(tmp_path: Path
     session.add_all([ev_past, ev_future])
     session.flush()
 
+    odds_ts = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
     session.add_all([
         Prediction(event_id=ev_future.id, model_run_id=run.id, market="1x2", prediction_json={"home": 0.55, "draw": 0.25, "away": 0.20}),
         Prediction(event_id=ev_future.id, model_run_id=run.id, market="double_chance", prediction_json={"1x": 0.80, "12": 0.75, "2x": 0.45}),
         # 1X2 en dos casas (Pinnacle 1.80 y Bet365 2.00 -> promedio 1.90)
-        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_1x2_home", metric_value=1.80, source="oddspapi_pinnacle"),
-        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.40, source="oddspapi_pinnacle"),
-        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_1x2_away", metric_value=4.20, source="oddspapi_pinnacle"),
-        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_1x2_home", metric_value=2.00, source="oddspapi_bet365"),
-        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.60, source="oddspapi_bet365"),
-        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_1x2_away", metric_value=4.00, source="oddspapi_bet365"),
+        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_1x2_home", metric_value=1.80, source="oddspapi_pinnacle", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.40, source="oddspapi_pinnacle", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_1x2_away", metric_value=4.20, source="oddspapi_pinnacle", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_1x2_home", metric_value=2.00, source="oddspapi_bet365", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_1x2_draw", metric_value=3.60, source="oddspapi_bet365", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_1x2_away", metric_value=4.00, source="oddspapi_bet365", recorded_at_utc=odds_ts),
         # Doble oportunidad en dos casas (1X: 1.30 y 1.40 -> promedio 1.35)
-        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_dc_1x", metric_value=1.30, source="oddspapi_pinnacle"),
-        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_dc_12", metric_value=1.28, source="oddspapi_pinnacle"),
-        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_dc_2x", metric_value=1.80, source="oddspapi_pinnacle"),
-        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_dc_1x", metric_value=1.40, source="oddspapi_bet365"),
-        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_dc_12", metric_value=1.32, source="oddspapi_bet365"),
-        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_dc_2x", metric_value=1.70, source="oddspapi_bet365"),
+        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_dc_1x", metric_value=1.30, source="oddspapi_pinnacle", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_dc_12", metric_value=1.28, source="oddspapi_pinnacle", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_dc_2x", metric_value=1.80, source="oddspapi_pinnacle", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="home", category="odds", metric_name="odds_dc_1x", metric_value=1.40, source="oddspapi_bet365", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="match", category="odds", metric_name="odds_dc_12", metric_value=1.32, source="oddspapi_bet365", recorded_at_utc=odds_ts),
+        EventStat(event_id=ev_future.id, side="away", category="odds", metric_name="odds_dc_2x", metric_value=1.70, source="oddspapi_bet365", recorded_at_utc=odds_ts),
     ])
     session.commit()
 

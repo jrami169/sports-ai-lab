@@ -479,7 +479,7 @@ def _save_nba_injury_signals_for_event(
 
         if n_out >= 3 or (n_out >= 2 and n_doubt >= 1):
             impact = ImpactLevel.HIGH.value
-        elif n_out >= 1 or n_doubt >= 2 or n_quest >= 3:
+        elif n_out >= 1 or n_doubt >= 1 or n_quest >= 2:
             impact = ImpactLevel.MEDIUM.value
         else:
             impact = ImpactLevel.LOW.value

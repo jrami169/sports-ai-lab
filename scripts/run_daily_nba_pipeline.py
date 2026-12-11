@@ -48,6 +48,12 @@ def _run_stage(name: str, cmd: list[str], *, critical: bool = True) -> dict[str,
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ejecuta el pipeline diario completo de NBA ($0).")
     parser.add_argument("--days-ahead", type=int, default=7, help="Horizonte de calendario/predicciones (default: 7).")
+    parser.add_argument(
+        "--picks-days-ahead",
+        type=int,
+        default=1,
+        help="Horizonte estricto para sellado de picks NBA (default: 1 día; evita líneas tempranas sin Injury Report).",
+    )
     parser.add_argument("--days-back", type=int, default=3, help="Días atrás para sync de marcadores ESPN.")
     parser.add_argument("--context-days-ahead", type=int, default=2, help="Horizonte para parte médico/RAG NBA.")
     parser.add_argument("--use-llm", action="store_true", help="Activar extracción/briefs LLM en contexto NBA.")
@@ -105,7 +111,15 @@ def main() -> None:
         stages.append(
             (
                 "generate_nba_picks",
-                [py, "scripts/generate_picks.py", "--sport", "nba", "--days-ahead", str(args.days_ahead), "--prune-overlaps"],
+                [
+                    py,
+                    "scripts/generate_picks.py",
+                    "--sport",
+                    "nba",
+                    "--days-ahead",
+                    str(args.picks_days_ahead),
+                    "--prune-overlaps",
+                ],
                 True,
             )
         )

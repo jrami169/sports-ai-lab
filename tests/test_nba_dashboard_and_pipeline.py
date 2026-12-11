@@ -236,7 +236,8 @@ def test_daily_nba_github_workflow_yaml_and_schedule():
     on_block = wf.get("on") or wf.get(True)
     assert isinstance(on_block, dict)
     crons = [item["cron"] for item in on_block["schedule"]]
-    assert "10 11 * * *" in crons  # 06:10 COT diario escalonado tras Fútbol
+    assert "15 22 * * 1-5" in crons  # 17:15 ET L-V (15 min tras Injury Report oficial de las 17:00 ET)
+    assert "30 16 * * 6,0" in crons  # 11:30 ET S-D (jornadas matinée de fin de semana)
     assert wf["concurrency"]["group"] == "daily-sports-ai-pipeline"
     assert wf["concurrency"]["cancel-in-progress"] is False
 
@@ -246,6 +247,7 @@ def test_daily_nba_github_workflow_yaml_and_schedule():
     assert '"--skip-historical"' in pipe_src
     assert '"--mode"' not in pipe_src
     assert '"--skip-sync"' in pipe_src
+    assert "--picks-days-ahead" in pipe_src
 
 
 def test_nba_dashboard_archived_fallback_and_unpredicted_games(tmp_path: Path):

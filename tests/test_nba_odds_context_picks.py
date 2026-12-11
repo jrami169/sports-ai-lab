@@ -311,12 +311,12 @@ def test_nba_picks_separate_bankroll_push_settlement_and_audit():
     session.flush()
 
     dist = BivariatePointsDist(
-        mu_home=120.0,
-        mu_away=108.0,
+        mu_home=116.5,
+        mu_away=108.5,
         sigma_home=11.8,
         sigma_away=11.8,
         rho=0.25,
-        p_home_win_override=0.78,
+        p_home_win_override=0.71,
     )
     seal_ts = now_utc - timedelta(minutes=10)
     session.add_all(
@@ -325,7 +325,7 @@ def test_nba_picks_separate_bankroll_push_settlement_and_audit():
                 event_id=ev_nba.id,
                 model_run_id=run_nba.id,
                 market="winner",
-                prediction_json={"home": 0.78, "away": 0.22},
+                prediction_json={"home": 0.71, "away": 0.29},
                 created_at_utc=seal_ts,
             ),
             Prediction(
@@ -338,16 +338,16 @@ def test_nba_picks_separate_bankroll_push_settlement_and_audit():
         ]
     )
 
-    # Cuotas con valor claro en Spread (-5.0 entero!) y Total (220.5)
+    # Cuotas con valor calibrado (Edge ~8-9 pp, dentro del techo NBA <= 11 pp) en Spread (-5.0 entero!) y Total (221.5)
     odds_items = [
-        ("odds_winner_home", 1.50, "home", nba_h.id),
-        ("odds_winner_away", 2.75, "away", nba_a.id),
+        ("odds_winner_home", 1.56, "home", nba_h.id),
+        ("odds_winner_away", 2.60, "away", nba_a.id),
         ("odds_spread_line", -5.0, "match", None),
-        ("odds_spread_home", 2.00, "home", nba_h.id),
-        ("odds_spread_away", 1.85, "away", nba_a.id),
-        ("odds_total_line", 220.5, "match", None),
-        ("odds_total_over", 2.05, "match", None),
-        ("odds_total_under", 1.80, "match", None),
+        ("odds_spread_home", 1.98, "home", nba_h.id),
+        ("odds_spread_away", 1.94, "away", nba_a.id),
+        ("odds_total_line", 221.5, "match", None),
+        ("odds_total_over", 1.98, "match", None),
+        ("odds_total_under", 1.94, "match", None),
     ]
     for mn, mv, sd, pid in odds_items:
         session.add(
@@ -363,14 +363,14 @@ def test_nba_picks_separate_bankroll_push_settlement_and_audit():
             )
         )
 
-    # Señal de lesión HIGH en Boston para verificar modulación contextual
+    # Señal de lesión MEDIUM en Boston para verificar modulación contextual (-10% sin veto HIGH)
     session.add(
         ContextSignal(
             event_id=ev_nba.id,
             participant_id=nba_h.id,
             signal_type="injury",
-            impact_level="high",
-            summary="Parte médico NBA ESPN (Boston Celtics): 3 titulares Out",
+            impact_level="medium",
+            summary="Parte médico NBA ESPN (Boston Celtics): 1 titular Out",
             extracted_at_utc=seal_ts,
             expires_at_utc=now_utc + timedelta(hours=24),
             raw_json={"extraction_tier": "A_deterministic", "source": "espn_nba_injuries", "side": "home"},
@@ -380,7 +380,8 @@ def test_nba_picks_separate_bankroll_push_settlement_and_audit():
 
     # Generar picks NBA: bankroll debe ser 100.0 (NO 125.0 de Fútbol!)
     gen_res = generate_and_seal_paper_picks(session, sport_code="nba", days_ahead=3)
-    assert gen_res["picks_created"] >= 2
+    assert gen_res["picks_created"] == 2
+    assert gen_res["combos_created"] == 0  # Combinadas NBA pausadas (seal_combos_enabled=false)
 
     nba_picks = session.scalars(select(PaperPick).where(PaperPick.event_id == ev_nba.id)).all()
     markets_picked = {p.market for p in nba_picks}
@@ -389,7 +390,9 @@ def test_nba_picks_separate_bankroll_push_settlement_and_audit():
     assert "total_points" in markets_picked
     for p in nba_picks:
         assert p.bankroll_at_pick == 100.0
-        assert p.context_multiplier < 1.0  # Modulado por lesión HIGH en home
+        assert p.context_multiplier < 1.0  # Modulado por lesión MEDIUM en home
+        assert p.stake_kelly <= 2.5  # Tope individual NBA 2.5 u
+    assert sum(p.stake_kelly for p in nba_picks) <= 3.5  # Tope correlacionado NBA 3.5 u
 
     # Verificar actualización de closing odds respetando línea
     clv_res = refresh_closing_odds_for_pending_picks(session, sport_code="nba", window_minutes=180)
@@ -478,8 +481,8 @@ def test_nba_overnight_utc_timezone_window_and_rag_store_persistence(tmp_path):
         )
     )
     for mn, mv, sd in (
-        ("odds_winner_home", 1.85, "home"),
-        ("odds_winner_away", 2.00, "away"),
+        ("odds_winner_home", 1.62, "home"),
+        ("odds_winner_away", 2.38, "away"),
     ):
         session.add(
             EventStat(
@@ -718,3 +721,190 @@ def test_nba_closing_odds_line_movement_projection_and_capture_finops_guard():
     on_block = wf.get("on") or wf.get(True)
     crons = [item["cron"] for item in on_block["schedule"]]
     assert "30 23 * * *" in crons
+
+
+def test_nba_block1_guardrails_overlap_injury_veto_edge_cap_and_window():
+    """Verifica todos los guardarraíles NBA Bloque 1 sin alterar las reglas base de Fútbol."""
+    from src.core.db.models import PaperCombo
+    from src.core.evals.picks import (
+        build_suggested_parlays,
+        evaluate_pick_eligibility,
+        get_staking_config,
+        is_pick_blocked_by_context,
+        recalibrate_pending_picks_v2,
+    )
+
+    # 1. Aislamiento estricto: Fútbol conserva sus parámetros base intactos; NBA aplica sport_overrides
+    cfg_fb = get_staking_config("football")
+    cfg_nba = get_staking_config("nba")
+    assert cfg_fb["bayesian_model_weight"] == 0.55
+    assert cfg_fb["max_edge"] is None
+    assert cfg_fb["include_alt_lines"] is True
+    assert cfg_fb["block_high_injury_sides"] is False
+    assert cfg_fb["seal_combos_enabled"] is True
+    assert cfg_fb["max_picks_per_event"] == 3
+
+    assert cfg_nba["bayesian_model_weight"] == 0.35
+    assert cfg_nba["max_edge"] == 0.11
+    assert cfg_nba["include_alt_lines"] is False
+    assert cfg_nba["block_high_injury_sides"] is True
+    assert cfg_nba["seal_combos_enabled"] is False
+    assert cfg_nba["max_picks_per_event"] == 2
+    assert cfg_nba["max_hours_before_kickoff"] == 16.0
+
+    # 2. Anti-sobreposición NBA: solo winner/spread + total_points son ortogonales
+    assert picks_overlap("spread", "home_-4.5", "home_points", "over_114.5") is True
+    assert picks_overlap("spread", "home_-4.5", "away_points", "under_108.5") is True
+    assert picks_overlap("total_points", "over_224.5", "home_points", "over_114.5") is True
+    assert picks_overlap("total_points", "over_224.5", "away_points", "over_109.5") is True
+    assert picks_overlap("home_points", "over_114.5", "away_points", "over_109.5") is True
+    assert picks_overlap("winner", "home", "home_points", "over_114.5") is True
+    assert picks_overlap("spread", "home_-4.5", "total_points", "over_224.5") is False
+    assert picks_overlap("winner", "home", "total_points", "under_224.5") is False
+
+    # 3. Techo anti-anomalía max_edge=0.11
+    ok_hi, reason_hi, _, _ = evaluate_pick_eligibility(
+        0.65, 1.95, 0.50, max_edge=0.11, bayesian_model_weight=0.35, min_ev_post=0.005
+    )
+    assert ok_hi is False and reason_hi == "edge_above_anomaly_cap"
+
+    ok_good, reason_good, _, _ = evaluate_pick_eligibility(
+        0.59, 1.96, 0.50, max_edge=0.11, bayesian_model_weight=0.35, min_ev_post=0.005
+    )
+    assert ok_good is True and reason_good is None
+
+    # 4. Veto por lesiones HIGH en el lado relevante
+    ev_risk = {"home": ("high", "3 bajas Out en Boston")}
+    assert is_pick_blocked_by_context("spread", "home_-4.5", ev_risk, cfg_nba)[0] is True
+    assert is_pick_blocked_by_context("winner", "home", ev_risk, cfg_nba)[0] is True
+    assert is_pick_blocked_by_context("home_points", "over_114.5", ev_risk, cfg_nba)[0] is True
+    assert is_pick_blocked_by_context("total_points", "over_220.5", ev_risk, cfg_nba)[0] is True
+    # Apostar en contra del equipo lesionado (away) no depende de salud del local
+    assert is_pick_blocked_by_context("spread", "away_+4.5", ev_risk, cfg_nba)[0] is False
+    # En Fútbol el veto HIGH está apagado (solo modula stake)
+    assert is_pick_blocked_by_context("1x2", "home", ev_risk, cfg_fb)[0] is False
+
+    # 5. Integración en BD: ventana <= 16h, bloqueo de alt lines, veto HIGH y recalibración v2
+    session = _make_memory_session()
+    now_utc = datetime.now(timezone.utc)
+    sp = Sport(code="nba", name="Basketball")
+    session.add(sp)
+    session.flush()
+    lg = League(sport_id=sp.id, code="USA-NBA", name="NBA", country="USA")
+    session.add(lg)
+    session.flush()
+    t1 = Participant(sport_id=sp.id, canonical_name="Boston Celtics")
+    t2 = Participant(sport_id=sp.id, canonical_name="Miami Heat")
+    t3 = Participant(sport_id=sp.id, canonical_name="Denver Nuggets")
+    t4 = Participant(sport_id=sp.id, canonical_name="Utah Jazz")
+    session.add_all([t1, t2, t3, t4])
+    session.flush()
+    run = ModelRun(sport_id=sp.id, model_name="ensemble_nba_prod", model_version="v2", run_type="production")
+    session.add(run)
+    session.flush()
+
+    # Evento A: dentro de 4h (válido), pero tiene lesión HIGH en local (t1) + línea alternativa
+    ev_near = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=(now_utc + timedelta(hours=4)).date(),
+        event_datetime_utc=now_utc + timedelta(hours=4),
+        home_id=t1.id, away_id=t2.id, status="scheduled",
+    )
+    # Evento B: dentro de 30h (fuera de ventana <= 16h -> NO debe sellar picks)
+    ev_far = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=(now_utc + timedelta(hours=30)).date(),
+        event_datetime_utc=now_utc + timedelta(hours=30),
+        home_id=t3.id, away_id=t4.id, status="scheduled",
+    )
+    session.add_all([ev_near, ev_far])
+    session.flush()
+
+    dist_near = BivariatePointsDist(mu_home=116.5, mu_away=108.5, sigma_home=11.8, sigma_away=11.8, rho=0.25)
+    dist_far = BivariatePointsDist(mu_home=117.0, mu_away=108.0, sigma_home=11.8, sigma_away=11.8, rho=0.25)
+    seal_ts = now_utc - timedelta(minutes=15)
+    session.add_all([
+        Prediction(event_id=ev_near.id, model_run_id=run.id, market="points_dist", prediction_json=dist_near.to_dict(), created_at_utc=seal_ts),
+        Prediction(event_id=ev_far.id, model_run_id=run.id, market="points_dist", prediction_json=dist_far.to_dict(), created_at_utc=seal_ts),
+    ])
+    for ev_obj in (ev_near, ev_far):
+        for mn, mv, sd in (
+            ("odds_spread_line", -5.5, "match"),
+            ("odds_spread_home", 1.98, "home"),
+            ("odds_spread_away", 1.94, "away"),
+            ("odds_spread_alt_m8_5_home", 2.55, "home"),
+            ("odds_spread_alt_m8_5_away", 1.56, "away"),
+            ("odds_total_line", 221.5, "match"),
+            ("odds_total_over", 1.98, "match"),
+            ("odds_total_under", 1.94, "match"),
+            ("odds_home_pts_line", 112.5, "home"),
+            ("odds_home_pts_over", 1.98, "home"),
+            ("odds_home_pts_under", 1.94, "home"),
+        ):
+            session.add(EventStat(
+                event_id=ev_obj.id, side=sd, category="odds", metric_name=mn,
+                metric_value=mv, source="oddspapi_pinnacle", recorded_at_utc=seal_ts,
+            ))
+
+    # Lesión HIGH en t1 (local de ev_near) -> debe vetar todos los picks dependientes de Boston
+    session.add(ContextSignal(
+        event_id=ev_near.id, participant_id=t1.id, signal_type="injury", impact_level="high",
+        summary="3 bajas clave en Boston", extracted_at_utc=seal_ts,
+        expires_at_utc=now_utc + timedelta(hours=24), raw_json={"side": "home"},
+    ))
+    session.commit()
+
+    res_blocked = generate_and_seal_paper_picks(session, sport_code="nba", days_ahead=3)
+    assert res_blocked["picks_created"] == 0  # ev_near vetado por HIGH, ev_far bloqueado por >16h
+
+    # Si bajamos la lesión a LOW en ev_near, sella SOLO líneas principales (sin _alt_ y sin solape home_points)
+    sig = session.scalar(select(ContextSignal).where(ContextSignal.event_id == ev_near.id))
+    sig.impact_level = "low"
+    session.commit()
+
+    res_ok = generate_and_seal_paper_picks(session, sport_code="nba", days_ahead=3)
+    assert res_ok["picks_created"] == 2  # spread + total_points (NO home_points ni _alt_)
+    assert res_ok["combos_created"] == 0
+    near_pks = session.scalars(select(PaperPick).where(PaperPick.event_id == ev_near.id)).all()
+    assert all("_alt_" not in (p.odds_key or "") for p in near_pks)
+    assert {p.market for p in near_pks} == {"spread", "total_points"}
+    assert session.scalars(select(PaperPick).where(PaperPick.event_id == ev_far.id)).all() == []
+
+    # 6. recalibrate_pending_picks_v2 elimina picks _alt_, edge > 11pp y combos NBA pre-kickoff
+    session.add(PaperPick(
+        event_id=ev_far.id, model_run_id=run.id, market="spread", selection="home_-8.5",
+        selection_label="Denver -8.5", odds_key="odds_spread_alt_m8_5_home", odds_source="oddspapi_pinnacle",
+        model_prob=0.52, market_odds=2.40, market_fair_prob=0.44, edge=0.08, ev=0.248,
+        stake_kelly=2.0, stake_flat=1.0, bankroll_at_pick=100.0, status="pending", created_at_utc=seal_ts,
+    ))
+    session.add(PaperCombo(
+        sport_id=sp.id, model_run_id=run.id, combo_type="parlay_2",
+        combo_key=f"parlay_2:{ev_near.id}:spread:home_-5.5|{ev_far.id}:spread:home_-8.5",
+        event_date=ev_far.event_date, earliest_kickoff_utc=ev_near.event_datetime_utc,
+        profile="Doble Valor", label="Test NBA combo",
+        legs_json=[
+            {"event_id": ev_near.id, "market": "spread", "selection": "home_-5.5", "model_prob": 0.58, "market_odds": 1.98},
+            {"event_id": ev_far.id, "market": "spread", "selection": "home_-8.5", "model_prob": 0.52, "market_odds": 2.40},
+        ],
+        joint_prob=0.30, combined_odds=4.75, ev=0.42, stake_kelly=1.0, stake_flat=1.0,
+        bankroll_at_pick=100.0, status="pending", created_at_utc=seal_ts,
+    ))
+    session.commit()
+
+    rec_res = recalibrate_pending_picks_v2(session, sport_code="nba")
+    assert rec_res["picks_removed"] >= 1
+    assert rec_res["combos_removed"] == 1
+
+    # 7. build_suggested_parlays rankea por calidad posterior (no por EV crudo inflado de longshot)
+    parlays = build_suggested_parlays(
+        [
+            {"event_id": 1, "market": "spread", "selection": "home_-4.5", "model_prob": 0.62, "market_odds": 1.85, "market_fair_prob": 0.56, "ev": 0.147, "stake_kelly": 2.0, "status": "pending"},
+            {"event_id": 1, "market": "total_points", "selection": "over_220.5", "model_prob": 0.51, "market_odds": 2.60, "market_fair_prob": 0.37, "ev": 0.326, "stake_kelly": 1.0, "status": "pending"},
+            {"event_id": 2, "market": "winner", "selection": "home", "model_prob": 0.68, "market_odds": 1.65, "market_fair_prob": 0.60, "ev": 0.122, "stake_kelly": 2.0, "status": "pending"},
+        ],
+        sport_code="nba",
+    )
+    assert len(parlays) == 1
+    leg_ev1 = next(lg for lg in parlays[0]["legs"] if lg["event_id"] == 1)
+    assert leg_ev1["market"] == "spread"  # Mayor calidad posterior vence al longshot @2.60 con EV crudo inflado
+

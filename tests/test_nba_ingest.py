@@ -325,6 +325,17 @@ def test_nba_elo_chronological_zero_leakage_and_season_carryover():
     assert e3["home"] < e2["away"]  # Boston perdió partido 2, bajó su Elo
     assert e3["away"] > e2["home"]  # Lakers ganaron partido 2, subió su Elo
 
+    # Verificar nuevos defaults recalibrados (hca=50.0, season_carryover=0.55)
+    res_def = compute_and_store_nba_elo(session)
+    assert res_def["finished_processed"] == 2
+    diff_def = 50.0
+    exp_def = 1.0 / (1.0 + 10.0 ** (-diff_def / 400.0))
+    mov_def = ((20 + 3.0) ** 0.8) / (7.5 + 0.006 * diff_def)
+    delta_def = 20.0 * mov_def * (1.0 - exp_def)
+    bos_s2_def = round(0.55 * (1500.0 + delta_def) + 0.45 * 1500.0, 2)
+    e2_def = _elo_map(ev2.id)
+    assert e2_def["away"] == pytest.approx(bos_s2_def, abs=0.02)
+
 
 def test_nba_espn_fixtures_and_recent_boxscore_sync():
     session = _make_memory_session()

@@ -222,17 +222,38 @@ def _selection_score_mask(market: str, selection: str) -> np.ndarray | None:
         return None
 
 
+_NBA_RESULT_MARKETS = frozenset({"winner", "spread"})
+_NBA_TEAM_POINTS_MARKETS = frozenset({"home_points", "away_points"})
+
+
 def picks_overlap(market_a: str, selection_a: str, market_b: str, selection_b: str) -> bool:
     """Determina si dos selecciones del mismo partido son sobrepuestas, anidadas o contradictorias.
 
     Reglas deterministas:
-    1. Misma familia de mercado (`total_goals` -1.5 vs -2.5, `1x2` vs `dnb` vs `double_chance`, etc.).
-    2. Contención lógica estricta en espacio de marcadores (`A ⊆ B` o `B ⊆ A`, ej. `BTTS Sí` ⊆ `+1.5`,
-       `Equipo -0.5` ⊆ `BTTS No`, `Total -2.5` ⊆ `Equipo -2.5`, `Gana Local` ⊆ `Local +0.5`).
-    3. Contradicción mutua (`A ∩ B = ∅`, ej. `BTTS Sí` y `Total -1.5`).
+    1. Misma familia de mercado (`total_goals` -1.5 vs -2.5, `1x2` vs `dnb` vs `double_chance`,
+       `winner` vs `spread`, etc.).
+    2. NBA (Normal bivariada H, A):
+       - `total_points` (H+A) se solapa con `home_points` (H) y `away_points` (A) (Corr ~0.79).
+       - `home_points` y `away_points` se solapan entre sí (ritmo compartido + spread sintético).
+       - `winner`/`spread` (H-A) se solapan con `home_points`/`away_points` (|Corr| ~0.61).
+       - Único par ortogonal permitido en NBA: `winner`/`spread` + `total_points` (Corr ~0.02).
+    3. Fútbol (matriz 7×7):
+       - Contención lógica estricta (`A ⊆ B` o `B ⊆ A`) y contradicción mutua (`A ∩ B = ∅`).
     """
     if market_overlap_family(market_a) == market_overlap_family(market_b):
         return True
+
+    mk_a = str(market_a or "").strip().lower()
+    mk_b = str(market_b or "").strip().lower()
+    pair = {mk_a, mk_b}
+    if pair & (_NBA_RESULT_MARKETS | _NBA_TEAM_POINTS_MARKETS | {"total_points"}):
+        # Cualquier combinación que involucre puntos por equipo (home_points / away_points)
+        # tiene correlación fuerte con el total del partido (~0.79), el resultado/spread (~0.61)
+        # o el otro equipo; solo winner/spread + total_points son ortogonales.
+        if (mk_a in _NBA_TEAM_POINTS_MARKETS) or (mk_b in _NBA_TEAM_POINTS_MARKETS):
+            return True
+        return False
+
     mask_a = _selection_score_mask(market_a, selection_a)
     mask_b = _selection_score_mask(market_b, selection_b)
     if mask_a is None or mask_b is None:
@@ -245,7 +266,11 @@ def picks_overlap(market_a: str, selection_a: str, market_b: str, selection_b: s
     return False
 
 
-def _pick_sort_key(pk: Any) -> tuple[float, float, float, float, int, str, str]:
+def _pick_sort_key(
+    pk: Any,
+    *,
+    bayesian_model_weight: float | None = None,
+) -> tuple[float, float, float, float, int, str, str]:
     """Ordena candidatos por calidad posterior (`qscore_post`) para evitar sesgo `1/(odds-1)` en solapes."""
     stake = float(_pk_get(pk, "stake_kelly", 0.0) or 0.0)
     prob = float(_pk_get(pk, "model_prob", 0.0) or 0.0)
@@ -253,7 +278,11 @@ def _pick_sort_key(pk: Any) -> tuple[float, float, float, float, int, str, str]:
     odds = _pk_get(pk, "market_odds", None)
     fair_p = _pk_get(pk, "market_fair_prob", None)
     cm = float(_pk_get(pk, "context_multiplier", 1.0) if _pk_get(pk, "context_multiplier", 1.0) is not None else 1.0)
-    cfg_w = get_staking_config().get("bayesian_model_weight", 0.55)
+    cfg_w = (
+        float(bayesian_model_weight)
+        if bayesian_model_weight is not None
+        else float(get_staking_config().get("bayesian_model_weight", 0.55))
+    )
     qscore = pick_quality_score(
         prob,
         ev,
@@ -279,11 +308,12 @@ def select_non_overlapping_event_picks(
     existing_picks: list[Any] | None = None,
     max_picks_per_event: int | None = 4,
     deduplicate_overlaps: bool = True,
+    bayesian_model_weight: float | None = None,
 ) -> list[Any]:
-    """Filtra y selecciona hasta `max_picks_per_event` (1 principal + máx. 3 secundarios) sin sobreposición.
+    """Filtra y selecciona hasta `max_picks_per_event` picks no sobrepuestos por partido.
 
-    Cuando existen mercados sobrepuestos (ej. -1.5 y -2.5, o DNB y 1X2 del mismo lado),
-    conserva únicamente la selección con mejor balance de confianza/stake, probabilidad y valor.
+    Cuando existen mercados sobrepuestos (ej. -1.5 y -2.5, DNB y 1X2, o NBA spread y team_points),
+    conserva únicamente la selección con mejor calidad posterior (`qscore_post`).
     Retorna solo los candidatos *nuevos* elegidos (sin duplicar `existing_picks`).
     """
     existing = list(existing_picks or [])
@@ -291,7 +321,10 @@ def select_non_overlapping_event_picks(
     selected_new: list[Any] = []
     existing_keys = {(str(_pk_get(p, "market")), str(_pk_get(p, "selection"))) for p in existing}
 
-    ordered = sorted(candidates, key=_pick_sort_key)
+    ordered = sorted(
+        candidates,
+        key=lambda p: _pick_sort_key(p, bayesian_model_weight=bayesian_model_weight),
+    )
     for cand in ordered:
         if max_picks_per_event is not None and len(chosen_all) >= int(max_picks_per_event):
             break
@@ -310,34 +343,46 @@ def select_non_overlapping_event_picks(
     return selected_new
 
 
-def rank_event_picks(picks: list[Any]) -> dict[int, int]:
-    """Asigna rango determinista por partido (1 = Pick Principal, 2..4 = Secundarios).
+def rank_event_picks(
+    picks: list[Any],
+    *,
+    sport_code: str | None = None,
+) -> dict[int, int]:
+    """Asigna rango determinista por partido (1 = Pick Principal, 2..N = Secundarios).
 
-    Ordena dentro de cada `event_id` por confianza/stake Kelly descendente,
-    desempatando por puntuación compuesta `prob^1.5 × EV × contexto`, EV, probabilidad e ID.
+    Ordena dentro de cada `event_id` por calidad posterior `qscore_post`, EV, stake, probabilidad e ID.
     """
     by_event: dict[int, list[Any]] = {}
     for pk in picks:
         eid = int(_pk_get(pk, "event_id"))
         by_event.setdefault(eid, []).append(pk)
 
+    bw = float(get_staking_config(sport_code).get("bayesian_model_weight", 0.55))
     ranks: dict[int, int] = {}
     for grp in by_event.values():
-        grp_sorted = sorted(grp, key=_pick_sort_key)
+        grp_sorted = sorted(grp, key=lambda p: _pick_sort_key(p, bayesian_model_weight=bw))
         for idx, p in enumerate(grp_sorted, 1):
             pid = int(_pk_get(p, "id"))
             ranks[pid] = idx
     return ranks
 
 
-def get_staking_config() -> dict[str, Any]:
-    cfg = get_sports_config().get("staking", {})
-    ctx_cfg = cfg.get("context_adjustments", {}) or {}
+def get_staking_config(sport_code: str | None = None) -> dict[str, Any]:
+    raw_cfg = dict(get_sports_config().get("staking", {}) or {})
+    overrides_all = raw_cfg.get("sport_overrides") or {}
+    sport_ov = dict(overrides_all.get(str(sport_code).lower(), {}) or {}) if sport_code else {}
+    cfg = {**raw_cfg, **sport_ov}
+    base_ctx = dict(raw_cfg.get("context_adjustments", {}) or {})
+    ov_ctx = dict(sport_ov.get("context_adjustments", {}) or {})
+    ctx_cfg = {**base_ctx, **ov_ctx}
+
     raw_max = cfg.get("max_picks_per_event", 3)
     raw_ev_cap = cfg.get("max_event_stake_units", 6.0)
     raw_ev_pct = cfg.get("max_event_stake_pct", 0.06)
     raw_b_floor = cfg.get("odds_b_floor", 0.65)
     raw_min_ev_post = cfg.get("min_ev_post", 0.005)
+    raw_max_edge = cfg.get("max_edge", None)
+    raw_max_hrs = cfg.get("max_hours_before_kickoff", None)
     return {
         "initial_bankroll_units": float(cfg.get("initial_bankroll_units", 100.0)),
         "bayesian_model_weight": float(cfg.get("bayesian_model_weight", 0.55)),
@@ -355,9 +400,14 @@ def get_staking_config() -> dict[str, Any]:
         "odds_b_floor": float(raw_b_floor) if raw_b_floor is not None else None,
         "min_ev": float(cfg.get("min_ev", 0.03)),
         "min_edge": float(cfg.get("min_edge", 0.02)),
+        "max_edge": float(raw_max_edge) if raw_max_edge is not None else None,
         "min_model_prob": float(cfg.get("min_model_prob", 0.40)),
         "min_odds": float(cfg.get("min_odds", 1.25)),
         "max_odds": float(cfg.get("max_odds", 3.50)),
+        "include_alt_lines": bool(cfg.get("include_alt_lines", True)),
+        "block_high_injury_sides": bool(cfg.get("block_high_injury_sides", False)),
+        "max_hours_before_kickoff": float(raw_max_hrs) if raw_max_hrs is not None else None,
+        "seal_combos_enabled": bool(cfg.get("seal_combos_enabled", True)),
         "max_picks_per_event": int(raw_max) if raw_max is not None else None,
         "max_event_stake_units": float(raw_ev_cap) if raw_ev_cap is not None else None,
         "max_event_stake_pct": float(raw_ev_pct) if raw_ev_pct is not None else None,
@@ -486,6 +536,26 @@ def _load_prematch_context_risk(
             ev_map[side] = (imp, reason)
 
     return risk_by_ev
+
+
+def is_pick_blocked_by_context(
+    market: str,
+    selection: str,
+    event_risk: dict[str, tuple[str, str]],
+    cfg: dict[str, Any],
+) -> tuple[bool, str | None]:
+    """Veta un pick si depende de un equipo con bajas HIGH/CRITICAL y `block_high_injury_sides=True`."""
+    if not cfg.get("block_high_injury_sides", False) or not event_risk:
+        return False, None
+    relevant = _relevant_sides_for_pick(market, selection)
+    for side in relevant:
+        entry = event_risk.get(side)
+        if entry is None:
+            continue
+        imp, reason = entry
+        if _IMPACT_SEVERITY.get(imp, 0) >= _IMPACT_SEVERITY["high"]:
+            return True, reason
+    return False, None
 
 
 def compute_context_stake_adjustment(
@@ -671,13 +741,14 @@ def evaluate_pick_eligibility(
     *,
     min_ev: float = 0.03,
     min_edge: float = 0.02,
+    max_edge: float | None = None,
     min_model_prob: float = 0.40,
     min_odds: float = 1.25,
     max_odds: float = 3.50,
     bayesian_model_weight: float = 1.0,
     min_ev_post: float | None = None,
 ) -> tuple[bool, str | None, float | None, float | None]:
-    """Evalúa las compuertas base anti-longshot + filtro bayesiano post-vig (`EV_post`).
+    """Evalúa las compuertas base anti-longshot + filtro bayesiano post-vig (`EV_post`) + techo anti-anomalía.
 
     Retorna `(es_elegible, motivo_rechazo, ev, edge)`.
     """
@@ -699,6 +770,8 @@ def evaluate_pick_eligibility(
         return False, "ev_below_threshold", ev, edge
     if edge < min_edge:
         return False, "edge_below_threshold", ev, edge
+    if max_edge is not None and edge > float(max_edge) + 1e-9:
+        return False, "edge_above_anomaly_cap", ev, edge
     if bayesian_model_weight < 0.999999 and min_ev_post is not None:
         ev_post = compute_posterior_ev(
             model_prob,
@@ -943,6 +1016,8 @@ def _extract_nba_candidates(
     ev_odds_by_src: dict[str, dict[str, float]],
     home_name: str,
     away_name: str,
+    *,
+    include_alt_lines: bool = True,
 ) -> list[dict[str, Any]]:
     """Extrae candidatos NBA usando BivariatePointsDist sobre líneas dinámicas de mercado."""
     if "points_dist" not in m_preds:
@@ -1023,14 +1098,19 @@ def _extract_nba_candidates(
                     float(smap["odds_spread_away"]),
                 )
             )
-        spread_entries.extend(_extract_nba_alt_pairs(smap, "spread", "home", "away"))
+        if include_alt_lines:
+            spread_entries.extend(_extract_nba_alt_pairs(smap, "spread", "home", "away"))
         if not spread_entries:
             continue
 
-        pin_alt_map = {
-            ln: (oa, ob)
-            for ln, _ka, _kb, oa, ob in _extract_nba_alt_pairs(pin_map, "spread", "home", "away")
-        }
+        pin_alt_map = (
+            {
+                ln: (oa, ob)
+                for ln, _ka, _kb, oa, ob in _extract_nba_alt_pairs(pin_map, "spread", "home", "away")
+            }
+            if include_alt_lines
+            else {}
+        )
         if all(k in pin_map for k in ("odds_spread_line", "odds_spread_home", "odds_spread_away")):
             pin_alt_map[round(float(pin_map["odds_spread_line"]), 1)] = (
                 float(pin_map["odds_spread_home"]),
@@ -1093,10 +1173,14 @@ def _extract_nba_candidates(
         un_k = f"odds_{prefix}_under"
         seen_tot_lines: set[float] = set()
 
-        pin_tot_map = {
-            ln: (oa, ob)
-            for ln, _ka, _kb, oa, ob in _extract_nba_alt_pairs(pin_map, prefix, "over", "under")
-        }
+        pin_tot_map = (
+            {
+                ln: (oa, ob)
+                for ln, _ka, _kb, oa, ob in _extract_nba_alt_pairs(pin_map, prefix, "over", "under")
+            }
+            if include_alt_lines
+            else {}
+        )
         if all(k in pin_map for k in (line_k, ov_k, un_k)):
             pin_tot_map[round(float(pin_map[line_k]), 1)] = (
                 float(pin_map[ov_k]),
@@ -1116,7 +1200,8 @@ def _extract_nba_candidates(
                         float(smap[un_k]),
                     )
                 )
-            tot_entries.extend(_extract_nba_alt_pairs(smap, prefix, "over", "under"))
+            if include_alt_lines:
+                tot_entries.extend(_extract_nba_alt_pairs(smap, prefix, "over", "under"))
             if not tot_entries:
                 continue
 
@@ -1215,7 +1300,7 @@ def generate_and_seal_paper_picks(
     Deduplica por `(event_id, market, selection)` en toda la tabla para no repetir picks entre
     distintos `model_run_id` diarios; en corridas sucesivas pre-partido solo actualiza `closing_odds`.
     """
-    cfg = get_staking_config()
+    cfg = get_staking_config(sport_code)
     now_utc = datetime.now(timezone.utc)
     ref_today = today or now_utc.date()
 
@@ -1329,7 +1414,11 @@ def generate_and_seal_paper_picks(
 
         if sport_code == "nba":
             candidates = _extract_nba_candidates(
-                m_preds, ev_odds_by_src, str(ev["home_name"]), str(ev["away_name"])
+                m_preds,
+                ev_odds_by_src,
+                str(ev["home_name"]),
+                str(ev["away_name"]),
+                include_alt_lines=cfg["include_alt_lines"],
             )
         else:
             candidates = _extract_football_candidates(
@@ -1395,52 +1484,67 @@ def generate_and_seal_paper_picks(
                     if ctx_mult < 1.0:
                         context_adjusted += 1
 
+        # Ventana máxima pre-salto inicial (ej. NBA <= 16h): evita sellar picks sobre líneas tempranas sin Injury Report
+        max_hrs = cfg.get("max_hours_before_kickoff")
+        too_early_to_seal = False
+        if max_hrs is not None and not include_started and kickoff is not None:
+            hrs_to_ko = (kickoff - now_utc).total_seconds() / 3600.0
+            if hrs_to_ko > float(max_hrs):
+                too_early_to_seal = True
+
         eligible: list[dict[str, Any]] = []
-        for cand in candidates:
-            ok, _reason, ev_val, edge_val = evaluate_pick_eligibility(
-                cand["model_prob"],
-                cand["market_odds"],
-                cand["market_fair_prob"],
-                min_ev=cfg["min_ev"],
-                min_edge=cfg["min_edge"],
-                min_model_prob=cfg["min_model_prob"],
-                min_odds=cfg["min_odds"],
-                max_odds=cfg["max_odds"],
-                bayesian_model_weight=cfg["bayesian_model_weight"],
-                min_ev_post=cfg.get("min_ev_post"),
-            )
-            if not (ok and ev_val is not None):
-                continue
-            raw_stake_k = compute_kelly_stake(
-                cand["model_prob"],
-                float(cand["market_odds"]),
-                current_bankroll,
-                kelly_fraction=cfg["kelly_fraction"],
-                max_stake_pct=cfg["max_stake_pct"],
-                min_stake_units=cfg["min_stake_units"],
-                max_ev_for_kelly=cfg.get("max_ev_for_kelly"),
-                stake_step=cfg["stake_step_units"],
-                odds_b_floor=cfg.get("odds_b_floor"),
-                market_fair_prob=cand["market_fair_prob"],
-                bayesian_model_weight=cfg["bayesian_model_weight"],
-            )
-            if raw_stake_k <= 0:
-                continue
-            ctx_mult, ctx_note = compute_context_stake_adjustment(
-                cand["market"], cand["selection"], ev_risk, cfg
-            )
-            stake_k = apply_integer_context_stake(
-                raw_stake_k,
-                ctx_mult,
-                min_stake_units=cfg["min_stake_units"],
-                stake_step=cfg["stake_step_units"],
-            )
-            cand["ev"] = ev_val
-            cand["edge"] = edge_val
-            cand["stake_kelly"] = stake_k
-            cand["context_multiplier"] = ctx_mult
-            cand["context_note"] = ctx_note
-            eligible.append(cand)
+        if not too_early_to_seal:
+            for cand in candidates:
+                ok, _reason, ev_val, edge_val = evaluate_pick_eligibility(
+                    cand["model_prob"],
+                    cand["market_odds"],
+                    cand["market_fair_prob"],
+                    min_ev=cfg["min_ev"],
+                    min_edge=cfg["min_edge"],
+                    max_edge=cfg.get("max_edge"),
+                    min_model_prob=cfg["min_model_prob"],
+                    min_odds=cfg["min_odds"],
+                    max_odds=cfg["max_odds"],
+                    bayesian_model_weight=cfg["bayesian_model_weight"],
+                    min_ev_post=cfg.get("min_ev_post"),
+                )
+                if not (ok and ev_val is not None):
+                    continue
+                blocked_ctx, _block_reason = is_pick_blocked_by_context(
+                    cand["market"], cand["selection"], ev_risk, cfg
+                )
+                if blocked_ctx:
+                    continue
+                raw_stake_k = compute_kelly_stake(
+                    cand["model_prob"],
+                    float(cand["market_odds"]),
+                    current_bankroll,
+                    kelly_fraction=cfg["kelly_fraction"],
+                    max_stake_pct=cfg["max_stake_pct"],
+                    min_stake_units=cfg["min_stake_units"],
+                    max_ev_for_kelly=cfg.get("max_ev_for_kelly"),
+                    stake_step=cfg["stake_step_units"],
+                    odds_b_floor=cfg.get("odds_b_floor"),
+                    market_fair_prob=cand["market_fair_prob"],
+                    bayesian_model_weight=cfg["bayesian_model_weight"],
+                )
+                if raw_stake_k <= 0:
+                    continue
+                ctx_mult, ctx_note = compute_context_stake_adjustment(
+                    cand["market"], cand["selection"], ev_risk, cfg
+                )
+                stake_k = apply_integer_context_stake(
+                    raw_stake_k,
+                    ctx_mult,
+                    min_stake_units=cfg["min_stake_units"],
+                    stake_step=cfg["stake_step_units"],
+                )
+                cand["ev"] = ev_val
+                cand["edge"] = edge_val
+                cand["stake_kelly"] = stake_k
+                cand["context_multiplier"] = ctx_mult
+                cand["context_note"] = ctx_note
+                eligible.append(cand)
 
         existing_ev_picks = [p for (e_id, _, _), p in existing_map.items() if e_id == eid]
         selected_cands = select_non_overlapping_event_picks(
@@ -1448,6 +1552,7 @@ def generate_and_seal_paper_picks(
             existing_picks=existing_ev_picks,
             max_picks_per_event=cfg["max_picks_per_event"],
             deduplicate_overlaps=cfg["deduplicate_overlapping_markets"],
+            bayesian_model_weight=cfg["bayesian_model_weight"],
         )
 
         # Presupuesto correlacionado por partido: descontar lo ya sellado y acotar nuevos picks
@@ -1459,7 +1564,10 @@ def generate_and_seal_paper_picks(
         if ev_cap is not None and selected_cands:
             existing_ev_stake = sum(float(p.stake_kelly or 0.0) for p in existing_ev_picks)
             rem_cap = round(max(0.0, ev_cap - existing_ev_stake), 4)
-            ordered_new = sorted(selected_cands, key=_pick_sort_key)
+            ordered_new = sorted(
+                selected_cands,
+                key=lambda c: _pick_sort_key(c, bayesian_model_weight=cfg["bayesian_model_weight"]),
+            )
             capped_map = apply_event_stake_cap(
                 [((c["market"], c["selection"]), float(c["stake_kelly"])) for c in ordered_new],
                 cap_units=rem_cap,
@@ -1526,13 +1634,16 @@ def generate_and_seal_paper_picks(
             events_with_picks += 1
 
     session.commit()
-    combos_res = generate_and_seal_paper_combos(
-        session,
-        sport_code=sport_code,
-        days_ahead=days_ahead,
-        today=ref_today,
-        include_started=include_started,
-    )
+    if cfg.get("seal_combos_enabled", True):
+        combos_res = generate_and_seal_paper_combos(
+            session,
+            sport_code=sport_code,
+            days_ahead=days_ahead,
+            today=ref_today,
+            include_started=include_started,
+        )
+    else:
+        combos_res = {"status": "disabled_for_sport", "combos_created": 0}
     return {
         "status": "ok",
         "model_run_id": latest_prod.id,
@@ -1562,7 +1673,9 @@ def generate_and_seal_paper_combos(
     - Deduplicación estricta por `combo_key` canónico (nunca duplica combinadas entre corridas diarias).
     - Solo sella dobles con cuotas reales verificables de mercado (no inventa cuotas de Bet Builder SGP).
     """
-    cfg = get_staking_config()
+    cfg = get_staking_config(sport_code)
+    if not cfg.get("seal_combos_enabled", True):
+        return {"status": "disabled_for_sport", "combos_created": 0}
     now_utc = datetime.now(timezone.utc)
     ref_today = today or now_utc.date()
 
@@ -1664,6 +1777,7 @@ def generate_and_seal_paper_combos(
             max_combos=max_combos_per_day,
             max_appearances_per_event=1,
             kelly_fraction=cfg["kelly_fraction"],
+            sport_code=sport_code,
         )
         if len(suggested) < min(2, max_combos_per_day):
             suggested = build_suggested_parlays(
@@ -1671,6 +1785,7 @@ def generate_and_seal_paper_combos(
                 max_combos=max_combos_per_day,
                 max_appearances_per_event=2,
                 kelly_fraction=cfg["kelly_fraction"],
+                sport_code=sport_code,
             )
 
         for cb in suggested[:max_combos_per_day]:
@@ -2431,7 +2546,7 @@ def summarize_paper_trading(
     sport_code: str = "football",
 ) -> dict[str, Any]:
     """Genera el resumen completo de Paper Trading (Simples + Combinadas), totalizado y por mes."""
-    cfg = get_staking_config()
+    cfg = get_staking_config(sport_code)
     init_bk = cfg["initial_bankroll_units"]
 
     sport = session.scalar(select(Sport).where(Sport.code == sport_code))
@@ -2464,7 +2579,7 @@ def summarize_paper_trading(
         )
     ).all()
 
-    pick_ranks = rank_event_picks([r[0] for r in rows])
+    pick_ranks = rank_event_picks([r[0] for r in rows], sport_code=sport_code)
 
     combo_rows = list(
         session.scalars(
@@ -3144,7 +3259,7 @@ def prune_redundant_pending_picks(
     - Jamás modifica eventos ya iniciados (`now_utc >= kickoff`) ni `status != 'scheduled'`.
     - Conserva por partido el conjunto exacto de 1 principal + máx. 3 secundarios no sobrepuestos.
     """
-    cfg = get_staking_config()
+    cfg = get_staking_config(sport_code)
     now = now_utc or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
@@ -3181,6 +3296,7 @@ def prune_redundant_pending_picks(
             ev_picks,
             max_picks_per_event=cfg["max_picks_per_event"],
             deduplicate_overlaps=cfg["deduplicate_overlapping_markets"],
+            bayesian_model_weight=cfg["bayesian_model_weight"],
         )
         keep_ids = {int(p.id) for p in keep}
         ev_removed = 0
@@ -3217,7 +3333,7 @@ def recalibrate_pending_picks_v2(
     - Re-aplica: filtro bayesiano `EV_post`, Kelly v2 (`b_floor`, `step=0.5`, tope `4 u`),
       modulador contextual, poda sin solapes (`max_picks_per_event=3`) y tope por partido (`<= 6.0 u`).
     """
-    cfg = get_staking_config()
+    cfg = get_staking_config(sport_code)
     now = now_utc or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
@@ -3235,9 +3351,18 @@ def recalibrate_pending_picks_v2(
         max_event_stake_pct=cfg.get("max_event_stake_pct"),
     )
 
+    home_p = aliased(Participant)
+    away_p = aliased(Participant)
     rows = session.execute(
-        select(PaperPick, Event)
+        select(
+            PaperPick,
+            Event,
+            home_p.canonical_name.label("home_name"),
+            away_p.canonical_name.label("away_name"),
+        )
         .join(Event, Event.id == PaperPick.event_id)
+        .join(home_p, home_p.id == Event.home_id)
+        .join(away_p, away_p.id == Event.away_id)
         .where(
             Event.sport_id == sport.id,
             Event.status == "scheduled",
@@ -3246,8 +3371,9 @@ def recalibrate_pending_picks_v2(
     ).all()
 
     by_event: dict[int, list[PaperPick]] = {}
+    events_meta: dict[int, tuple[datetime | None, int, int, str, str]] = {}
     skipped_started = 0
-    for pk, ev in rows:
+    for pk, ev, h_name, a_name in rows:
         ko = ev.event_datetime_utc
         if ko is not None:
             ko_u = ko.replace(tzinfo=timezone.utc) if ko.tzinfo is None else ko.astimezone(timezone.utc)
@@ -3257,7 +3383,11 @@ def recalibrate_pending_picks_v2(
         elif ev.event_date <= now.date():
             skipped_started += 1
             continue
-        by_event.setdefault(int(ev.id), []).append(pk)
+        eid_i = int(ev.id)
+        by_event.setdefault(eid_i, []).append(pk)
+        events_meta[eid_i] = (ev.event_datetime_utc, int(ev.home_id), int(ev.away_id), str(h_name), str(a_name))
+
+    context_risk_by_ev = _load_prematch_context_risk(session, events_meta, now)
 
     picks_removed = 0
     picks_updated = 0
@@ -3268,15 +3398,19 @@ def recalibrate_pending_picks_v2(
 
     for eid, ev_picks in by_event.items():
         stake_before += sum(float(p.stake_kelly or 0.0) for p in ev_picks)
+        ev_risk = context_risk_by_ev.get(eid, {})
         eligible_pks: list[PaperPick] = []
         proposed_stakes: dict[int, float] = {}
         for pk in ev_picks:
+            if not cfg.get("include_alt_lines", True) and "_alt_" in str(pk.odds_key or ""):
+                continue
             ok, _reason, _ev, _edge = evaluate_pick_eligibility(
                 float(pk.model_prob),
                 float(pk.market_odds),
                 float(pk.market_fair_prob) if pk.market_fair_prob is not None else None,
                 min_ev=cfg["min_ev"],
                 min_edge=cfg["min_edge"],
+                max_edge=cfg.get("max_edge"),
                 min_model_prob=cfg["min_model_prob"],
                 min_odds=cfg["min_odds"],
                 max_odds=cfg["max_odds"],
@@ -3284,6 +3418,9 @@ def recalibrate_pending_picks_v2(
                 min_ev_post=cfg.get("min_ev_post"),
             )
             if not ok:
+                continue
+            blocked_ctx, _ = is_pick_blocked_by_context(pk.market, pk.selection, ev_risk, cfg)
+            if blocked_ctx:
                 continue
             raw_k = compute_kelly_stake(
                 float(pk.model_prob),
@@ -3316,8 +3453,12 @@ def recalibrate_pending_picks_v2(
             eligible_pks,
             max_picks_per_event=cfg["max_picks_per_event"],
             deduplicate_overlaps=cfg["deduplicate_overlapping_markets"],
+            bayesian_model_weight=cfg["bayesian_model_weight"],
         )
-        kept_ordered = sorted(kept, key=_pick_sort_key)
+        kept_ordered = sorted(
+            kept,
+            key=lambda p: _pick_sort_key(p, bayesian_model_weight=cfg["bayesian_model_weight"]),
+        )
         capped = apply_event_stake_cap(
             [(int(p.id), proposed_stakes[int(p.id)]) for p in kept_ordered],
             cap_units=ev_cap,
@@ -3373,6 +3514,10 @@ def recalibrate_pending_picks_v2(
 
         legs = list(cb.legs_json or [])
         if not legs:
+            continue
+        if not cfg.get("seal_combos_enabled", True):
+            session.delete(cb)
+            combos_removed += 1
             continue
         # Si alguna leg pertenecía a eventos futuros y fue eliminada por v2, depurar la combinada
         leg_missing = False
@@ -3441,19 +3586,22 @@ def build_suggested_parlays(
     max_combos: int = 15,
     max_appearances_per_event: int = 3,
     kelly_fraction: float = 0.25,
+    sport_code: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Construye combinadas multi-partido de máximo 2 partidos optimizando probabilidad y valor.
+    """Construye combinadas multi-partido de máximo 2 partidos optimizando probabilidad y valor posterior.
 
     Reglas matemáticas estrictas (Escalón A):
     - Máximo 2 partidos por combinada (`n_legs == 2`) y máximo 1 selección por partido
       (`event_id` único): garantiza independencia real entre legs y controla la varianza.
-    - Usa cuotas reales de mercado selladas para calcular cuota combinada y EV verificable.
-    - Ordena por puntaje compuesto `(joint_prob ** 1.8) * ev * context_factor` y aplica tope
-      de apariciones por partido (`max_appearances_per_event`) para mostrar variedad sin spam.
-    - Stake conservador de combinada (`0.5 × kelly_fraction`, tope `3 u`).
+    - Usa cuotas reales de mercado selladas y probabilidad posterior bayesiana (`p_post`, `ev_post`)
+      tanto en la selección de la mejor pierna por partido como en el ranking de dobles.
+    - Stake conservador de combinada (`0.5 × kelly_fraction`, tope `combo_max_stake_units`).
     """
     if not active_picks or max_combos <= 0:
         return []
+
+    cfg_cb = get_staking_config(sport_code)
+    w_b = float(cfg_cb.get("bayesian_model_weight", 0.55))
 
     open_picks = [
         p for p in active_picks
@@ -3465,6 +3613,19 @@ def build_suggested_parlays(
     if not open_picks:
         return []
 
+    def _leg_post_score(x: dict[str, Any]) -> float:
+        mp = float(x.get("model_prob") or 0.0)
+        odds_x = float(x.get("market_odds") or 1.0)
+        mfp = x.get("market_fair_prob")
+        cm = float(x.get("context_multiplier", 1.0) or 1.0)
+        if mfp is not None:
+            p_eff = compute_bayesian_posterior(mp, float(mfp), model_weight=w_b)
+            ev_eff = max(p_eff * odds_x - 1.0, 0.0)
+        else:
+            p_eff = mp
+            ev_eff = max(float(x.get("ev") or 0.0), 0.0)
+        return (p_eff ** 1.8) * ev_eff * cm
+
     def _select_best_legs(min_prob: float) -> list[dict[str, Any]]:
         by_ev: dict[int, list[dict[str, Any]]] = {}
         for p in open_picks:
@@ -3475,11 +3636,7 @@ def build_suggested_parlays(
         for grp in by_ev.values():
             grp.sort(
                 key=lambda x: (
-                    -(
-                        (float(x["model_prob"]) ** 1.8)
-                        * max(float(x.get("ev") or 0.0), 0.0)
-                        * float(x.get("context_multiplier", 1.0) or 1.0)
-                    ),
+                    -_leg_post_score(x),
                     -float(x.get("stake_kelly") or 0.0),
                     -float(x.get("model_prob") or 0.0),
                 )
@@ -3487,11 +3644,7 @@ def build_suggested_parlays(
             legs.append(grp[0])
         legs.sort(
             key=lambda x: (
-                -(
-                    (float(x["model_prob"]) ** 1.8)
-                    * max(float(x.get("ev") or 0.0), 0.0)
-                    * float(x.get("context_multiplier", 1.0) or 1.0)
-                ),
+                -_leg_post_score(x),
                 -float(x.get("stake_kelly") or 0.0),
             )
         )
@@ -3504,8 +3657,6 @@ def build_suggested_parlays(
         return []
 
     def _eval_double(pair: tuple[dict[str, Any], dict[str, Any]]) -> dict[str, Any]:
-        cfg_cb = get_staking_config()
-        w_b = float(cfg_cb.get("bayesian_model_weight", 0.55))
         step_cb = float(cfg_cb.get("stake_step_units", 0.5))
         min_u_cb = float(cfg_cb.get("min_stake_units", 0.5))
         max_u_cb = float(cfg_cb.get("combo_max_stake_units", 2.0))

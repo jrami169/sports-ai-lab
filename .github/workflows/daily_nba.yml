@@ -2,8 +2,11 @@ name: Sports AI Lab — Daily NBA Pipeline & Dashboard ($0 Cloud)
 
 on:
   schedule:
-    # 11:10 UTC = 06:10 AM America/Bogota (todos los días; escalonado +10 min tras Fútbol para evitar colisión en cola de concurrencia)
-    - cron: "10 11 * * *"
+    # Ventanas alineadas al Injury Report oficial NBA (17:00 ET) y líneas maduras de Pinnacle:
+    # - Lun-Vie 22:15 UTC (17:15 ET / COT): 15 min tras Injury Report oficial, 2-5 h antes del salto inicial
+    # - Sáb-Dom 16:30 UTC (11:30 ET / COT): previo a partidos matutinos de fin de semana y jornada nocturna
+    - cron: "15 22 * * 1-5"
+    - cron: "30 16 * * 6,0"
   workflow_dispatch:
     inputs:
       days_ahead:
@@ -85,7 +88,7 @@ jobs:
             echo "::error::days_ahead inválido: '$DAYS_AHEAD' (debe ser entero 0..30)"
             exit 1
           fi
-          ARGS=("--days-ahead" "$DAYS_AHEAD" "--context-days-ahead" "2")
+          ARGS=("--days-ahead" "$DAYS_AHEAD" "--picks-days-ahead" "1" "--context-days-ahead" "2")
           if [ "$USE_LLM_INPUT" = "true" ]; then
             ARGS+=("--use-llm")
           fi

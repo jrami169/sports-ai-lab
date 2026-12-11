@@ -264,3 +264,54 @@ def test_nba_scheduled_multiday_no_history_corruption() -> None:
     assert np.isclose(X_full.loc[row_wed, "a_ortg_e10"], X_full.loc[row_tue, "h_ortg_e10"], rtol=1e-12)
     assert np.isclose(X_full.loc[row_wed, "a_pace_e10"], X_full.loc[row_tue, "h_pace_e10"], rtol=1e-12)
     assert np.isclose(X_full.loc[row_wed, "a_pts_f_e10"], X_full.loc[row_tue, "h_pts_f_e10"], rtol=1e-12)
+
+
+def test_nba_elo_hca50_and_adaptive_league_baselines_causal() -> None:
+    """Verifica Elo HCA=50 en elo_prob_h, lg_avg_pts adaptativo por temporada y HCA causal en proj_pts."""
+    base = _synthetic_nba_matches().iloc[0].to_dict()
+    rows = []
+    # 45 partidos en temporada 2025-26 de anotación alta (120-116, total=236 -> 118/eq, margen=+4)
+    for i, dt in enumerate(pd.date_range("2025-11-01", periods=45, freq="D")):
+        rows.append(
+            {
+                **base,
+                "event_id": 1000 + i,
+                "season": "2025-26",
+                "event_date": dt,
+                "home_id": 1 if i % 2 == 0 else 3,
+                "away_id": 2 if i % 2 == 0 else 4,
+                "home_score": 120.0,
+                "away_score": 116.0,
+                "elo_home": 1500.0,
+                "elo_away": 1500.0,
+            }
+        )
+    # 45 partidos en temporada 2026-27 de anotación más baja y menor HCA (106-105, total=211 -> 105.5/eq, margen=+1)
+    for i, dt in enumerate(pd.date_range("2026-10-25", periods=45, freq="D")):
+        rows.append(
+            {
+                **base,
+                "event_id": 2000 + i,
+                "season": "2026-27",
+                "event_date": dt,
+                "home_id": 1 if i % 2 == 0 else 3,
+                "away_id": 2 if i % 2 == 0 else 4,
+                "home_score": 106.0,
+                "away_score": 105.0,
+                "elo_home": 1500.0,
+                "elo_away": 1500.0,
+            }
+        )
+    _, X = build_nba_feature_matrix(pd.DataFrame(rows))
+
+    # Elo igualado (1500 vs 1500) debe reflejar HCA=50 (~57.15 %), no 70 (~59.94 %)
+    expected_p50 = 1.0 / (1.0 + 10.0 ** (-50.0 / 400.0))
+    assert np.isclose(X.loc[0, "elo_prob_h"], expected_p50, atol=1e-6)
+
+    # Al final de 2025-26 lg_avg_pts ~ 118; tras 44 partidos de 2026-27 debe haber bajado claramente (< 112)
+    assert X.loc[44, "lg_avg_pts"] > 117.5
+    assert X.loc[89, "lg_avg_pts"] < 112.0
+
+    # Ventaja local implícita en proj_pts_margin debe comprimirse al bajar el margen real de +4 a +1
+    assert X.loc[89, "proj_pts_margin"] < X.loc[44, "proj_pts_margin"]
+

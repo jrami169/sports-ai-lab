@@ -189,3 +189,17 @@ staking:
     medium_impact_multiplier: 0.90    # -10% stake si hay bajas MEDIUM en el equipo clave del pick
     high_impact_multiplier: 0.75      # -25% stake si hay bajas HIGH en el equipo clave del pick
     critical_impact_multiplier: 0.60  # -40% stake si hay crisis CRITICAL en el equipo clave del pick
+  # Guardarraíles específicos por deporte (Fútbol conserva la configuración base intacta)
+  sport_overrides:
+    nba:
+      bayesian_model_weight: 0.35       # Anclaje más fuerte a Pinnacle NBA (sigma ~11.6 vs boxscore-ML ~14.6)
+      min_ev_post: 0.005                # EV posterior >= +0.5% descontando vig efectivo con w=0.35
+      max_edge: 0.11                    # Techo anti-selección adversa: Edge > 11 pp en NBA señala baja/alineación no modelada
+      include_alt_lines: false          # Solo líneas principales (evita inflación de colas por sigma_modelo > sigma_mercado)
+      block_high_injury_sides: true     # Veta picks a favor de equipos con impacto médico HIGH/CRITICAL confirmado pre-partido
+      max_picks_per_event: 2            # Máximo 2 ejes ortogonales por partido (resultado/spread + total), cero triple-down
+      max_stake_pct: 0.025              # Tope individual 2.5 u en NBA hasta incorporar impacto por jugador
+      max_event_stake_units: 3.5        # Tope correlacionado por partido NBA <= 3.5 u
+      max_event_stake_pct: 0.035
+      max_hours_before_kickoff: 16.0    # Solo sellar picks NBA <= 16 h antes del salto inicial (evita líneas tempranas sin Injury Report)
+      seal_combos_enabled: false        # Pausar sellado automático de combinadas NBA hasta validar CLV positivo en simples

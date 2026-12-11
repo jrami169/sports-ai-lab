@@ -474,7 +474,7 @@ def collect_nba_dashboard_data(
 
     sport = session.scalar(select(Sport).where(Sport.code == "nba"))
     paper_summary = summarize_paper_trading(session, sport_code="nba")
-    staking_cfg = get_staking_config()
+    staking_cfg = get_staking_config("nba")
 
     if sport is None:
         return {
@@ -629,7 +629,7 @@ def collect_nba_dashboard_data(
         )
         for pk in all_pick_objs:
             picks_by_ev.setdefault(int(pk.event_id), []).append(pk)
-    pick_ranks = rank_event_picks(all_pick_objs)
+    pick_ranks = rank_event_picks(all_pick_objs, sport_code="nba")
 
     matches: list[dict[str, Any]] = []
     combo_matches: list[dict[str, Any]] = []
@@ -956,13 +956,18 @@ def collect_nba_dashboard_data(
     # Ordenar picks planos por Stake desc, fecha/hora asc (para combinadas sugeridas)
     active_picks.sort(key=lambda p: (-p["stake_int"], not p["is_principal"], p["event_date"], p["kickoff_cot"]))
 
-    # Sugerir dobles multi-partido NBA EV+
+    # Sugerir dobles multi-partido NBA EV+ (solo si combinadas habilitadas para NBA)
     pending_for_parlays = [p for p in active_picks if p["status"] == "pending"]
-    suggested_parlays = build_suggested_parlays(
-        pending_for_parlays,
-        max_combos=12,
-        max_appearances_per_event=2,
-        kelly_fraction=staking_cfg["kelly_fraction"],
+    suggested_parlays = (
+        build_suggested_parlays(
+            pending_for_parlays,
+            max_combos=12,
+            max_appearances_per_event=2,
+            kelly_fraction=staking_cfg["kelly_fraction"],
+            sport_code="nba",
+        )
+        if staking_cfg.get("seal_combos_enabled", True)
+        else []
     )
 
     date_picks_counts: dict[str, int] = {}

@@ -431,15 +431,24 @@ def build_nba_feature_matrix(
     season_wins: dict[tuple[str, int], list[int]] = defaultdict(lambda: [0, 0])
     h2h_hist: dict[tuple[int, int], deque] = defaultdict(lambda: deque(maxlen=6))
 
-    lg_pts_hist: deque[float] = deque(maxlen=600)
-    lg_pace_hist: deque[float] = deque(maxlen=600)
-    lg_ortg_hist: deque[float] = deque(maxlen=600)
+    lg_window = 180
+    lg_prior_weight = 40.0
+    hca_window = 400
+    hca_prior_weight = 150.0
+
+    lg_pts_hist: deque[float] = deque(maxlen=lg_window)
+    lg_pace_hist: deque[float] = deque(maxlen=lg_window)
+    lg_ortg_hist: deque[float] = deque(maxlen=lg_window)
+    lg_hca_hist: deque[float] = deque(maxlen=hca_window)
     lg_pts_sum = 0.0
     lg_pace_sum = 0.0
     lg_ortg_sum = 0.0
+    lg_hca_sum = 0.0
+    season_lg_pts: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # [sum, count]
+    season_lg_hca: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0])  # [sum, count]
 
     def _push_lg(dq: deque[float], cur_sum: float, val: float) -> float:
-        if len(dq) == 600:
+        if len(dq) == dq.maxlen:
             cur_sum -= dq[0]
         dq.append(val)
         return cur_sum + val
@@ -448,7 +457,7 @@ def build_nba_feature_matrix(
     pending_updates: list[dict[str, Any]] = []
 
     def _flush_pending_updates() -> None:
-        nonlocal pending_updates, lg_pts_sum, lg_pace_sum, lg_ortg_sum
+        nonlocal pending_updates, lg_pts_sum, lg_pace_sum, lg_ortg_sum, lg_hca_sum
         for item in pending_updates:
             h_id = item["h"]
             a_id = item["a"]
@@ -476,6 +485,11 @@ def build_nba_feature_matrix(
             season_wins[(seas, a_id)][1] += 1
 
             lg_pts_sum = _push_lg(lg_pts_hist, lg_pts_sum, 0.5 * tot_p)
+            lg_hca_sum = _push_lg(lg_hca_hist, lg_hca_sum, margin_h)
+            season_lg_pts[seas][0] += 0.5 * tot_p
+            season_lg_pts[seas][1] += 1.0
+            season_lg_hca[seas][0] += margin_h
+            season_lg_hca[seas][1] += 1.0
             if item["pace"] is not None:
                 lg_pace_sum = _push_lg(lg_pace_hist, lg_pace_sum, item["pace"])
             if item["ortg_h"] is not None:
@@ -621,9 +635,25 @@ def build_nba_feature_matrix(
         hh_v = hist_home[h]
         ha_v = hist_away[a]
 
-        lg_avg_pts = (lg_pts_sum / len(lg_pts_hist)) if lg_pts_hist else 112.0
+        prior_pts = (lg_pts_sum / len(lg_pts_hist)) if lg_pts_hist else 112.0
+        s_pts_acc, s_pts_n = season_lg_pts[seas]
+        if s_pts_n >= lg_window:
+            lg_avg_pts = prior_pts
+        elif s_pts_n > 0:
+            lg_avg_pts = (s_pts_acc + lg_prior_weight * prior_pts) / (s_pts_n + lg_prior_weight)
+        else:
+            lg_avg_pts = prior_pts
+
         lg_avg_pace = (lg_pace_sum / len(lg_pace_hist)) if lg_pace_hist else 99.0
         lg_avg_ortg = (lg_ortg_sum / len(lg_ortg_hist)) if lg_ortg_hist else 113.0
+
+        prior_hca = (lg_hca_sum / len(lg_hca_hist)) if len(lg_hca_hist) >= 30 else 2.2
+        s_hca_acc, s_hca_n = season_lg_hca[seas]
+        if s_hca_n > 0:
+            lg_hca_raw = (s_hca_acc + hca_prior_weight * prior_hca) / (s_hca_n + hca_prior_weight)
+        else:
+            lg_hca_raw = prior_hca
+        lg_hca_pts = max(0.5, min(3.8, lg_hca_raw))
 
         # ---- F1: Ratings & temporada ----
         elo_h = c_elo_h[i]
@@ -634,7 +664,7 @@ def build_nba_feature_matrix(
             elo_a = 1500.0
         elo_diff = elo_h - elo_a
         elo_sum = elo_h + elo_a
-        elo_prob_h = 1.0 / (1.0 + 10.0 ** ((elo_a - (elo_h + 70.0)) / 400.0))
+        elo_prob_h = 1.0 / (1.0 + 10.0 ** ((elo_a - (elo_h + 50.0)) / 400.0))
 
         elo_hist_h = hh["elo"]
         elo_hist_a = ha_d["elo"]
@@ -702,8 +732,9 @@ def build_nba_feature_matrix(
         hd_use = lg_avg_ortg if math.isnan(h_drtg_e10) else h_drtg_e10
         ao_use = lg_avg_ortg if math.isnan(a_ortg_e10) else a_ortg_e10
         ad_use = lg_avg_ortg if math.isnan(a_drtg_e10) else a_drtg_e10
-        proj_pts_home = pace_proj * (0.5 * (ho_use + ad_use)) / 100.0 + 1.4
-        proj_pts_away = pace_proj * (0.5 * (ao_use + hd_use)) / 100.0 - 1.4
+        half_hca = 0.5 * lg_hca_pts
+        proj_pts_home = pace_proj * (0.5 * (ho_use + ad_use)) / 100.0 + half_hca
+        proj_pts_away = pace_proj * (0.5 * (ao_use + hd_use)) / 100.0 - half_hca
         proj_pts_total = proj_pts_home + proj_pts_away
         proj_pts_margin = proj_pts_home - proj_pts_away
 

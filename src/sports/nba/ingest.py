@@ -815,10 +815,15 @@ def compute_and_store_nba_elo(
     session: Session,
     *,
     k_factor: float = 20.0,
-    hca: float = 70.0,
-    season_carryover: float = 0.75,
+    hca: float = 50.0,
+    season_carryover: float = 0.55,
 ) -> dict[str, Any]:
-    """Calcula Elo NBA estrictamente pre-partido con ajuste por margen y carryover."""
+    """Calcula Elo NBA estrictamente pre-partido con ajuste por margen y carryover.
+
+    Parámetros recalibrados vía walk-forward cronológico (2022-23..2026-27):
+    - ``hca=50.0`` (~1.8–2.0 pts, reflejando la caída estructural de la ventaja local en NBA moderna).
+    - ``season_carryover=0.55`` (regresión del 45 % a 1500 entre temporadas para acelerar adaptación a nuevos rosters).
+    """
     sport, _league, _teams = _get_nba_context(session)
     events = list(
         session.scalars(
