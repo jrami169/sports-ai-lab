@@ -908,3 +908,64 @@ def test_nba_block1_guardrails_overlap_injury_veto_edge_cap_and_window():
     leg_ev1 = next(lg for lg in parlays[0]["legs"] if lg["event_id"] == 1)
     assert leg_ev1["market"] == "spread"  # Mayor calidad posterior vence al longshot @2.60 con EV crudo inflado
 
+
+def test_nba_block3_context_impact_weighted_injury_severity():
+    """Verifica que context.py pondere severidad de bajas por VORP causal (estrella Out = HIGH, reservas = LOW)."""
+    from src.sports.nba.context import NbaInjuryEntry, _save_nba_injury_signals_for_event
+
+    session = _make_memory_session()
+    now_utc = datetime.now(timezone.utc)
+    sp = Sport(code="nba", name="Basketball")
+    session.add(sp)
+    session.flush()
+    lg = League(sport_id=sp.id, code="USA-NBA", name="NBA", country="USA")
+    session.add(lg)
+    session.flush()
+    den = Participant(sport_id=sp.id, canonical_name="Denver Nuggets")
+    mia = Participant(sport_id=sp.id, canonical_name="Miami Heat")
+    session.add_all([den, mia])
+    session.flush()
+    ev = Event(
+        sport_id=sp.id, league_id=lg.id, season="2026-27",
+        event_date=(now_utc + timedelta(hours=5)).date(),
+        event_datetime_utc=now_utc + timedelta(hours=5),
+        home_id=den.id, away_id=mia.id, status="scheduled",
+    )
+    session.add(ev)
+    session.flush()
+
+    inj_map = {
+        "Denver Nuggets": [
+            NbaInjuryEntry("Denver Nuggets", "Nikola Jokic", "Out", "Knee", "", "", now_utc.isoformat(), athlete_id="3112335"),
+        ],
+        "Miami Heat": [
+            NbaInjuryEntry("Miami Heat", "Deep Bench A", "Out", "Ankle", "", "", now_utc.isoformat(), athlete_id="9001"),
+            NbaInjuryEntry("Miami Heat", "Deep Bench B", "Out", "Illness", "", "", now_utc.isoformat(), athlete_id="9002"),
+        ],
+    }
+    ratings_by_id = {
+        "3112335": {"athlete_id": "3112335", "name": "Nikola Jokic", "vorp_game": 7.8},
+        "9001": {"athlete_id": "9001", "name": "Deep Bench A", "vorp_game": 0.2},
+        "9002": {"athlete_id": "9002", "name": "Deep Bench B", "vorp_game": 0.1},
+    }
+    n_ins = _save_nba_injury_signals_for_event(
+        session,
+        {"event_id": ev.id, "home_name": "Denver Nuggets", "away_name": "Miami Heat", "home_id": den.id, "away_id": mia.id},
+        inj_map,
+        now_utc=now_utc,
+        player_ratings_by_id=ratings_by_id,
+    )
+    session.commit()
+    assert n_ins == 2
+
+    sigs = {
+        s.participant_id: s
+        for s in session.scalars(select(ContextSignal).where(ContextSignal.event_id == ev.id)).all()
+    }
+    # 1 superestrella (VORP 7.8) Out => HIGH; 2 suplentes profundos (VORP 0.3 total) Out => LOW!
+    assert sigs[den.id].impact_level == "high"
+    assert sigs[den.id].raw_json["missing_vorp_total"] == 7.8
+    assert sigs[mia.id].impact_level == "low"
+    assert sigs[mia.id].raw_json["missing_vorp_total"] == 0.3
+
+

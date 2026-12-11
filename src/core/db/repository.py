@@ -14,6 +14,8 @@ from src.core.db.models import (
     League,
     Participant,
     ParticipantAlias,
+    Player,
+    PlayerAppearance,
     Sport,
     utc_now,
 )
@@ -144,6 +146,54 @@ def bulk_upsert_event_stats(session: Session, rows: list[dict[str, Any]]) -> int
                 "participant_id": stmt.excluded.participant_id,
                 "category": stmt.excluded.category,
                 "recorded_at_utc": utc_now(),
+            },
+        )
+        session.execute(stmt)
+        total += len(chunk)
+    return total
+
+
+def bulk_upsert_players(session: Session, rows: list[dict[str, Any]]) -> int:
+    """Inserta o actualiza jugadores en `players` de forma idempotente (batch SQLite)."""
+    if not rows:
+        return 0
+    chunk_size = 500
+    total = 0
+    for i in range(0, len(rows), chunk_size):
+        chunk = rows[i : i + chunk_size]
+        stmt = sqlite_insert(Player).values(chunk)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["sport_id", "external_source", "external_id"],
+            set_={
+                "full_name": stmt.excluded.full_name,
+                "normalized_name": stmt.excluded.normalized_name,
+                "position": stmt.excluded.position,
+            },
+        )
+        session.execute(stmt)
+        total += len(chunk)
+    return total
+
+
+def bulk_upsert_player_appearances(session: Session, rows: list[dict[str, Any]]) -> int:
+    """Inserta o actualiza apariciones individuales en `player_appearances` (batch SQLite)."""
+    if not rows:
+        return 0
+    chunk_size = 500
+    total = 0
+    for i in range(0, len(rows), chunk_size):
+        chunk = rows[i : i + chunk_size]
+        stmt = sqlite_insert(PlayerAppearance).values(chunk)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["event_id", "player_id"],
+            set_={
+                "participant_id": stmt.excluded.participant_id,
+                "side": stmt.excluded.side,
+                "minutes": stmt.excluded.minutes,
+                "starter": stmt.excluded.starter,
+                "off_box_raw": stmt.excluded.off_box_raw,
+                "def_box_raw": stmt.excluded.def_box_raw,
+                "plus_minus": stmt.excluded.plus_minus,
             },
         )
         session.execute(stmt)

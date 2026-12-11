@@ -72,7 +72,7 @@ jobs:
             exit 1
           fi
 
-      - name: Run daily NBA pipeline (Audit -> Sync -> Odds -> Predict -> Injuries/RAG -> Picks -> Dashboards)
+      - name: Run daily NBA pipeline (Sync -> Audit -> Odds -> Injuries/RAG -> Predict -> Picks -> Dashboards)
         env:
           DATABASE_URL: sqlite:///data/db/sports_ai_lab.db
           DAYS_AHEAD_INPUT: ${{ inputs.days_ahead }}

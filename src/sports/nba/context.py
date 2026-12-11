@@ -37,6 +37,12 @@ from src.core.rag.store import (
     make_doc_id,
 )
 from src.core.security.guardrails import strip_html_and_control_chars
+from src.sports.nba.player_impact import (
+    STATUS_MISS_PROB,
+    extract_espn_athlete_id,
+    get_latest_nba_player_ratings,
+    normalize_player_name,
+)
 from src.sports.nba.team_mapping import NBA_TEAMS, canonical_nba_team_name
 
 logger = logging.getLogger(__name__)
@@ -117,6 +123,7 @@ class NbaInjuryEntry:
     short_comment: str
     long_comment: str
     updated_utc: str
+    athlete_id: str | None = None
 
     @property
     def status_norm(self) -> str:
@@ -199,6 +206,7 @@ def parse_espn_nba_injuries_payload(
                 short_comment=short_c,
                 long_comment=long_c,
                 updated_utc=upd,
+                athlete_id=extract_espn_athlete_id(athlete),
             )
             if entry.status_norm == "probable":
                 continue
@@ -459,30 +467,62 @@ def _save_nba_injury_signals_for_event(
     *,
     now_utc: datetime,
     ttl_hours: int = 24,
+    player_ratings_by_id: dict[str, dict[str, Any]] | None = None,
+    player_ratings_by_name: dict[str, dict[str, Any]] | None = None,
 ) -> int:
-    """Persiste bajas médicas oficiales ESPN NBA en Escalón A con impacto calibrado."""
+    """Persiste bajas médicas oficiales ESPN NBA en Escalón A ponderadas por impacto causal (VORP)."""
     expires = now_utc + timedelta(hours=ttl_hours)
     inserted = 0
+    has_ratings = bool(player_ratings_by_id or player_ratings_by_name)
+    r_by_id = player_ratings_by_id or {}
+    r_by_nm = player_ratings_by_name or {}
+
+    def _lookup_vorp(e: NbaInjuryEntry) -> float:
+        info = None
+        if e.athlete_id and str(e.athlete_id) in r_by_id:
+            info = r_by_id[str(e.athlete_id)]
+        else:
+            nk = normalize_player_name(e.player_name)
+            if nk and nk in r_by_nm:
+                info = r_by_nm[nk]
+        return float(info.get("vorp_game", 0.0)) if info else 0.0
 
     for side_key, team_name, pid in (
         ("home", event["home_name"], event["home_id"]),
         ("away", event["away_name"], event["away_id"]),
     ):
-        entries = injuries_by_team.get(team_name) or []
+        entries = list(injuries_by_team.get(team_name) or [])
         if not entries:
             continue
 
-        top_entries = entries[:8]
+        # Priorizar estrellas de mayor impacto para que nunca queden fuera del tope [:8]
+        scored_entries = [(e, _lookup_vorp(e)) for e in entries]
+        scored_entries.sort(key=lambda pair: (-pair[0].severity_rank, -pair[1], pair[0].player_name))
+        top_scored = scored_entries[:8]
+        top_entries = [e for e, _ in top_scored]
+
         n_out = sum(1 for e in top_entries if e.status_norm in ("out", "suspension"))
         n_doubt = sum(1 for e in top_entries if e.status_norm == "doubtful")
         n_quest = sum(1 for e in top_entries if e.status_norm == "questionable")
+        missing_vorp_total = round(
+            sum(STATUS_MISS_PROB.get(e.status_norm, 0.0) * v for e, v in top_scored), 2
+        )
 
-        if n_out >= 3 or (n_out >= 2 and n_doubt >= 1):
-            impact = ImpactLevel.HIGH.value
-        elif n_out >= 1 or n_doubt >= 1 or n_quest >= 2:
-            impact = ImpactLevel.MEDIUM.value
+        if has_ratings:
+            # Clasificación calibrada por impacto real (ej. 1 estrella MVP >= 4.5 VORP = HIGH; 3 reservas < 1.8 = LOW)
+            if missing_vorp_total >= 4.5 or n_out >= 4:
+                impact = ImpactLevel.HIGH.value
+            elif missing_vorp_total >= 1.8 or (missing_vorp_total == 0.0 and (n_out >= 1 or n_doubt >= 1)):
+                impact = ImpactLevel.MEDIUM.value
+            else:
+                impact = ImpactLevel.LOW.value
         else:
-            impact = ImpactLevel.LOW.value
+            if n_out >= 3 or (n_out >= 2 and n_doubt >= 1):
+                impact = ImpactLevel.HIGH.value
+            elif n_out >= 1 or n_doubt >= 1 or n_quest >= 2:
+                impact = ImpactLevel.MEDIUM.value
+            else:
+                impact = ImpactLevel.LOW.value
 
         susp_count = sum(1 for e in top_entries if e.signal_type == SignalType.SUSPENSION.value)
         main_sig_type = (
@@ -512,15 +552,19 @@ def _save_nba_injury_signals_for_event(
                     "n_out": n_out,
                     "n_doubtful": n_doubt,
                     "n_questionable": n_quest,
+                    "missing_vorp_total": missing_vorp_total,
+                    "impact_weighted": has_ratings,
                     "items": [
                         {
                             "player": e.player_name,
+                            "athlete_id": e.athlete_id,
+                            "vorp_game": round(v, 2),
                             "status": e.status,
                             "status_norm": e.status_norm,
                             "injury_detail": e.injury_detail,
                             "short_comment": e.short_comment,
                         }
-                        for e in top_entries
+                        for e, v in top_scored
                     ],
                 },
             )
@@ -601,10 +645,17 @@ def enrich_upcoming_nba_context(
             session.delete(sig_row)
     session.flush()
 
+    ratings_by_id, ratings_by_name = get_latest_nba_player_ratings(session)
     injury_signals_saved = 0
     for ev in events:
         injury_signals_saved += _save_nba_injury_signals_for_event(
-            session, ev, injuries_by_team, now_utc=now, ttl_hours=24
+            session,
+            ev,
+            injuries_by_team,
+            now_utc=now,
+            ttl_hours=24,
+            player_ratings_by_id=ratings_by_id,
+            player_ratings_by_name=ratings_by_name,
         )
 
     llm_signals_saved = 0

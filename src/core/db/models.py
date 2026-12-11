@@ -376,3 +376,60 @@ class PaperCombo(Base):
     __table_args__ = (
         Index("ix_paper_combos_status_date", "status", "event_date"),
     )
+
+
+class Player(Base):
+    """Jugador individual multi-deporte (NBA, Fútbol, Tenis) con ID externo canónico."""
+
+    __tablename__ = "players"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sport_id: Mapped[int] = mapped_column(ForeignKey("sports.id"), nullable=False)
+    external_source: Mapped[str] = mapped_column(String(32), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    position: Mapped[str | None] = mapped_column(String(16))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "sport_id",
+            "external_source",
+            "external_id",
+            name="uq_player_sport_src_ext",
+        ),
+        Index("ix_players_sport_norm_name", "sport_id", "normalized_name"),
+    )
+
+
+class PlayerAppearance(Base):
+    """Aparición individual por partido (compacta y numérica) para ratings causales sin fuga temporal."""
+
+    __tablename__ = "player_appearances"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[int] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), nullable=False
+    )
+    player_id: Mapped[int] = mapped_column(
+        ForeignKey("players.id", ondelete="CASCADE"), nullable=False
+    )
+    participant_id: Mapped[int] = mapped_column(
+        ForeignKey("participants.id"), nullable=False
+    )
+    side: Mapped[str] = mapped_column(String(8), nullable=False)  # home | away
+    minutes: Mapped[float] = mapped_column(Float, nullable=False)
+    starter: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    off_box_raw: Mapped[float | None] = mapped_column(Float)
+    def_box_raw: Mapped[float | None] = mapped_column(Float)
+    plus_minus: Mapped[float | None] = mapped_column(Float)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "event_id",
+            "player_id",
+            name="uq_player_appearance_event_player",
+        ),
+        Index("ix_player_appearances_event", "event_id"),
+        Index("ix_player_appearances_player", "player_id"),
+    )

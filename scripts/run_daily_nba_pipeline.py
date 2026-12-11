@@ -1,12 +1,12 @@
 """Orquestador diario unificado para NBA (Hito 2.5 — $0 Cloud).
 
 Ejecuta en orden estricto las 7 etapas diarias de NBA:
-1. Auditoría día siguiente (`audit_daily.py --sport nba` — marcadores ESPN + liquidación picks/métricas)
-2. Sync diario NBA (`ingest_nba.py --skip-historical` — resultados recientes + calendario + Elo pre-partido)
+1. Sync diario NBA (`ingest_nba.py --skip-historical` — resultados recientes + box scores equipo/jugadores + calendario + Elo pre-partido)
+2. Auditoría día siguiente (`audit_daily.py --sport nba --skip-sync` — liquidación picks/métricas)
 3. Cuotas $0 NBA (`ingest_nba_odds.py` — OddsPapi v4 Pinnacle/Bet365 + ESPN Pickcenter)
-4. Predicciones selladas (`predict_nba.py` — Ensemble Optuna v2 + BivariatePointsDist)
-5. Contexto médico y RAG (`enrich_nba_context.py` — ESPN NBA `/injuries` + noticias/RSS; degradable)
-6. Motor de Picks NBA (`generate_picks.py --sport nba` — bankroll independiente 100 u)
+4. Contexto médico y RAG (`enrich_nba_context.py` — ESPN NBA `/injuries` ponderado por VORP + noticias/RSS; corre ANTES de predict)
+5. Predicciones selladas (`predict_nba.py` — Ensemble v3 con ratings causales de jugadores y bajas pre-partido + BivariatePointsDist)
+6. Motor de Picks NBA (`generate_picks.py --sport nba --days-ahead 1` — bankroll independiente 100 u)
 7. Reconstrucción de ambos Dashboards HTML (`build_dashboard.py --sport all` — `index.html` + `nba.html`)
 """
 
@@ -93,10 +93,6 @@ def main() -> None:
         stages.append(
             ("ingest_nba_odds", [py, "scripts/ingest_nba_odds.py", "--days-ahead", str(args.days_ahead)], False)
         )
-    if not args.skip_predict:
-        stages.append(
-            ("predict_nba", [py, "scripts/predict_nba.py", "--days-ahead", str(args.days_ahead)], True)
-        )
     if not args.skip_context:
         ctx_cmd = [
             py,
@@ -107,6 +103,10 @@ def main() -> None:
         if args.use_llm:
             ctx_cmd.append("--use-llm")
         stages.append(("enrich_nba_context", ctx_cmd, False))
+    if not args.skip_predict:
+        stages.append(
+            ("predict_nba", [py, "scripts/predict_nba.py", "--days-ahead", str(args.days_ahead)], True)
+        )
     if not args.skip_predict:
         stages.append(
             (

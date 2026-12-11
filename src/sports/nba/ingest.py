@@ -18,14 +18,25 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
+import numpy as np
 import pandas as pd
 import requests
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.core.config import get_sports_config
-from src.core.db.models import Event, EventStat, League, Participant, Sport
-from src.core.db.repository import bulk_upsert_event_stats, seed_catalog_from_config
+from src.core.db.models import Event, EventStat, League, Participant, Player, PlayerAppearance, Sport
+from src.core.db.repository import (
+    bulk_upsert_event_stats,
+    bulk_upsert_player_appearances,
+    bulk_upsert_players,
+    seed_catalog_from_config,
+)
+from src.sports.nba.player_impact import (
+    compute_box_off_def_raw,
+    extract_espn_athlete_id,
+    normalize_player_name,
+)
 from src.sports.nba.team_mapping import canonical_nba_team_name, seed_nba_teams
 
 logger = logging.getLogger(__name__)
@@ -36,6 +47,10 @@ ET_TZ = ZoneInfo("America/New_York")
 SPORTSDATAVERSE_TEAM_BOX_URL = (
     "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
     "espn_nba_team_boxscores/team_box_{year}.csv"
+)
+SPORTSDATAVERSE_PLAYER_BOX_URL = (
+    "https://github.com/sportsdataverse/sportsdataverse-data/releases/download/"
+    "espn_nba_player_boxscores/player_box_{year}.csv"
 )
 ESPN_NBA_SCOREBOARD_URL = (
     "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
@@ -456,6 +471,385 @@ def ingest_nba_historical_sportsdataverse(
     }
 
 
+_SDV_PLAYER_USECOLS: frozenset[str] = frozenset(
+    {
+        "game_id",
+        "season_type",
+        "athlete_id",
+        "athlete_display_name",
+        "athlete_position_abbreviation",
+        "team_display_name",
+        "home_away",
+        "minutes",
+        "starter",
+        "points",
+        "field_goals_made",
+        "field_goals_attempted",
+        "free_throws_made",
+        "free_throws_attempted",
+        "offensive_rebounds",
+        "defensive_rebounds",
+        "assists",
+        "steals",
+        "blocks",
+        "turnovers",
+        "fouls",
+        "plus_minus",
+    }
+)
+
+
+def _default_player_csv_loader(year: int) -> pd.DataFrame | None:
+    url = SPORTSDATAVERSE_PLAYER_BOX_URL.format(year=year)
+    try:
+        resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=60)
+    except requests.RequestException as exc:
+        logger.warning("Error de red descargando SportsDataverse NBA players %d: %s", year, exc)
+        return None
+    if resp.status_code == 404:
+        logger.warning("Dataset NBA players %d aún no publicado en SportsDataverse (404).", year)
+        return None
+    if resp.status_code != 200:
+        logger.warning("HTTP %s descargando NBA players %d desde SportsDataverse.", resp.status_code, year)
+        return None
+    from io import StringIO
+
+    return pd.read_csv(StringIO(resp.text), usecols=lambda c: c in _SDV_PLAYER_USECOLS, low_memory=False)
+
+
+def _parse_minutes_float(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    if not s or s.lower() in {"nan", "none", "--"}:
+        return None
+    if ":" in s:
+        parts = s.split(":", 1)
+        m = _safe_float(parts[0])
+        sec = _safe_float(parts[1])
+        if m is None:
+            return None
+        return m + (sec or 0.0) / 60.0
+    return _safe_float(s)
+
+
+def _extract_espn_summary_players(
+    summ: dict[str, Any],
+    *,
+    event_id: int,
+    home_id: int,
+    away_id: int,
+    home_name: str,
+    away_name: str,
+    sport_id: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Extrae jugadores y apariciones activas (`minutes > 0`) desde ESPN `/summary` (0 req extra)."""
+    p_blocks = (summ.get("boxscore") or {}).get("players") or []
+    if not p_blocks:
+        return [], []
+
+    players_out: list[dict[str, Any]] = []
+    apps_out: list[dict[str, Any]] = []
+
+    for blk in p_blocks:
+        t_canon = canonical_nba_team_name((blk.get("team") or {}).get("displayName"))
+        if t_canon == home_name:
+            side, pid = "home", home_id
+        elif t_canon == away_name:
+            side, pid = "away", away_id
+        else:
+            continue
+
+        stats_groups = blk.get("statistics") or []
+        if not stats_groups:
+            continue
+        st0 = stats_groups[0]
+        raw_keys = st0.get("keys") or st0.get("names") or []
+        k_idx = {str(k).strip().lower(): idx for idx, k in enumerate(raw_keys)}
+
+        def _get_stat(vals: list[Any], *aliases: str) -> Any:
+            for al in aliases:
+                i = k_idx.get(al)
+                if i is not None and i < len(vals):
+                    return vals[i]
+            return None
+
+        for a_row in st0.get("athletes") or []:
+            if a_row.get("didNotPlay"):
+                continue
+            vals = a_row.get("stats") or []
+            if not vals:
+                continue
+            mins = _parse_minutes_float(_get_stat(vals, "minutes", "min"))
+            if mins is None or mins <= 0.0:
+                continue
+
+            ath = a_row.get("athlete") or {}
+            ext_id = extract_espn_athlete_id(ath)
+            full_name = str(ath.get("displayName") or ath.get("shortName") or "").strip()[:120]
+            if not ext_id or not full_name:
+                continue
+            pos = str((ath.get("position") or {}).get("abbreviation") or "").strip()[:12] or None
+
+            pts = _safe_float(_get_stat(vals, "points", "pts")) or 0.0
+            fgm, fga = _parse_made_attempted(
+                _get_stat(vals, "fieldgoalsmade-fieldgoalsattempted", "fg")
+            )
+            ftm, fta = _parse_made_attempted(
+                _get_stat(vals, "freethrowsmade-freethrowsattempted", "ft")
+            )
+            oreb = _safe_float(_get_stat(vals, "offensiverebounds", "oreb")) or 0.0
+            dreb = _safe_float(_get_stat(vals, "defensiverebounds", "dreb")) or 0.0
+            ast = _safe_float(_get_stat(vals, "assists", "ast")) or 0.0
+            stl = _safe_float(_get_stat(vals, "steals", "stl")) or 0.0
+            blk_v = _safe_float(_get_stat(vals, "blocks", "blk")) or 0.0
+            tov = _safe_float(_get_stat(vals, "turnovers", "to")) or 0.0
+            pf = _safe_float(_get_stat(vals, "fouls", "pf")) or 0.0
+            pm = _safe_float(_get_stat(vals, "plusminus", "+/-"))
+
+            off_raw, def_raw = compute_box_off_def_raw(
+                pts=pts,
+                fgm=fgm or 0.0,
+                fga=fga or 0.0,
+                ftm=ftm or 0.0,
+                fta=fta or 0.0,
+                oreb=oreb,
+                dreb=dreb,
+                ast=ast,
+                stl=stl,
+                blk=blk_v,
+                tov=tov,
+                pf=pf,
+            )
+
+            players_out.append(
+                {
+                    "sport_id": sport_id,
+                    "external_source": "espn_nba",
+                    "external_id": ext_id,
+                    "full_name": full_name,
+                    "normalized_name": normalize_player_name(full_name),
+                    "position": pos,
+                }
+            )
+            apps_out.append(
+                {
+                    "event_id": event_id,
+                    "external_id": ext_id,
+                    "participant_id": pid,
+                    "side": side,
+                    "minutes": round(float(mins), 2),
+                    "starter": 1 if a_row.get("starter") else 0,
+                    "off_box_raw": off_raw,
+                    "def_box_raw": def_raw,
+                    "plus_minus": round(float(pm), 1) if pm is not None else None,
+                }
+            )
+
+    return players_out, apps_out
+
+
+def _persist_nba_player_rows(
+    session: Session,
+    sport_id: int,
+    player_rows: list[dict[str, Any]],
+    raw_app_rows: list[dict[str, Any]],
+) -> tuple[int, int]:
+    """Persiste jugadores y apariciones NBA resolviendo `external_id -> player_id` en lote."""
+    if not player_rows or not raw_app_rows:
+        return 0, 0
+
+    dedup_players: dict[str, dict[str, Any]] = {}
+    for pr in player_rows:
+        dedup_players[str(pr["external_id"])] = pr
+
+    p_written = bulk_upsert_players(session, list(dedup_players.values()))
+    session.flush()
+
+    ext_to_pid = {
+        str(ext_id): int(pid)
+        for pid, ext_id in session.execute(
+            select(Player.id, Player.external_id).where(
+                Player.sport_id == sport_id,
+                Player.external_source == "espn_nba",
+            )
+        ).all()
+    }
+
+    # Deduplicar por (event_id, player_id) conservando última aparición válida
+    dedup_apps: dict[tuple[int, int], dict[str, Any]] = {}
+    for ar in raw_app_rows:
+        pid = ext_to_pid.get(str(ar["external_id"]))
+        if pid is None:
+            continue
+        eid = int(ar["event_id"])
+        dedup_apps[(eid, pid)] = {
+            "event_id": eid,
+            "player_id": pid,
+            "participant_id": int(ar["participant_id"]),
+            "side": str(ar["side"]),
+            "minutes": float(ar["minutes"]),
+            "starter": int(ar["starter"]),
+            "off_box_raw": ar.get("off_box_raw"),
+            "def_box_raw": ar.get("def_box_raw"),
+            "plus_minus": ar.get("plus_minus"),
+        }
+
+    a_written = bulk_upsert_player_appearances(session, list(dedup_apps.values()))
+    return p_written, a_written
+
+
+def ingest_nba_player_boxscores_sportsdataverse(
+    session: Session,
+    *,
+    start_year: int = 2016,
+    end_year: int = 2027,
+    csv_loader: Callable[[int], pd.DataFrame | None] | None = None,
+) -> dict[str, Any]:
+    """Carga histórica compacta de apariciones individuales NBA (`minutes > 0`) desde SportsDataverse ($0)."""
+    sport, league, teams_by_name = _get_nba_context(session)
+    loader = csv_loader or _default_player_csv_loader
+
+    existing_events = list(
+        session.scalars(select(Event).where(Event.league_id == league.id))
+    )
+    events_by_espn_id: dict[str, Event] = {}
+    for ev in existing_events:
+        eid = str((ev.external_ids_json or {}).get("espn_id") or "").strip()
+        if eid:
+            events_by_espn_id[eid] = ev
+
+    seasons_loaded = 0
+    players_upserted = 0
+    appearances_written = 0
+    unmatched_games = 0
+
+    for year in range(start_year, end_year + 1):
+        df = loader(year)
+        if df is None or df.empty:
+            continue
+        if "season_type" in df.columns:
+            df = df[df["season_type"].isin(_OFFICIAL_SEASON_TYPES)]
+        if df.empty:
+            continue
+
+        mins_s = pd.to_numeric(df["minutes"], errors="coerce").fillna(0.0)
+        df = df.loc[mins_s > 0.0].copy()
+        if df.empty:
+            continue
+
+        seasons_loaded += 1
+        gids = df["game_id"].astype(str).str.strip().tolist()
+        aids = df["athlete_id"].astype(str).str.strip().tolist()
+        names = df["athlete_display_name"].fillna("").astype(str).str.strip().tolist()
+        poss = (
+            df["athlete_position_abbreviation"].fillna("").astype(str).str.strip().tolist()
+            if "athlete_position_abbreviation" in df.columns
+            else [""] * len(df)
+        )
+        teams_raw = df["team_display_name"].fillna("").astype(str).tolist()
+        has_raw = df["home_away"].fillna("").astype(str).str.strip().str.lower().tolist()
+        starters = df["starter"].fillna(False).astype(bool).tolist() if "starter" in df.columns else [False] * len(df)
+
+        def _col_arr(col_name: str) -> np.ndarray:
+            if col_name not in df.columns:
+                return np.zeros(len(df), dtype=float)
+            return pd.to_numeric(df[col_name], errors="coerce").fillna(0.0).to_numpy(dtype=float)
+
+        mins_arr = _col_arr("minutes")
+        pts_arr = _col_arr("points")
+        fgm_arr = _col_arr("field_goals_made")
+        fga_arr = _col_arr("field_goals_attempted")
+        ftm_arr = _col_arr("free_throws_made")
+        fta_arr = _col_arr("free_throws_attempted")
+        oreb_arr = _col_arr("offensive_rebounds")
+        dreb_arr = _col_arr("defensive_rebounds")
+        ast_arr = _col_arr("assists")
+        stl_arr = _col_arr("steals")
+        blk_arr = _col_arr("blocks")
+        tov_arr = _col_arr("turnovers")
+        pf_arr = _col_arr("fouls")
+        pm_series = (
+            pd.to_numeric(df["plus_minus"], errors="coerce").to_numpy(dtype=float)
+            if "plus_minus" in df.columns
+            else np.full(len(df), np.nan)
+        )
+
+        off_arr = pts_arr + 0.4 * fgm_arr - 0.7 * fga_arr - 0.4 * (fta_arr - ftm_arr) + 0.7 * oreb_arr + 0.7 * ast_arr - tov_arr
+        def_arr = 0.3 * dreb_arr + stl_arr + 0.7 * blk_arr - 0.4 * pf_arr
+
+        player_rows: list[dict[str, Any]] = []
+        raw_app_rows: list[dict[str, Any]] = []
+        seen_unmatched: set[str] = set()
+
+        for idx in range(len(df)):
+            gid = gids[idx]
+            ev = events_by_espn_id.get(gid)
+            if ev is None:
+                seen_unmatched.add(gid)
+                continue
+            ext_id = aids[idx]
+            full_name = names[idx][:120]
+            if not ext_id or ext_id.lower() == "nan" or not full_name:
+                continue
+
+            ha = has_raw[idx]
+            if ha == "home":
+                side, pid = "home", ev.home_id
+            elif ha == "away":
+                side, pid = "away", ev.away_id
+            else:
+                t_canon = canonical_nba_team_name(teams_raw[idx])
+                t_part = teams_by_name.get(t_canon) if t_canon else None
+                if t_part is None:
+                    continue
+                if t_part.id == ev.home_id:
+                    side, pid = "home", ev.home_id
+                elif t_part.id == ev.away_id:
+                    side, pid = "away", ev.away_id
+                else:
+                    continue
+
+            pm_val = pm_series[idx]
+            player_rows.append(
+                {
+                    "sport_id": sport.id,
+                    "external_source": "espn_nba",
+                    "external_id": ext_id,
+                    "full_name": full_name,
+                    "normalized_name": normalize_player_name(full_name),
+                    "position": poss[idx][:12] or None,
+                }
+            )
+            raw_app_rows.append(
+                {
+                    "event_id": ev.id,
+                    "external_id": ext_id,
+                    "participant_id": pid,
+                    "side": side,
+                    "minutes": round(float(mins_arr[idx]), 2),
+                    "starter": 1 if starters[idx] else 0,
+                    "off_box_raw": round(float(off_arr[idx]), 4),
+                    "def_box_raw": round(float(def_arr[idx]), 4),
+                    "plus_minus": None if math.isnan(pm_val) else round(float(pm_val), 1),
+                }
+            )
+
+        unmatched_games += len(seen_unmatched)
+        p_w, a_w = _persist_nba_player_rows(session, sport.id, player_rows, raw_app_rows)
+        players_upserted += p_w
+        appearances_written += a_w
+        session.commit()
+
+    return {
+        "source": "sportsdataverse_espn_nba_players",
+        "seasons_loaded": seasons_loaded,
+        "players_upserted": players_upserted,
+        "appearances_written": appearances_written,
+        "unmatched_games": unmatched_games,
+    }
+
+
 def _extract_espn_summary_box(team_block: dict[str, Any]) -> dict[str, float | None]:
     stats_map: dict[str, Any] = {}
     for entry in team_block.get("statistics") or []:
@@ -529,11 +923,22 @@ def sync_recent_finished_nba_espn(
             )
         ).all()
     )
+    events_with_players: set[int] = set(
+        session.scalars(
+            select(PlayerAppearance.event_id)
+            .join(Event, Event.id == PlayerAppearance.event_id)
+            .where(Event.league_id == league.id)
+            .distinct()
+        ).all()
+    )
 
     events_closed = 0
     boxscores_synced = 0
     stats_written = 0
+    player_apps_written = 0
     stat_rows: list[dict[str, Any]] = []
+    pending_players: list[dict[str, Any]] = []
+    pending_player_apps: list[dict[str, Any]] = []
 
     for offset in range(max(days_back, 0), -1, -1):
         d = ref_day - timedelta(days=offset)
@@ -632,7 +1037,7 @@ def sync_recent_finished_nba_espn(
 
             went_ot = len(home_c.get("linescores") or []) > 4 or len(away_c.get("linescores") or []) > 4
 
-            if ev.id not in events_with_poss and espn_id:
+            if (ev.id not in events_with_poss or ev.id not in events_with_players) and espn_id:
                 try:
                     s_resp = http.get(
                         ESPN_NBA_SUMMARY_URL,
@@ -641,28 +1046,43 @@ def sync_recent_finished_nba_espn(
                     )
                     if s_resp.status_code == 200:
                         summ = s_resp.json()
-                        bs_teams = (summ.get("boxscore") or {}).get("teams") or []
-                        h_blk = next((b for b in bs_teams if b.get("homeAway") == "home"), None)
-                        a_blk = next((b for b in bs_teams if b.get("homeAway") == "away"), None)
-                        if h_blk and a_blk:
-                            h_box = _extract_espn_summary_box(h_blk)
-                            a_box = _extract_espn_summary_box(a_blk)
-                            stat_rows.extend(
-                                _build_box_stat_rows(
-                                    ev.id,
-                                    h_part.id,
-                                    a_part.id,
-                                    h_score,
-                                    a_score,
-                                    h_box,
-                                    a_box,
-                                    is_playoffs=(stype == 3),
-                                    went_overtime=went_ot,
-                                    source="espn_nba",
+                        if ev.id not in events_with_poss:
+                            bs_teams = (summ.get("boxscore") or {}).get("teams") or []
+                            h_blk = next((b for b in bs_teams if b.get("homeAway") == "home"), None)
+                            a_blk = next((b for b in bs_teams if b.get("homeAway") == "away"), None)
+                            if h_blk and a_blk:
+                                h_box = _extract_espn_summary_box(h_blk)
+                                a_box = _extract_espn_summary_box(a_blk)
+                                stat_rows.extend(
+                                    _build_box_stat_rows(
+                                        ev.id,
+                                        h_part.id,
+                                        a_part.id,
+                                        h_score,
+                                        a_score,
+                                        h_box,
+                                        a_box,
+                                        is_playoffs=(stype == 3),
+                                        went_overtime=went_ot,
+                                        source="espn_nba",
+                                    )
                                 )
+                                events_with_poss.add(ev.id)
+                                boxscores_synced += 1
+                        if ev.id not in events_with_players:
+                            p_rows, a_rows = _extract_espn_summary_players(
+                                summ,
+                                event_id=ev.id,
+                                home_id=h_part.id,
+                                away_id=a_part.id,
+                                home_name=h_canon,
+                                away_name=a_canon,
+                                sport_id=sport.id,
                             )
-                            events_with_poss.add(ev.id)
-                            boxscores_synced += 1
+                            if p_rows and a_rows:
+                                pending_players.extend(p_rows)
+                                pending_player_apps.extend(a_rows)
+                                events_with_players.add(ev.id)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Error descargando box score ESPN NBA %s: %s", espn_id, exc)
                 if http_session is None:
@@ -670,6 +1090,10 @@ def sync_recent_finished_nba_espn(
 
     if stat_rows:
         stats_written += bulk_upsert_event_stats(session, stat_rows)
+    if pending_players and pending_player_apps:
+        _, player_apps_written = _persist_nba_player_rows(
+            session, sport.id, pending_players, pending_player_apps
+        )
     session.commit()
 
     return {
@@ -678,6 +1102,7 @@ def sync_recent_finished_nba_espn(
         "events_closed": events_closed,
         "boxscores_synced": boxscores_synced,
         "stats_written": stats_written,
+        "player_appearances_written": player_apps_written,
     }
 
 
@@ -940,14 +1365,27 @@ def audit_nba_database(session: Session) -> dict[str, Any]:
         )
         or 0
     )
+    n_players = (
+        session.scalar(select(func.count(Player.id)).where(Player.sport_id == sport.id)) or 0
+    )
+    n_player_events = (
+        session.scalar(
+            select(func.count(func.distinct(PlayerAppearance.event_id)))
+            .join(Event, Event.id == PlayerAppearance.event_id)
+            .where(Event.league_id == league.id)
+        )
+        or 0
+    )
 
     return {
         "total_events": total_events,
         "finished_events": finished_events,
         "scheduled_events": scheduled_events,
         "total_participants": total_participants,
+        "total_players": n_players,
         "date_range": f"{min_d} .. {max_d}" if min_d else "N/A",
         "possessions_coverage_pct": round(100.0 * n_poss / finished_events, 1) if finished_events else 0.0,
+        "player_box_coverage_pct": round(100.0 * n_player_events / finished_events, 1) if finished_events else 0.0,
         "elo_coverage_pct": round(100.0 * n_elo / total_events, 1) if total_events else 0.0,
     }
 

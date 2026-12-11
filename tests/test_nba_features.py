@@ -88,7 +88,7 @@ def test_nba_zero_data_leakage_future_mutation() -> None:
     df_orig = _synthetic_nba_matches()
     _, X_orig = build_nba_feature_matrix(df_orig)
 
-    assert len(ALL_NBA_FEATURE_COLS) == 125
+    assert len(ALL_NBA_FEATURE_COLS) == 153
     assert list(X_orig.columns) == ALL_NBA_FEATURE_COLS
     for mkt, cols in NBA_MARKET_FEATURE_SETS.items():
         assert all(c in X_orig.columns for c in cols), f"Columna faltante en perfil {mkt}"
@@ -314,4 +314,142 @@ def test_nba_elo_hca50_and_adaptive_league_baselines_causal() -> None:
 
     # Ventaja local implícita en proj_pts_margin debe comprimirse al bajar el margen real de +4 a +1
     assert X.loc[89, "proj_pts_margin"] < X.loc[44, "proj_pts_margin"]
+
+
+def test_nba_block3_player_impact_zero_leakage_and_live_injuries() -> None:
+    """Verifica Bloque 3: cero fuga temporal con player_appearances, baja aguda vs crónica y normalización."""
+    from src.sports.nba.player_impact import (
+        extract_espn_athlete_id,
+        normalize_player_name,
+    )
+
+    assert normalize_player_name("Nikola Jokić") == "nikola jokic"
+    assert normalize_player_name("Luka Dončić") == "luka doncic"
+    assert normalize_player_name("Jabari Smith Jr.") == "jabari smith"
+    assert normalize_player_name("P.J. Washington") == "pj washington"
+    assert (
+        extract_espn_athlete_id(
+            {"links": [{"href": "https://www.espn.com/nba/player/_/id/4397020/luguentz-dort"}]}
+        )
+        == "4397020"
+    )
+
+    # 8 partidos históricos entre equipo 1 (con superestrella id=901) y equipo 2 (rotación pareja)
+    base = _synthetic_nba_matches().iloc[0].to_dict()
+    games = []
+    app_rows = []
+    for i, dt in enumerate(pd.date_range("2026-10-25", periods=8, freq="2D")):
+        eid = 500 + i
+        games.append(
+            {
+                **base,
+                "event_id": eid,
+                "season": "2026-27",
+                "event_date": dt,
+                "home_id": 1,
+                "away_id": 2,
+                "home_score": 118.0,
+                "away_score": 108.0,
+                "status": "finished",
+            }
+        )
+        # Equipo 1: superestrella 901 (36 min, producción élite) + 4 compañeros promedio + 1 estrella lesionada larga 999 (solo jugó partido 0)
+        app_rows.append(
+            {
+                "event_id": eid,
+                "participant_id": 1,
+                "side": "home",
+                "athlete_id": "901",
+                "athlete_name": "Nikola Jokić",
+                "normalized_name": "nikola jokic",
+                "minutes": 36.0,
+                "starter": 1,
+                "off_box_raw": 28.0,
+                "def_box_raw": 8.0,
+                "plus_minus": 14.0,
+            }
+        )
+        for j in range(4):
+            app_rows.append(
+                {
+                    "event_id": eid,
+                    "participant_id": 1,
+                    "side": "home",
+                    "athlete_id": f"91{j}",
+                    "athlete_name": f"Role Home {j}",
+                    "normalized_name": f"role home {j}",
+                    "minutes": 34.0,
+                    "starter": 1,
+                    "off_box_raw": 9.0,
+                    "def_box_raw": 3.0,
+                    "plus_minus": 2.0,
+                }
+            )
+        # Equipo 2: 5 titulares promedio
+        for j in range(5):
+            app_rows.append(
+                {
+                    "event_id": eid,
+                    "participant_id": 2,
+                    "side": "away",
+                    "athlete_id": f"82{j}",
+                    "athlete_name": f"Role Away {j}",
+                    "normalized_name": f"role away {j}",
+                    "minutes": 35.0,
+                    "starter": 1,
+                    "off_box_raw": 9.0,
+                    "def_box_raw": 3.0,
+                    "plus_minus": -2.0,
+                }
+            )
+
+    # Añadir 1 partido futuro (scheduled)
+    fut_eid = 600
+    games.append(
+        {
+            **base,
+            "event_id": fut_eid,
+            "season": "2026-27",
+            "event_date": pd.Timestamp("2026-11-15"),
+            "home_id": 1,
+            "away_id": 2,
+            "home_score": np.nan,
+            "away_score": np.nan,
+            "status": "scheduled",
+        }
+    )
+
+    df_games = pd.DataFrame(games)
+    df_apps = pd.DataFrame(app_rows)
+
+    # A. Sano (sin lesiones en partido futuro)
+    _, X_healthy = build_nba_feature_matrix(
+        df_games, player_appearances_df=df_apps, live_injuries_by_event={}
+    )
+    # B. Estrella 901 Out en partido futuro (matched por nombre normalizado sin tilde!)
+    _, X_star_out = build_nba_feature_matrix(
+        df_games,
+        player_appearances_df=df_apps,
+        live_injuries_by_event={fut_eid: {"home": {"nm:nikola jokic": 1.0}}},
+    )
+
+    # Cero fuga hacia el pasado: filas históricas 0..7 son 100% idénticas
+    pd.testing.assert_frame_equal(
+        X_healthy.iloc[:8], X_star_out.iloc[:8], check_exact=False, rtol=1e-12, atol=1e-12
+    )
+    # En el partido futuro, con la superestrella Out, avail_imp_h y delta_lineup_h caen con fuerza y acute_miss_h > 0
+    assert X_healthy.loc[8, "roster_imp_h"] > X_healthy.loc[8, "roster_imp_a"]
+    assert X_star_out.loc[8, "avail_imp_h"] < X_healthy.loc[8, "avail_imp_h"] - 1.0
+    assert X_star_out.loc[8, "delta_lineup_h"] < -1.0
+    assert X_star_out.loc[8, "acute_miss_h"] > 1.0
+
+    # Cero fuga al mutar apariciones de un partido futuro finalizado (índice 6..7)
+    df_apps_mut = df_apps.copy()
+    df_apps_mut.loc[df_apps_mut["event_id"] >= 506, "off_box_raw"] = 80.0
+    _, X_mut = build_nba_feature_matrix(
+        df_games, player_appearances_df=df_apps_mut, live_injuries_by_event={}
+    )
+    pd.testing.assert_frame_equal(
+        X_healthy.iloc[:6], X_mut.iloc[:6], check_exact=False, rtol=1e-12, atol=1e-12
+    )
 

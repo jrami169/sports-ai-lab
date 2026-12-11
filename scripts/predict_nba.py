@@ -17,7 +17,7 @@ from src.sports.nba.predict import predict_upcoming_nba_matches
 def main() -> None:
     parser = argparse.ArgumentParser(description="Predictor NBA de producción ($0).")
     parser.add_argument("--days-ahead", type=int, default=7, help="Horizonte en días.")
-    parser.add_argument("--model-version", type=str, default="ensemble_nba_v2_optuna", help="Versión del modelo.")
+    parser.add_argument("--model-version", type=str, default="ensemble_nba_v3_players", help="Versión del modelo.")
     args = parser.parse_args()
 
     engine = build_engine()

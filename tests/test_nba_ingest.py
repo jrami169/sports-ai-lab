@@ -478,3 +478,201 @@ def test_nba_espn_fixtures_and_recent_boxscore_sync():
     )
     assert res_up_again["fixtures_inserted"] == 0
     assert session.scalar(select(Event).where(Event.status == "finished")).home_score == 103
+
+
+def test_nba_player_boxscore_historical_and_espn_daily_ingest_idempotent():
+    """Verifica ingesta histórica SportsDataverse y diaria ESPN `/summary` de jugadores NBA (Bloque 3)."""
+    from src.core.db.models import Player, PlayerAppearance
+    from src.sports.nba.ingest import (
+        audit_nba_database,
+        ingest_nba_player_boxscores_sportsdataverse,
+    )
+
+    session = _make_memory_session()
+    # Primero cargar 1 partido finalizado histórico (game_id=401909452)
+    team_df = pd.DataFrame(
+        [
+            {
+                "game_id": 401909452,
+                "season": 2027,
+                "season_type": 2,
+                "game_date": "2026-12-05",
+                "game_date_time": "2026-12-05T19:30:00-0500",
+                "team_display_name": "Detroit Pistons",
+                "team_home_away": "home",
+                "team_score": 103,
+                "field_goals_made": 40,
+                "field_goals_attempted": 87,
+                "three_point_field_goals_made": 13,
+                "three_point_field_goals_attempted": 33,
+                "free_throws_made": 10,
+                "free_throws_attempted": 14,
+                "offensive_rebounds": 8,
+                "defensive_rebounds": 23,
+                "total_turnovers": 9,
+            },
+            {
+                "game_id": 401909452,
+                "season": 2027,
+                "season_type": 2,
+                "game_date": "2026-12-05",
+                "game_date_time": "2026-12-05T19:30:00-0500",
+                "team_display_name": "Boston Celtics",
+                "team_home_away": "away",
+                "team_score": 117,
+                "field_goals_made": 45,
+                "field_goals_attempted": 84,
+                "three_point_field_goals_made": 11,
+                "three_point_field_goals_attempted": 29,
+                "free_throws_made": 16,
+                "free_throws_attempted": 21,
+                "offensive_rebounds": 11,
+                "defensive_rebounds": 35,
+                "total_turnovers": 17,
+            },
+        ]
+    )
+    ingest_nba_historical_sportsdataverse(
+        session, start_year=2027, end_year=2027, csv_loader=lambda y: team_df if y == 2027 else None
+    )
+
+    player_df = pd.DataFrame(
+        [
+            {
+                "game_id": 401909452,
+                "season_type": 2,
+                "athlete_id": 4432166,
+                "athlete_display_name": "Cade Cunningham",
+                "athlete_position_abbreviation": "PG",
+                "team_display_name": "Detroit Pistons",
+                "home_away": "home",
+                "minutes": 36.0,
+                "starter": True,
+                "points": 28,
+                "field_goals_made": 10,
+                "field_goals_attempted": 20,
+                "free_throws_made": 5,
+                "free_throws_attempted": 6,
+                "offensive_rebounds": 1,
+                "defensive_rebounds": 6,
+                "assists": 9,
+                "steals": 2,
+                "blocks": 1,
+                "turnovers": 3,
+                "fouls": 2,
+                "plus_minus": -6,
+            },
+            {
+                "game_id": 401909452,
+                "season_type": 2,
+                "athlete_id": 4065648,
+                "athlete_display_name": "Jayson Tatum",
+                "athlete_position_abbreviation": "SF",
+                "team_display_name": "Boston Celtics",
+                "home_away": "away",
+                "minutes": 35.0,
+                "starter": True,
+                "points": 32,
+                "field_goals_made": 12,
+                "field_goals_attempted": 21,
+                "free_throws_made": 5,
+                "free_throws_attempted": 5,
+                "offensive_rebounds": 2,
+                "defensive_rebounds": 8,
+                "assists": 6,
+                "steals": 1,
+                "blocks": 1,
+                "turnovers": 2,
+                "fouls": 2,
+                "plus_minus": 15,
+            },
+            # Jugador con 0 minutos (DNP) -> NO debe almacenarse
+            {
+                "game_id": 401909452,
+                "season_type": 2,
+                "athlete_id": 999999,
+                "athlete_display_name": "Bench DNP",
+                "team_display_name": "Boston Celtics",
+                "home_away": "away",
+                "minutes": 0.0,
+                "starter": False,
+                "points": 0,
+            },
+        ]
+    )
+    res1 = ingest_nba_player_boxscores_sportsdataverse(
+        session, start_year=2027, end_year=2027, csv_loader=lambda y: player_df if y == 2027 else None
+    )
+    assert res1["appearances_written"] == 2
+    assert session.query(Player).count() == 2
+    assert session.query(PlayerAppearance).count() == 2
+
+    # Idempotencia al re-ejecutar
+    res2 = ingest_nba_player_boxscores_sportsdataverse(
+        session, start_year=2027, end_year=2027, csv_loader=lambda y: player_df if y == 2027 else None
+    )
+    assert res2["appearances_written"] == 2
+    assert session.query(PlayerAppearance).count() == 2
+
+    aud = audit_nba_database(session)
+    assert aud["total_players"] == 2
+    assert aud["player_box_coverage_pct"] == 100.0
+
+    # Verificar extracción diaria desde ESPN `/summary` (boxscore.players)
+    scoreboard_2 = {
+        "events": [
+            {
+                "id": "401909500",
+                "date": "2026-12-07T01:00Z",
+                "season": {"year": 2027, "type": 2},
+                "competitions": [
+                    {
+                        "status": {"type": {"state": "post", "completed": True}},
+                        "competitors": [
+                            {"homeAway": "home", "score": "112", "linescores": [{}] * 4, "team": {"displayName": "Boston Celtics"}},
+                            {"homeAway": "away", "score": "104", "linescores": [{}] * 4, "team": {"displayName": "Detroit Pistons"}},
+                        ],
+                    }
+                ],
+            }
+        ]
+    }
+    summary_2 = {
+        "boxscore": {
+            "teams": [
+                {"homeAway": "home", "statistics": [{"name": "fieldGoalsMade-fieldGoalsAttempted", "displayValue": "42-85"}, {"name": "threePointFieldGoalsMade-threePointFieldGoalsAttempted", "displayValue": "14-35"}, {"name": "freeThrowsMade-freeThrowsAttempted", "displayValue": "14-18"}, {"name": "offensiveRebounds", "displayValue": "9"}, {"name": "defensiveRebounds", "displayValue": "32"}, {"name": "totalTurnovers", "displayValue": "11"}]},
+                {"homeAway": "away", "statistics": [{"name": "fieldGoalsMade-fieldGoalsAttempted", "displayValue": "38-86"}, {"name": "threePointFieldGoalsMade-threePointFieldGoalsAttempted", "displayValue": "10-30"}, {"name": "freeThrowsMade-freeThrowsAttempted", "displayValue": "18-22"}, {"name": "offensiveRebounds", "displayValue": "10"}, {"name": "defensiveRebounds", "displayValue": "28"}, {"name": "totalTurnovers", "displayValue": "14"}]},
+            ],
+            "players": [
+                {
+                    "team": {"displayName": "Boston Celtics"},
+                    "statistics": [
+                        {
+                            "keys": ["minutes", "points", "fieldGoalsMade-fieldGoalsAttempted", "freeThrowsMade-freeThrowsAttempted", "offensiveRebounds", "defensiveRebounds", "assists", "steals", "blocks", "turnovers", "fouls", "plusMinus"],
+                            "athletes": [
+                                {"athlete": {"id": "4065648", "displayName": "Jayson Tatum"}, "starter": True, "didNotPlay": False, "stats": ["37", "30", "11-22", "5-6", "2", "7", "5", "1", "1", "2", "2", "+11"]},
+                                {"athlete": {"id": "999998", "displayName": "Unused Sub"}, "starter": False, "didNotPlay": True, "stats": []},
+                            ],
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+
+    class _Resp:
+        def __init__(self, p):
+            self.status_code = 200
+            self._p = p
+        def json(self):
+            return self._p
+
+    class _Http:
+        def get(self, url, params=None, timeout=15):
+            if "summary" in url:
+                return _Resp(summary_2)
+            return _Resp(scoreboard_2)
+
+    sync_res = sync_recent_finished_nba_espn(session, days_back=0, today=date(2026, 12, 6), http_session=_Http())
+    assert sync_res["player_appearances_written"] == 1
+    assert session.query(PlayerAppearance).count() == 3

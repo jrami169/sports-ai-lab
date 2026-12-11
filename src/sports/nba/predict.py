@@ -27,6 +27,10 @@ from src.sports.nba.models import (
     extract_nba_targets,
     fit_predict_tuned_nba_model,
 )
+from src.sports.nba.player_impact import (
+    load_nba_player_appearances,
+    load_nba_prematch_injury_probs,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -63,10 +67,10 @@ NBA_RECONCILE_MARGIN_WEIGHT: float = 0.3130
 NBA_RECONCILE_TOTAL_WEIGHT: float = 0.9971
 NBA_ALPHA_WIN_BLEND: float = 0.5000
 
-# Covarianza residual OOS verificada sobre Holdout 2025-26..2026-27 (n=1,645):
-NBA_DEFAULT_SIGMA_HOME: float = 12.1006
-NBA_DEFAULT_SIGMA_AWAY: float = 11.8380
-NBA_DEFAULT_RHO: float = 0.2566
+# Covarianza residual OOS verificada sobre Holdout 2025-26..2026-27 (n=1,671) con Bloque 3 (Jugadores + Bajas):
+NBA_DEFAULT_SIGMA_HOME: float = 11.9479
+NBA_DEFAULT_SIGMA_AWAY: float = 11.6587
+NBA_DEFAULT_RHO: float = 0.2656
 NBA_DEFAULT_SIGMA_MARGIN: float = math.sqrt(
     NBA_DEFAULT_SIGMA_HOME**2
     + NBA_DEFAULT_SIGMA_AWAY**2
@@ -88,15 +92,26 @@ def _active_markets_by_family(
 def predict_upcoming_nba_matches(
     session: Session,
     days_ahead: int = 7,
-    model_version: str = "ensemble_nba_v2_optuna",
+    model_version: str = "ensemble_nba_v3_players",
 ) -> tuple[pd.DataFrame, int]:
-    """Entrena el Ensemble NBA Optuna y sella predicciones en SQLite para partidos futuros."""
+    """Entrena el Ensemble NBA v3 (Equipo + Impacto Jugadores/Lesiones) y sella predicciones en SQLite."""
     engine = session.get_bind()
     raw_df = load_nba_matches(engine=engine, include_scheduled=True)
     if raw_df.empty:
         return pd.DataFrame(), 0
 
-    meta_df, feat_df = build_nba_feature_matrix(raw_df)
+    player_apps_df = load_nba_player_appearances(engine)
+    sched_ids = raw_df.loc[raw_df["status"] == "scheduled", "event_id"].astype(int).tolist()
+    live_inj_probs = (
+        load_nba_prematch_injury_probs(engine, event_ids=sched_ids)
+        if sched_ids and not player_apps_df.empty
+        else None
+    )
+    meta_df, feat_df = build_nba_feature_matrix(
+        raw_df,
+        player_appearances_df=player_apps_df,
+        live_injuries_by_event=live_inj_probs,
+    )
 
     now_utc = datetime.now(timezone.utc)
     today_date = now_utc.date()

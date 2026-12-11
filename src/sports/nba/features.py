@@ -27,6 +27,10 @@ import pandas as pd
 from sqlalchemy import Engine, text
 
 from src.core.db import build_engine
+from src.sports.nba.player_impact import (
+    NBA_PLAYER_FEATURE_COLS,
+    build_nba_player_feature_block,
+)
 from src.sports.nba.team_mapping import canonical_nba_team_name, get_nba_team_meta
 
 
@@ -269,6 +273,7 @@ NBA_FEATURE_GROUPS: dict[str, list[str]] = {
     "F8_H2H": [
         "h2h_n", "h2h_margin_h", "h2h_total_pts", "h2h_win_rate_h",
     ],
+    "F9_Player_Roster_Availability": list(NBA_PLAYER_FEATURE_COLS),
 }
 
 ALL_NBA_FEATURE_COLS: list[str] = [
@@ -292,6 +297,7 @@ NBA_MARKET_FEATURE_SETS: dict[str, list[str]] = {
         ]
         + NBA_FEATURE_GROUPS["F7_Fatigue_Schedule_Context"]
         + NBA_FEATURE_GROUPS["F8_H2H"]
+        + NBA_FEATURE_GROUPS["F9_Player_Roster_Availability"]
     ),
     "spread": (
         NBA_FEATURE_GROUPS["F1_Ratings"]
@@ -307,6 +313,7 @@ NBA_MARKET_FEATURE_SETS: dict[str, list[str]] = {
         ]
         + NBA_FEATURE_GROUPS["F7_Fatigue_Schedule_Context"]
         + NBA_FEATURE_GROUPS["F8_H2H"]
+        + NBA_FEATURE_GROUPS["F9_Player_Roster_Availability"]
     ),
     "total_points": (
         ["elo_sum", "elo_diff"]
@@ -317,6 +324,7 @@ NBA_MARKET_FEATURE_SETS: dict[str, list[str]] = {
         + NBA_FEATURE_GROUPS["F6_Momentum_Style"]
         + NBA_FEATURE_GROUPS["F7_Fatigue_Schedule_Context"]
         + ["h2h_n", "h2h_total_pts"]
+        + NBA_FEATURE_GROUPS["F9_Player_Roster_Availability"]
     ),
     "home_points": (
         ["elo_home", "elo_away", "elo_diff", "elo_prob_h", "win_pct_s_h", "win_pct_s_a"]
@@ -334,6 +342,7 @@ NBA_MARKET_FEATURE_SETS: dict[str, list[str]] = {
             "h_pts_f_std10", "h_net_trend", "h_pace_trend", "h_ast_e10", "h_paint_e10",
         ]
         + NBA_FEATURE_GROUPS["F7_Fatigue_Schedule_Context"]
+        + NBA_FEATURE_GROUPS["F9_Player_Roster_Availability"]
     ),
     "away_points": (
         ["elo_home", "elo_away", "elo_diff", "elo_prob_h", "win_pct_s_h", "win_pct_s_a"]
@@ -351,6 +360,7 @@ NBA_MARKET_FEATURE_SETS: dict[str, list[str]] = {
             "a_pts_f_std10", "a_net_trend", "a_pace_trend", "a_ast_e10", "a_paint_e10",
         ]
         + NBA_FEATURE_GROUPS["F7_Fatigue_Schedule_Context"]
+        + NBA_FEATURE_GROUPS["F9_Player_Roster_Availability"]
     ),
     "all": ALL_NBA_FEATURE_COLS,
 }
@@ -399,8 +409,11 @@ def _new_venue_hist() -> dict[str, deque]:
 
 def build_nba_feature_matrix(
     df_raw: pd.DataFrame,
+    *,
+    player_appearances_df: pd.DataFrame | None = None,
+    live_injuries_by_event: dict[int, dict[str, dict[str, float]]] | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Genera matriz de features estrictamente causal para NBA.
+    """Genera matriz de features estrictamente causal para NBA (153 features: 125 equipo + 28 jugadores).
 
     Retorna `(df_ordenado, X_features)` con índice alineado y `dtype=float64`.
     Garantiza aislamiento del mismo día y soporte limpio de eventos `scheduled`.
@@ -1090,6 +1103,13 @@ def build_nba_feature_matrix(
 
     _flush_pending_updates()
 
-    X = pd.DataFrame(feat_rows, columns=ALL_NBA_FEATURE_COLS, index=df.index, dtype=float)
+    base_cols = [c for c in ALL_NBA_FEATURE_COLS if c not in NBA_PLAYER_FEATURE_COLS]
+    X_base = pd.DataFrame(feat_rows, columns=base_cols, index=df.index, dtype=float)
+    X_players, _ = build_nba_player_feature_block(
+        df,
+        player_appearances_df,
+        live_injuries_by_event=live_injuries_by_event,
+    )
+    X = pd.concat([X_base, X_players], axis=1)[ALL_NBA_FEATURE_COLS]
     X = X.replace([np.inf, -np.inf], np.nan)
     return df, X

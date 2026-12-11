@@ -72,7 +72,7 @@ def _run_sqlite_migrations(engine: Engine) -> None:
                     "WHERE status != 'void_leakage'"
                 )
             )
-        conn.execute(text("PRAGMA user_version = 3"))
+        conn.execute(text("PRAGMA user_version = 4"))
 
 
 def init_db(database_url: str | None = None) -> Engine:
