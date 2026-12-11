@@ -647,6 +647,147 @@
       border-radius: 12px;
     }
 
+    /* ==================== GLOBAL SCOPE SWITCHER & DAILY ATTRIBUTION ==================== */
+    .qs-scope-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+      padding: 10px 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      border-radius: 14px;
+    }
+    .qs-scope-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-2);
+      font-size: 0.8rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .qs-scope-btn:hover { border-color: var(--brand); color: var(--text); }
+    .qs-scope-btn.active {
+      background: var(--brand);
+      border-color: var(--brand);
+      color: #ffffff;
+      box-shadow: 0 2px 10px rgba(55, 77, 245, 0.25);
+    }
+    .qs-scope-btn:not(.active) .qs-period-pnl.pos { color: var(--green-text); }
+    .qs-scope-btn:not(.active) .qs-period-pnl.neg { color: var(--red-text); }
+    .qs-scope-ico { font-size: 0.92rem; line-height: 1; }
+    .qs-scope-note {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .qs-sports-kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .qs-sport-tile {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 11px 13px;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .qs-sport-tile-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .qs-sport-tile-pnl {
+      font-size: 1.05rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .qs-sport-tile-pnl.pos { color: var(--green-text); }
+    .qs-sport-tile-pnl.neg { color: var(--red-text); }
+    .qs-sport-tile-meta {
+      font-size: 0.72rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    .qs-cal-cell.clickable { cursor: pointer; transition: transform 0.12s ease, border-color 0.12s ease; }
+    .qs-cal-cell.clickable:hover { border-color: var(--brand); transform: translateY(-1px); }
+    .qs-cal-cell.selected {
+      outline: 2px solid var(--brand);
+      outline-offset: -1px;
+    }
+    .qs-day-detail {
+      margin-top: 12px;
+      padding: 12px;
+      background: var(--surface-3);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      font-size: 0.76rem;
+    }
+    .qs-day-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .qs-day-detail-title {
+      font-weight: 800;
+      font-size: 0.8rem;
+      color: var(--text);
+    }
+    .qs-day-detail-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .qs-day-sec-lbl {
+      font-size: 0.68rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      font-weight: 700;
+      margin-bottom: 5px;
+    }
+    .qs-day-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 3px 0;
+      font-variant-numeric: tabular-nums;
+    }
+    .qs-day-row-lbl {
+      color: var(--text-2);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .qs-day-row-val { font-weight: 700; white-space: nowrap; }
+    .qs-day-row-val.pos { color: var(--green-text); }
+    .qs-day-row-val.neg { color: var(--red-text); }
+
     @media (max-width: 960px) {
       .qs-hero-grid, .qs-overview-grid, .qs-two-col { grid-template-columns: minmax(0, 1fr); }
     }

@@ -1,14 +1,31 @@
       // ==================== QUANT PERFORMANCE STUDIO ====================
       (function initQuantPerfStudio() {
-        if (typeof PERF_PERIODS === 'undefined' || !PERF_PERIODS) return;
+        const hasScopes = typeof PERF_SCOPES !== 'undefined' && PERF_SCOPES && Object.keys(PERF_SCOPES).length > 0;
+        if (!hasScopes && (typeof PERF_PERIODS === 'undefined' || !PERF_PERIODS)) return;
+
+        const SCOPE_STORAGE_KEY = 'sports_ai_lab_perf_scope';
+        function resolveInitialScope() {
+          if (!hasScopes) return 'fallback';
+          try {
+            const saved = window.localStorage ? window.localStorage.getItem(SCOPE_STORAGE_KEY) : null;
+            if (saved && PERF_SCOPES[saved]) return saved;
+          } catch (_e) {}
+          if (typeof DEFAULT_PERF_SCOPE !== 'undefined' && PERF_SCOPES[DEFAULT_PERF_SCOPE]) return DEFAULT_PERF_SCOPE;
+          if (PERF_SCOPES.all) return 'all';
+          return Object.keys(PERF_SCOPES)[0];
+        }
 
         const qsState = {
+          scope: resolveInitialScope(),
           period: 'all',
           chartView: 'equity', // 'equity' | 'daily'
           calMonth: null,
+          selectedDate: null,
         };
 
         const MONTH_ES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        const SPORT_NAMES = { all: 'Global (100 u)', football: 'Fútbol', nba: 'NBA', tennis: 'Tenis' };
+        const SPORT_ICONS = { all: '🌐', football: '⚽', nba: '🏀', tennis: '🎾' };
 
         function qEsc(v) {
           return typeof escapeHtml === 'function'
@@ -24,8 +41,22 @@
           const p = Number(v) * 100;
           return `${signed && p >= 0 ? '+' : ''}${p.toFixed(dec)}%`;
         }
+        function getScopeObj() {
+          if (hasScopes && PERF_SCOPES[qsState.scope]) return PERF_SCOPES[qsState.scope];
+          return {
+            sport_code: 'fallback',
+            is_global: false,
+            initial_bankroll: 100,
+            available_months: [],
+            periods: (typeof PERF_PERIODS !== 'undefined' && PERF_PERIODS) ? PERF_PERIODS : {},
+          };
+        }
+        function getPeriodMap() {
+          return getScopeObj().periods || {};
+        }
         function getPeriodData() {
-          return PERF_PERIODS[qsState.period] || PERF_PERIODS.all || Object.values(PERF_PERIODS)[0] || null;
+          const pMap = getPeriodMap();
+          return pMap[qsState.period] || pMap.all || Object.values(pMap)[0] || null;
         }
         function pickPnl(obj) { return Number(obj.pnl_kelly || 0); }
         function pickYield(obj) { return obj.yield_kelly; }
@@ -38,11 +69,61 @@
           return '';
         }
 
+        function updateScopeBar() {
+          const bar = document.getElementById('perf-scope-bar');
+          if (bar && hasScopes) {
+            bar.querySelectorAll('[data-perf-scope]').forEach((btn) => {
+              const sk = btn.dataset.perfScope;
+              btn.classList.toggle('active', sk === qsState.scope);
+              const allObj = (PERF_SCOPES[sk] && PERF_SCOPES[sk].periods) ? (PERF_SCOPES[sk].periods.all || {}) : null;
+              const pnlSpan = btn.querySelector('[data-scope-pnl-key]');
+              if (allObj && pnlSpan) {
+                const pv = pickPnl(allObj);
+                pnlSpan.textContent = qSigned(pv);
+                pnlSpan.className = 'qs-period-pnl ' + (pv > 0 ? 'pos' : pv < 0 ? 'neg' : '');
+              }
+            });
+          }
+          const noteEl = document.getElementById('qs-scope-note');
+          if (noteEl) {
+            if (qsState.scope === 'all') {
+              noteEl.textContent = 'Bankroll compartido de 100 u (100 %) distribuido entre Fútbol y NBA';
+            } else {
+              const spName = SPORT_NAMES[qsState.scope] || qsState.scope.toUpperCase();
+              noteEl.textContent = `Seguimiento aislado de ${spName} sobre capital independiente de 100 u`;
+            }
+          }
+        }
+
         function updatePeriodPills() {
+          const pBar = document.getElementById('perf-period-bar');
+          const pMap = getPeriodMap();
+          if (qsState.period !== 'all' && !pMap[qsState.period]) {
+            qsState.period = 'all';
+          }
+          if (pBar && hasScopes) {
+            const scopeObj = getScopeObj();
+            const months = scopeObj.available_months || [];
+            const allData = pMap.all || {};
+            const allPnl = pickPnl(allData);
+            let pillsHtml = `<button type="button" class="qs-period-btn${qsState.period === 'all' ? ' active' : ''}" data-perf-period="all">`
+              + `<span>Totalizado</span>`
+              + `<span class="qs-period-pnl ${allPnl > 0 ? 'pos' : allPnl < 0 ? 'neg' : ''}" data-period-pnl-key="all">${qSigned(allPnl)}</span>`
+              + `</button>`;
+            months.forEach((mo) => {
+              const mv = pickPnl(mo);
+              pillsHtml += `<button type="button" class="qs-period-btn${qsState.period === mo.key ? ' active' : ''}" data-perf-period="${qEsc(mo.key)}" title="${qEsc(mo.label)} (${mo.settled_picks || 0} liquidados, ${mo.pending_picks || 0} pendientes)">`
+                + `<span>${qEsc(mo.short_label || mo.label || mo.key)}</span>`
+                + `<span class="qs-period-pnl ${mv > 0 ? 'pos' : mv < 0 ? 'neg' : ''}" data-period-pnl-key="${qEsc(mo.key)}">${qSigned(mv)}</span>`
+                + `</button>`;
+            });
+            pBar.innerHTML = pillsHtml;
+            return;
+          }
           document.querySelectorAll('#perf-period-bar [data-perf-period]').forEach((btn) => {
             const pk = btn.dataset.perfPeriod;
             btn.classList.toggle('active', pk === qsState.period);
-            const pObj = PERF_PERIODS[pk];
+            const pObj = pMap[pk];
             const pnlSpan = btn.querySelector('[data-period-pnl-key]');
             if (pObj && pnlSpan) {
               const pv = pickPnl(pObj);
@@ -60,9 +141,12 @@
           const roi = Number(data.roi_kelly ?? 0);
           const yld = pickYield(data);
           const exp = data.expectancy_kelly;
+          const scopeLbl = data.is_global
+            ? `Global (${initBk.toFixed(0)} u)`
+            : (SPORT_NAMES[data.sport_code] || '');
 
           const titleEl = document.getElementById('qs-period-title');
-          if (titleEl) titleEl.textContent = `Balance · ${pLabel}`;
+          if (titleEl) titleEl.textContent = scopeLbl ? `Balance ${scopeLbl} · ${pLabel}` : `Balance · ${pLabel}`;
 
           const cntEl = document.getElementById('qs-counts-badge');
           if (cntEl) cntEl.textContent = `${data.settled_picks || 0} resueltos · ${data.pending_picks || 0} pend.`;
@@ -176,7 +260,11 @@
 
           if (view === 'equity') {
             const pts = data.equity_curve || [];
-            if (titleEl) titleEl.textContent = 'Evolución del Bankroll (Base 100 u)';
+            if (titleEl) {
+              titleEl.textContent = data.is_global
+                ? 'Evolución del Bankroll Global (Base 100 u)'
+                : 'Evolución del Bankroll (Base 100 u)';
+            }
             if (tipBtn) tipBtn.setAttribute('data-tip', 'Muestra cómo evoluciona tu saldo pick a pick desde 100 u. La línea azul incluye todos los picks y la verde solo los Picks Principales (#1 por partido). Pasa el cursor para ver cada pick.');
             if (legEl) {
               legEl.innerHTML = `<span class="qs-leg-item"><span class="qs-leg-dot" style="background:#374df5;"></span>Balance Total</span><span class="qs-leg-item"><span class="qs-leg-dot" style="background:#16c784;"></span>Solo Principales</span>`;
@@ -297,14 +385,110 @@
           attachSvgTooltip(stage, stage.querySelector('.qs-tooltip'), stage.querySelector('svg'), days, xCenter, (d) => {
             const pv = pickPnl(d);
             const cum = Number(d.cum_kelly);
+            const spRows = (d.by_sport || []).map((sp) => {
+              const spv = pickPnl(sp);
+              const ico = SPORT_ICONS[sp.sport_code] || '';
+              return `<div class="qs-tooltip-row"><span>${ico} ${qEsc(sp.label)}:</span><strong style="color:${spv >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(spv)}</strong></div>`;
+            }).join('');
+            const topMkts = (d.by_market || []).slice(0, 3).map((mk) => {
+              const mkv = pickPnl(mk);
+              return `<div class="qs-tooltip-row" style="font-size:0.68rem;"><span>${qEsc(mk.label)}</span><span style="color:${mkv >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(mkv)}</span></div>`;
+            }).join('');
             return {
               cy: yAt(pv),
-              html: `<div class="qs-tooltip-title">${qEsc(d.date)}</div>`
-                + `<div class="qs-tooltip-row"><span>Récord:</span><strong>${d.won}G · ${d.lost}P · ${d.void}N</strong></div>`
-                + `<div class="qs-tooltip-row"><span>PnL del día:</span><strong style="color:${pv >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(pv)}</strong></div>`
-                + `<div class="qs-tooltip-row"><span>Saldo acum.:</span><span>${cum.toFixed(2)} u</span></div>`,
+              html: `<div class="qs-tooltip-title">${qEsc(d.date)} · ${d.won}G-${d.lost}P</div>`
+                + `<div class="qs-tooltip-row"><span>Balance 100%:</span><strong style="color:${pv >= 0 ? '#4ade80' : '#fca5a5'}">${qSigned(pv)} (${qPct(d.roi_on_bankroll, true, 2)})</strong></div>`
+                + (spRows ? `<div style="margin-top:4px; padding-top:4px; border-top:1px solid rgba(148,163,184,0.22);">${spRows}</div>` : '')
+                + (topMkts ? `<div style="margin-top:4px; padding-top:4px; border-top:1px solid rgba(148,163,184,0.22);">${topMkts}</div>` : '')
+                + `<div class="qs-tooltip-row" style="margin-top:3px;"><span>Saldo acum.:</span><span>${cum.toFixed(2)} u</span></div>`,
             };
           });
+          const svgEl = stage.querySelector('svg');
+          if (svgEl) {
+            svgEl.addEventListener('click', (ev) => {
+              const rect = svgEl.getBoundingClientRect();
+              const vb = svgEl.viewBox.baseVal;
+              const relX = ((ev.clientX - rect.left) / rect.width) * vb.width;
+              let bestIdx = 0;
+              let bestDist = Infinity;
+              for (let i = 0; i < days.length; i++) {
+                const dist = Math.abs(xCenter(i) - relX);
+                if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+              }
+              const picked = days[bestIdx];
+              if (picked) {
+                qsState.calMonth = picked.month_key;
+                qsState.selectedDate = picked.date;
+                renderCalendar(getPeriodData());
+              }
+            });
+          }
+        }
+
+        function renderDayDetail(d, data) {
+          const box = document.getElementById('qs-day-detail');
+          if (!box) return;
+          if (!d) {
+            box.style.display = 'none';
+            box.innerHTML = '';
+            return;
+          }
+          const pv = pickPnl(d);
+          const col = pv > 0 ? 'var(--green-text)' : (pv < 0 ? 'var(--red-text)' : 'var(--muted)');
+          const initBk = Number((data && data.initial_bankroll) || 100);
+          const pctBank = d.roi_on_bankroll != null ? Number(d.roi_on_bankroll) : (initBk > 0 ? pv / initBk : 0);
+
+          const spList = d.by_sport || [];
+          const spHtml = spList.length
+            ? spList.map((sp) => {
+                const spv = pickPnl(sp);
+                const sCls = spv > 0 ? 'pos' : (spv < 0 ? 'neg' : '');
+                const sPct = sp.roi_on_bankroll != null ? Number(sp.roi_on_bankroll) : (initBk > 0 ? spv / initBk : 0);
+                const ico = SPORT_ICONS[sp.sport_code] || '';
+                return `<div class="qs-day-row">`
+                  + `<span class="qs-day-row-lbl">${ico} ${qEsc(sp.label)} (${sp.won}G-${sp.lost}P · ${Number(sp.staked_kelly || 0).toFixed(1)}u)</span>`
+                  + `<span class="qs-day-row-val ${sCls}">${qSigned(spv)} (${qPct(sPct, true, 2)})</span>`
+                  + `</div>`;
+              }).join('')
+            : '<div style="color:var(--muted);">Sin desglose</div>';
+
+          const mkList = d.by_market || [];
+          const mkHtml = mkList.length
+            ? mkList.map((mk) => {
+                const mkv = pickPnl(mk);
+                const mCls = mkv > 0 ? 'pos' : (mkv < 0 ? 'neg' : '');
+                return `<div class="qs-day-row">`
+                  + `<span class="qs-day-row-lbl" title="${qEsc(mk.label)}">${qEsc(mk.label)} (${mk.won}G-${mk.lost}P)</span>`
+                  + `<span class="qs-day-row-val ${mCls}">${qSigned(mkv)}</span>`
+                  + `</div>`;
+              }).join('')
+            : '<div style="color:var(--muted);">Sin desglose</div>';
+
+          box.style.display = '';
+          box.innerHTML = `
+            <div class="qs-day-detail-head">
+              <div>
+                <div class="qs-day-detail-title">
+                  Jornada ${qEsc(d.date)} ·
+                  <span style="color:${col};">${qSigned(pv)} (${qPct(pctBank, true, 2)} de tu 100%)</span>
+                </div>
+                <div style="font-size:0.71rem; color:var(--muted); margin-top:2px;">
+                  ${d.won}G-${d.lost}P${d.void ? `-${d.void}N` : ''} · Apostado: ${Number(d.staked_kelly || 0).toFixed(2)} u · Saldo día: ${Number(d.cum_kelly || initBk).toFixed(2)} u
+                </div>
+              </div>
+              <button type="button" class="qs-filter-clear" data-jump-hist-date="${qEsc(d.date)}">Ver picks →</button>
+            </div>
+            <div class="qs-day-detail-grid">
+              <div>
+                <div class="qs-day-sec-lbl">Por Deporte</div>
+                ${spHtml}
+              </div>
+              <div>
+                <div class="qs-day-sec-lbl">Por Mercado</div>
+                ${mkHtml}
+              </div>
+            </div>
+          `;
         }
 
         function renderCalendar(data) {
@@ -317,6 +501,7 @@
           if (!months.length) {
             sel.innerHTML = '<option value="">Sin datos</option>';
             grid.innerHTML = '<div class="qs-empty" style="grid-column:1/-1;">Aún no hay jornadas liquidadas para dibujar el calendario.</div>';
+            renderDayDetail(null, data);
             return;
           }
           if (!qsState.calMonth || !months.includes(qsState.calMonth)) {
@@ -336,10 +521,14 @@
 
           const byDate = {};
           const monthVals = [];
-          days.filter((d) => d.month_key === qsState.calMonth).forEach((d) => {
+          const monthDays = days.filter((d) => d.month_key === qsState.calMonth);
+          monthDays.forEach((d) => {
             byDate[d.date] = d;
             monthVals.push(Math.abs(pickPnl(d)));
           });
+          if (!qsState.selectedDate || !byDate[qsState.selectedDate]) {
+            qsState.selectedDate = monthDays.length ? monthDays[monthDays.length - 1].date : null;
+          }
           const maxAbs = Math.max(1.5, ...monthVals);
 
           let html = '';
@@ -358,7 +547,8 @@
                 ? `rgba(22, 199, 132, ${intensity.toFixed(2)})`
                 : (pv < 0 ? `rgba(239, 68, 68, ${intensity.toFixed(2)})` : 'var(--surface-2)');
               const fg = pv > 0 ? 'var(--green-text)' : (pv < 0 ? 'var(--red-text)' : 'var(--muted)');
-              html += `<div class="qs-cal-cell" style="background:${bg};" title="${iso}: ${qSigned(pv)} (${d.won}G-${d.lost}P)">`
+              const selCls = iso === qsState.selectedDate ? ' selected' : '';
+              html += `<div class="qs-cal-cell clickable${selCls}" data-cal-date="${iso}" style="background:${bg};" title="${iso}: ${qSigned(pv)} (${d.won}G-${d.lost}P)">`
                 + `<span class="qs-cal-day"><span>${day}</span><span>${d.settled}p</span></span>`
                 + `<span class="qs-cal-pnl" style="color:${fg};">${pv >= 0 ? '+' : ''}${pv.toFixed(1)}u</span>`
                 + `<span class="qs-cal-rec">${d.won}G-${d.lost}P</span>`
@@ -366,6 +556,7 @@
             }
           }
           grid.innerHTML = html;
+          renderDayDetail(qsState.selectedDate ? byDate[qsState.selectedDate] : null, data);
         }
 
         function renderDivergingBars(items, { isLeague = false, preserveOrder = false, featuredIndex = -1, colLabel = 'Categoría' } = {}) {
@@ -505,12 +696,27 @@
 
         function syncHistoryFilterOptions(data) {
           const hist = data.recent_settled || [];
+          const spSel = document.getElementById('qs-hist-sport');
           const mkSel = document.getElementById('qs-hist-market');
           const lgSel = document.getElementById('qs-hist-league');
+          const isGl = !!data.is_global;
+          if (spSel) {
+            const cur = spSel.value;
+            const sps = Array.from(new Map(hist.map((h) => [h.sport_code, h.sport_label || h.sport_code])).entries()).filter(([k]) => !!k);
+            spSel.style.display = (isGl || sps.length > 1) ? '' : 'none';
+            if (!isGl && sps.length <= 1) spSel.value = '';
+            spSel.innerHTML = '<option value="">Todos los deportes</option>' + sps.map(([k, lbl]) => `<option value="${qEsc(k)}"${k === cur ? ' selected' : ''}>${SPORT_ICONS[k] || ''} ${qEsc(lbl)}</option>`).join('');
+          }
           if (mkSel) {
             const cur = mkSel.value;
-            const mkts = Array.from(new Map(hist.map((h) => [h.market || h.market_label, h.market_label])).entries());
-            mkSel.innerHTML = '<option value="">Todos los mercados</option>' + mkts.map(([k, lbl]) => `<option value="${qEsc(k)}"${k === cur ? ' selected' : ''}>${qEsc(lbl)}</option>`).join('');
+            const mkMap = new Map();
+            hist.forEach((h) => {
+              const rawM = h.market || h.market_label;
+              const k = isGl && h.sport_code ? `${h.sport_code}::${rawM}` : rawM;
+              const lbl = isGl && h.sport_label ? `${h.sport_label} · ${h.market_label}` : h.market_label;
+              if (!mkMap.has(k)) mkMap.set(k, lbl);
+            });
+            mkSel.innerHTML = '<option value="">Todos los mercados</option>' + Array.from(mkMap.entries()).map(([k, lbl]) => `<option value="${qEsc(k)}"${k === cur ? ' selected' : ''}>${qEsc(lbl)}</option>`).join('');
           }
           if (lgSel) {
             const cur = lgSel.value;
@@ -524,8 +730,10 @@
           const host = document.getElementById('qs-history-host');
           const cntPill = document.getElementById('qs-hist-count-pill');
           if (!host) return;
+          const isGl = !!data.is_global;
           const hist = data.recent_settled || [];
           const q = (document.getElementById('qs-hist-search')?.value || '').trim().toLowerCase();
+          const fSp = document.getElementById('qs-hist-sport')?.value || '';
           const fMkt = document.getElementById('qs-hist-market')?.value || '';
           const fLg = document.getElementById('qs-hist-league')?.value || '';
           const fTier = document.getElementById('qs-hist-tier')?.value || '';
@@ -533,13 +741,15 @@
           const fDt = (document.getElementById('qs-hist-date')?.value || '').trim();
 
           const filtered = hist.filter((r) => {
-            if (fMkt && (r.market || r.market_label) !== fMkt) return false;
+            if (fSp && r.sport_code !== fSp) return false;
+            const rowMktKey = (isGl && r.sport_code) ? `${r.sport_code}::${r.market || r.market_label}` : (r.market || r.market_label);
+            if (fMkt && rowMktKey !== fMkt && (r.market || r.market_label) !== fMkt) return false;
             if (fLg && r.league_name !== fLg) return false;
             if (fTier && r.tier !== fTier) return false;
             if (fSt && r.status !== fSt) return false;
             if (fDt && !String(r.event_date || '').startsWith(fDt)) return false;
             if (q) {
-              const hay = `${r.match_label || ''} ${r.selection_label || ''} ${r.market_label || ''} ${r.league_name || ''}`.toLowerCase();
+              const hay = `${r.sport_label || ''} ${r.match_label || ''} ${r.selection_label || ''} ${r.market_label || ''} ${r.league_name || ''}`.toLowerCase();
               if (!hay.includes(q)) return false;
             }
             return true;
@@ -565,10 +775,11 @@
               ? `<span style="color:${Number(lm) > 0 ? 'var(--green-text)' : 'var(--red-text)'}; font-weight:700;">${Number(lm) > 0 ? '+' : ''}${Number(lm).toFixed(1)} pp</span>`
               : '<span style="color:var(--muted);">—</span>';
             const lgIco = renderLeagueBadge(rs.league_name);
+            const spTag = (isGl && rs.sport_label) ? `<span style="font-weight:700; color:var(--text-2);">${SPORT_ICONS[rs.sport_code] || ''} ${qEsc(rs.sport_label)} ·</span>` : '';
             return `<tr>
               <td class="left">${qEsc(rs.event_date)}</td>
               <td class="left">${tierBadge}</td>
-              <td class="left"><strong>${qEsc(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted); display:inline-flex; align-items:center; gap:4px; margin-top:2px;">${lgIco}<span>${qEsc(rs.league_name)}</span></div></td>
+              <td class="left"><strong>${qEsc(rs.match_label)}</strong><div style="font-size:0.7rem; color:var(--muted); display:inline-flex; align-items:center; gap:4px; margin-top:2px;">${spTag}${lgIco}<span>${qEsc(rs.league_name)}</span></div></td>
               <td class="left">${qEsc(rs.selection_label)}<div style="font-size:0.7rem; color:var(--muted);">${qEsc(rs.market_label)}</div></td>
               <td>${qEsc(rs.score)}</td>
               <td>@${Number(rs.market_odds || 0).toFixed(2)}</td>
@@ -582,12 +793,79 @@
           host.innerHTML = `<table class="qs-table"><thead><tr><th class="left">Fecha</th><th class="left">Tipo</th><th class="left">Partido(s)</th><th class="left">Selección</th><th>Marcador</th><th>Cuota</th><th>Stake</th><th>Mov. Línea</th><th>Estado</th><th>PnL</th></tr></thead><tbody>${rows}</tbody></table>`;
         }
 
+        function renderSportsCard(data) {
+          const card = document.getElementById('qs-sports-card');
+          const kpisHost = document.getElementById('qs-sports-kpis');
+          const barsHost = document.getElementById('qs-sports-bars');
+          const subEl = document.getElementById('qs-sports-sub');
+          if (!card) return;
+
+          const sports = data.by_sport || [];
+          const show = !!data.is_global && sports.length > 0;
+          card.style.display = show ? '' : 'none';
+          if (!show) return;
+
+          const initBk = Number(data.initial_bankroll || 100);
+          if (subEl) {
+            subEl.textContent = `Balance neto: ${qSigned(data.pnl_kelly)} (${qPct(data.roi_kelly, true)} sobre ${initBk.toFixed(0)} u)`;
+          }
+          if (kpisHost) {
+            kpisHost.innerHTML = sports.map((sp) => {
+              const pv = pickPnl(sp);
+              const cls = pv >= 0 ? 'pos' : 'neg';
+              const ico = SPORT_ICONS[sp.sport_code] || '';
+              const wrTxt = sp.win_rate != null ? `${(Number(sp.win_rate) * 100).toFixed(0)}%` : '—';
+              const roiSp = sp.roi_on_bankroll != null ? Number(sp.roi_on_bankroll) : (initBk > 0 ? pv / initBk : 0);
+              const pendTxt = sp.pending_picks ? ` · ${sp.pending_picks} pend. (${Number(sp.open_kelly || 0).toFixed(1)} u)` : '';
+              const jumpBtn = (hasScopes && PERF_SCOPES[sp.sport_code])
+                ? `<button type="button" class="qs-filter-clear" style="padding:3px 8px; font-size:0.68rem;" data-jump-scope="${qEsc(sp.sport_code)}">Ver solo ${qEsc(sp.label)}</button>`
+                : '';
+              return `
+                <div class="qs-sport-tile">
+                  <div class="qs-sport-tile-head">
+                    <span>${ico} ${qEsc(sp.label)}</span>
+                    ${jumpBtn}
+                  </div>
+                  <div class="qs-sport-tile-pnl ${cls}">
+                    ${qSigned(pv)} <span style="font-size:0.78rem; font-weight:700; opacity:0.88;">(${qPct(roiSp, true, 2)})</span>
+                  </div>
+                  <div class="qs-sport-tile-meta">
+                    <span>${sp.won || 0}G-${sp.lost || 0}P${sp.void ? `-${sp.void}N` : ''}</span>
+                    <span>Acierto ${wrTxt}</span>
+                    <span>Yield ${qPct(sp.yield_kelly, true)}</span>
+                    <span>Vol. ${Number(sp.staked_kelly || 0).toFixed(1)} u${pendTxt}</span>
+                  </div>
+                </div>
+              `;
+            }).join('');
+          }
+          if (barsHost) {
+            barsHost.innerHTML = renderDivergingBars(sports, { preserveOrder: true, colLabel: 'Deporte' });
+          }
+        }
+
+        function setScope(newScope) {
+          if (!hasScopes || !PERF_SCOPES[newScope]) return;
+          qsState.scope = newScope;
+          qsState.period = 'all';
+          qsState.calMonth = null;
+          qsState.selectedDate = null;
+          try { if (window.localStorage) window.localStorage.setItem(SCOPE_STORAGE_KEY, newScope); } catch (_e) {}
+          const spSel = document.getElementById('qs-hist-sport');
+          if (spSel) spSel.value = '';
+          const mkSel = document.getElementById('qs-hist-market');
+          if (mkSel) mkSel.value = '';
+          renderAll();
+        }
+
         function renderAll() {
+          updateScopeBar();
+          updatePeriodPills();
           const data = getPeriodData();
           if (!data) return;
-          updatePeriodPills();
           renderHero(data);
           renderMainChart(data);
+          renderSportsCard(data);
           renderCalendar(data);
 
           const tiersBars = document.getElementById('qs-tiers-bars');
@@ -615,6 +893,52 @@
           renderHistory(data);
         }
 
+        const scopeBar = document.getElementById('perf-scope-bar');
+        if (scopeBar) {
+          scopeBar.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-perf-scope]');
+            if (!btn) return;
+            setScope(btn.dataset.perfScope);
+          });
+        }
+
+        const sportsKpisEl = document.getElementById('qs-sports-kpis');
+        if (sportsKpisEl) {
+          sportsKpisEl.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-jump-scope]');
+            if (!btn) return;
+            setScope(btn.dataset.jumpScope);
+          });
+        }
+
+        const calGrid = document.getElementById('qs-cal-grid');
+        if (calGrid) {
+          calGrid.addEventListener('click', (e) => {
+            const cell = e.target.closest('[data-cal-date]');
+            if (!cell) return;
+            qsState.selectedDate = cell.dataset.calDate;
+            renderCalendar(getPeriodData());
+          });
+        }
+
+        const dayDetailEl = document.getElementById('qs-day-detail');
+        if (dayDetailEl) {
+          dayDetailEl.addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-jump-hist-date]');
+            if (!btn) return;
+            const dt = btn.dataset.jumpHistDate;
+            const dtInput = document.getElementById('qs-hist-date');
+            if (dtInput) dtInput.value = dt || '';
+            ['qs-hist-search', 'qs-hist-sport', 'qs-hist-market', 'qs-hist-league', 'qs-hist-tier', 'qs-hist-status'].forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) el.value = '';
+            });
+            const histBtn = document.querySelector('#perf-subnav [data-perf-tab="history"]');
+            if (histBtn) histBtn.click();
+            renderHistory(getPeriodData());
+          });
+        }
+
         const periodBar = document.getElementById('perf-period-bar');
         if (periodBar) {
           periodBar.addEventListener('click', (e) => {
@@ -622,6 +946,7 @@
             if (!btn) return;
             qsState.period = btn.dataset.perfPeriod;
             qsState.calMonth = null;
+            qsState.selectedDate = null;
             renderAll();
           });
         }
@@ -652,18 +977,19 @@
         if (calSel) {
           calSel.addEventListener('change', () => {
             qsState.calMonth = calSel.value;
+            qsState.selectedDate = null;
             renderCalendar(getPeriodData());
           });
         }
 
-        ['qs-hist-search', 'qs-hist-market', 'qs-hist-league', 'qs-hist-tier', 'qs-hist-status', 'qs-hist-date'].forEach((id) => {
+        ['qs-hist-search', 'qs-hist-sport', 'qs-hist-market', 'qs-hist-league', 'qs-hist-tier', 'qs-hist-status', 'qs-hist-date'].forEach((id) => {
           const el = document.getElementById(id);
           if (el) el.addEventListener(el.tagName === 'INPUT' ? 'input' : 'change', () => renderHistory(getPeriodData()));
         });
         const clrBtn = document.getElementById('qs-hist-clear');
         if (clrBtn) {
           clrBtn.addEventListener('click', () => {
-            ['qs-hist-search', 'qs-hist-market', 'qs-hist-league', 'qs-hist-tier', 'qs-hist-status', 'qs-hist-date'].forEach((id) => {
+            ['qs-hist-search', 'qs-hist-sport', 'qs-hist-market', 'qs-hist-league', 'qs-hist-tier', 'qs-hist-status', 'qs-hist-date'].forEach((id) => {
               const el = document.getElementById(id);
               if (el) el.value = '';
             });
@@ -673,7 +999,9 @@
 
         window.renderPerfPeriod = function (pk) {
           qsState.period = pk || 'all';
+          qsState.selectedDate = null;
           renderAll();
         };
+        window.renderPerfScope = setScope;
         renderAll();
       })();

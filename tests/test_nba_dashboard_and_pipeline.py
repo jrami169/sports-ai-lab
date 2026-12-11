@@ -17,6 +17,7 @@ from src.core.db.models import (
     EventStat,
     League,
     ModelRun,
+    PaperCombo,
     PaperPick,
     Participant,
     Prediction,
@@ -343,4 +344,256 @@ def test_nba_dashboard_archived_fallback_and_unpredicted_games(tmp_path: Path):
     assert "Houston Rockets" in html
     assert "Cleveland Cavaliers" in html
     assert "Sin proyección previa" in html
+
+
+def test_global_perf_scope_100u_and_daily_attribution(tmp_path):
+    """Global (100 u) combina Fútbol + NBA con desglose diario por deporte y mercado sin aislar mal los reportes individuales."""
+    session = _make_memory_session()
+    now_utc = datetime.now(timezone.utc)
+    d1 = now_utc.date() - timedelta(days=2)
+    d2 = now_utc.date() - timedelta(days=1)
+
+    sp_fb = Sport(code="football", name="Fútbol")
+    sp_nba = Sport(code="nba", name="NBA")
+    session.add_all([sp_fb, sp_nba])
+    session.flush()
+
+    lg_fb = League(sport_id=sp_fb.id, code="epl", name="Premier League", country="England")
+    lg_nba = League(sport_id=sp_nba.id, code="nba", name="NBA", country="USA")
+    session.add_all([lg_fb, lg_nba])
+    session.flush()
+
+    fb_h = Participant(sport_id=sp_fb.id, canonical_name="Arsenal")
+    fb_a = Participant(sport_id=sp_fb.id, canonical_name="Chelsea")
+    nba_h = Participant(sport_id=sp_nba.id, canonical_name="Boston Celtics")
+    nba_a = Participant(sport_id=sp_nba.id, canonical_name="Miami Heat")
+    session.add_all([fb_h, fb_a, nba_h, nba_a])
+    session.flush()
+
+    run_fb = ModelRun(
+        sport_id=sp_fb.id,
+        model_name="ensemble_dc_xgb",
+        model_version="v_test_fb",
+        run_type="production",
+        train_window_desc="2024-2026",
+    )
+    run_nba = ModelRun(
+        sport_id=sp_nba.id,
+        model_name="ensemble_nba_v3_players",
+        model_version="v_test_nba",
+        run_type="production",
+        train_window_desc="2022-2026",
+    )
+    session.add_all([run_fb, run_nba])
+    session.flush()
+
+    ev_fb1 = Event(
+        sport_id=sp_fb.id,
+        league_id=lg_fb.id,
+        season="2026-27",
+        event_date=d1,
+        event_datetime_utc=datetime.combine(d1, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=15),
+        home_id=fb_h.id,
+        away_id=fb_a.id,
+        status="finished",
+        home_score=2,
+        away_score=1,
+    )
+    ev_nba1 = Event(
+        sport_id=sp_nba.id,
+        league_id=lg_nba.id,
+        season="2026-27",
+        event_date=d1,
+        event_datetime_utc=datetime.combine(d1, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=23),
+        home_id=nba_h.id,
+        away_id=nba_a.id,
+        status="finished",
+        home_score=115,
+        away_score=104,
+    )
+    ev_nba2 = Event(
+        sport_id=sp_nba.id,
+        league_id=lg_nba.id,
+        season="2026-27",
+        event_date=d2,
+        event_datetime_utc=datetime.combine(d2, datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=23),
+        home_id=nba_h.id,
+        away_id=nba_a.id,
+        status="finished",
+        home_score=101,
+        away_score=108,
+    )
+    session.add_all([ev_fb1, ev_nba1, ev_nba2])
+    session.flush()
+
+    session.add_all([
+        PaperPick(
+            event_id=ev_fb1.id,
+            model_run_id=run_fb.id,
+            market="btts",
+            selection="yes",
+            selection_label="Ambos Anotan · Sí",
+            odds_key="btts_yes",
+            odds_source="oddspapi_pinnacle",
+            model_prob=0.62,
+            market_odds=1.80,
+            market_fair_prob=0.56,
+            edge=0.06,
+            ev=0.116,
+            stake_kelly=2.0,
+            stake_flat=1.0,
+            status="won",
+            pnl_kelly=1.60,
+            pnl_flat=0.80,
+            settled_at_utc=now_utc - timedelta(days=2),
+        ),
+        PaperPick(
+            event_id=ev_nba1.id,
+            model_run_id=run_nba.id,
+            market="total_points",
+            selection="over_215.5",
+            selection_label="Más de 215.5 pts",
+            odds_key="total_points_over_215.5",
+            odds_source="espn_draftkings",
+            model_prob=0.58,
+            market_odds=1.91,
+            market_fair_prob=0.52,
+            edge=0.06,
+            ev=0.1078,
+            stake_kelly=1.5,
+            stake_flat=1.0,
+            status="won",
+            pnl_kelly=1.37,
+            pnl_flat=0.91,
+            settled_at_utc=now_utc - timedelta(days=2),
+        ),
+        PaperPick(
+            event_id=ev_nba2.id,
+            model_run_id=run_nba.id,
+            market="winner",
+            selection="home",
+            selection_label="Boston Celtics ML",
+            odds_key="winner_home",
+            odds_source="espn_draftkings",
+            model_prob=0.64,
+            market_odds=1.70,
+            market_fair_prob=0.59,
+            edge=0.05,
+            ev=0.088,
+            stake_kelly=2.5,
+            stake_flat=1.0,
+            status="lost",
+            pnl_kelly=-2.50,
+            pnl_flat=-1.00,
+            settled_at_utc=now_utc - timedelta(days=1),
+        ),
+        # Ambos deportes comparten combo_type='parlay_2' sin colisionar en Global
+        PaperCombo(
+            sport_id=sp_fb.id,
+            model_run_id=run_fb.id,
+            combo_type="parlay_2",
+            combo_key="fb_combo_1",
+            event_date=d1,
+            label="Doble Fútbol",
+            legs_json=[{"league_name": "Premier League", "match": "A vs B", "selection_label": "1", "score": "2-0"}],
+            joint_prob=0.45,
+            combined_odds=2.60,
+            ev=0.17,
+            stake_kelly=1.0,
+            stake_flat=1.0,
+            status="won",
+            pnl_kelly=1.60,
+            pnl_flat=1.60,
+            settled_at_utc=now_utc - timedelta(days=2),
+        ),
+        PaperCombo(
+            sport_id=sp_nba.id,
+            model_run_id=run_nba.id,
+            combo_type="parlay_2",
+            combo_key="nba_combo_1",
+            event_date=d2,
+            label="Doble NBA",
+            legs_json=[{"league_name": "NBA", "match": "C vs D", "selection_label": "Over", "score": "110-108"}],
+            joint_prob=0.42,
+            combined_odds=2.70,
+            ev=0.134,
+            stake_kelly=1.0,
+            stake_flat=1.0,
+            status="lost",
+            pnl_kelly=-1.00,
+            pnl_flat=-1.00,
+            settled_at_utc=now_utc - timedelta(days=1),
+        ),
+    ])
+    session.commit()
+
+    from src.core.evals.picks import summarize_paper_trading
+
+    fb_sum = summarize_paper_trading(session, sport_code="football")
+    nba_sum = summarize_paper_trading(session, sport_code="nba")
+    gl_sum = summarize_paper_trading(session, sport_code="all")
+
+    assert fb_sum["is_global"] is False
+    assert nba_sum["is_global"] is False
+    assert fb_sum["pnl_kelly"] == 3.20
+    assert nba_sum["pnl_kelly"] == -2.13
+
+    assert gl_sum["is_global"] is True
+    assert gl_sum["sport_code"] == "all"
+    assert gl_sum["initial_bankroll"] == 100.0
+    assert gl_sum["pnl_kelly"] == 1.07
+    assert gl_sum["bankroll_kelly"] == 101.07
+    assert gl_sum["roi_kelly"] == 0.0107
+
+    # Atribución por deporte exacta dentro de Global (100 u)
+    by_sp = {x["sport_code"]: x for x in gl_sum["by_sport"]}
+    assert by_sp["football"]["pnl_kelly"] == 3.20
+    assert by_sp["nba"]["pnl_kelly"] == -2.13
+    assert round(sum(x["pnl_kelly"] for x in gl_sum["by_sport"]), 2) == gl_sum["pnl_kelly"]
+
+    # Sin colisión en mercados compartidos (parlay_2 de Fútbol vs NBA)
+    by_mkt = {x["key"]: x for x in gl_sum["by_market"]}
+    assert "football::parlay_2" in by_mkt and by_mkt["football::parlay_2"]["pnl_kelly"] == 1.60
+    assert "nba::parlay_2" in by_mkt and by_mkt["nba::parlay_2"]["pnl_kelly"] == -1.00
+    assert by_mkt["football::btts"]["pnl_kelly"] == 1.60
+    assert by_mkt["nba::total_points"]["pnl_kelly"] == 1.37
+    assert by_mkt["nba::winner"]["pnl_kelly"] == -2.50
+
+    # Atribución por jornada diaria (balance sobre 100% + deporte + mercado)
+    days_by_iso = {d["date"]: d for d in gl_sum["daily_series"]}
+    d1_row = days_by_iso[d1.isoformat()]
+    assert d1_row["pnl_kelly"] == 4.57
+    assert d1_row["roi_on_bankroll"] == 0.0457
+    d1_sp = {s["sport_code"]: s for s in d1_row["by_sport"]}
+    assert d1_sp["football"]["pnl_kelly"] == 3.20
+    assert d1_sp["nba"]["pnl_kelly"] == 1.37
+    d1_mk = {m["key"]: m for m in d1_row["by_market"]}
+    assert d1_mk["football::btts"]["pnl_kelly"] == 1.60
+    assert d1_mk["football::parlay_2"]["pnl_kelly"] == 1.60
+    assert d1_mk["nba::total_points"]["pnl_kelly"] == 1.37
+
+    d2_row = days_by_iso[d2.isoformat()]
+    assert d2_row["pnl_kelly"] == -3.50
+    assert d2_row["by_sport"][0]["sport_code"] == "nba"
+    assert d2_row["cum_kelly"] == 101.07
+
+    # Renderizar ambos dashboards HTML con selector Global + Fútbol + NBA e invariantes de tests
+    fb_out = tmp_path / "index.html"
+    nba_out = tmp_path / "nba.html"
+    render_dashboard_html(session, output_path=fb_out, sport_code="football", days_ahead=3, today=now_utc.date())
+    render_dashboard_html(session, output_path=nba_out, sport_code="nba", days_ahead=3, today=now_utc.date())
+
+    fb_html = fb_out.read_text(encoding="utf-8")
+    nba_html = nba_out.read_text(encoding="utf-8")
+    for html in (fb_html, nba_html):
+        assert 'id="perf-scope-bar"' in html
+        assert "Global (100 u)" in html
+        assert "PERF_SCOPES" in html
+        assert 'id="qs-sports-card"' in html
+        assert 'id="qs-day-detail"' in html
+        assert 'id="qs-hist-sport"' in html
+    assert "CLV" not in nba_html
+    assert "100.00 u" in nba_html or "100 u" in nba_html
+    for forbidden in ("Sin Top 3", "Stake Fijo", "Salud del Modelo", "Caída Máx."):
+        assert forbidden not in fb_html
 

@@ -6198,6 +6198,8 @@
       const SUGGESTED_PARLAYS = {{ suggested_parlays_json|safe }};
       const SUGGESTED_MATCH_SGPS = {{ suggested_match_sgps_json|safe }};
       const PERF_PERIODS = {{ perf_periods_json|safe }};
+      const PERF_SCOPES = {{ perf_scopes_json|default('{}')|safe }};
+      const DEFAULT_PERF_SCOPE = "{{ default_perf_scope|default('all') }}";
       const ESPN_LIVE_CONFIG = {{ espn_live_config_json|safe }};
       const LEAGUE_LOGOS = {{ league_logos_json|safe }};
 

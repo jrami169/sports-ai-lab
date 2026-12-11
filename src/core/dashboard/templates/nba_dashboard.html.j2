@@ -2127,6 +2127,8 @@
   <script>
     const COMBO_MATCHES = {{ combo_matches_json|safe }};
     const PERF_PERIODS = {{ perf_periods_json|safe }};
+    const PERF_SCOPES = {{ perf_scopes_json|default('{}')|safe }};
+    const DEFAULT_PERF_SCOPE = "{{ default_perf_scope|default('all') }}";
     const TODAY_STR = "{{ today_str }}";
 
     function escapeHtml(val) {

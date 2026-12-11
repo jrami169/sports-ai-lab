@@ -1,6 +1,26 @@
       {% set wr_all = (paper_summary.win_rate * 100)|round(1) if paper_summary.win_rate is not none else none %}
       {% set exp_wr_all = (paper_summary.expected_win_rate * 100)|round(1) if paper_summary.expected_win_rate is not none else none %}
       {% set months_list = paper_summary.available_months if paper_summary.available_months is defined else (available_months if available_months is defined else []) %}
+      {% set scopes_pills = perf_scope_pills if perf_scope_pills is defined else [] %}
+      {% set def_scope = default_perf_scope if default_perf_scope is defined else 'all' %}
+
+      {% if scopes_pills %}
+      <!-- SELECTOR DE ALCANCE: GLOBAL (100 u) vs DEPORTES POR SEPARADO -->
+      <div class="qs-scope-bar">
+        <div class="qs-period-pills" id="perf-scope-bar" role="group" aria-label="Seleccionar alcance de rendimiento">
+          {% for sp in scopes_pills %}
+          <button type="button" class="qs-scope-btn {% if sp.key == def_scope %}active{% endif %}" data-perf-scope="{{ sp.key }}" title="{{ sp.settled_picks }} resueltos, {{ sp.pending_picks }} pendientes">
+            <span class="qs-scope-ico">{% if sp.key == 'all' %}🌐{% elif sp.key == 'football' %}⚽{% elif sp.key == 'nba' %}🏀{% else %}🎾{% endif %}</span>
+            <span>{{ sp.label }}</span>
+            <span class="qs-period-pnl {% if sp.pnl_kelly > 0 %}pos{% elif sp.pnl_kelly < 0 %}neg{% endif %}" data-scope-pnl-key="{{ sp.key }}">
+              {{ "%+.2f"|format(sp.pnl_kelly|default(0.0)) }} u
+            </span>
+          </button>
+          {% endfor %}
+        </div>
+        <span class="qs-scope-note" id="qs-scope-note">Bankroll compartido 100 u (100 %) distribuido entre Fútbol y NBA</span>
+      </div>
+      {% endif %}
 
       <!-- BARRA SUPERIOR: PERIODOS + SEMÁFORO DE MUESTRA -->
       <div class="qs-top-bar">
@@ -115,13 +135,26 @@
         </div>
       </div>
 
+      <!-- APORTE POR DEPORTE (VISIBLE EN MODO GLOBAL 100 u) -->
+      <div class="qs-card" id="qs-sports-card" style="display:none; margin-bottom:14px;">
+        <div class="qs-card-head">
+          <span class="qs-title-row">
+            <span class="qs-card-title">Rendimiento por Deporte (sobre 100 u)</span>
+            <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el desglose por deporte" data-tip="Muestra cuánto ganó o perdió cada deporte sobre tu capital compartido de 100 u (100 %). La suma de todos los deportes coincide exactamente con el balance Global.">?</button>
+          </span>
+          <span class="qs-card-sub" id="qs-sports-sub">Distribución real del 100% entre deportes</span>
+        </div>
+        <div class="qs-sports-kpis" id="qs-sports-kpis"></div>
+        <div class="qs-div-list" id="qs-sports-bars"></div>
+      </div>
+
       <!-- NIVEL 2 (ESTÁTICO SIEMPRE VISIBLE): CALENDARIO + CLASIFICACIÓN DE PICKS -->
       <div class="qs-overview-grid">
         <div class="qs-card" id="qs-calendar-card">
           <div class="qs-cal-head">
             <span class="qs-title-row">
               <span class="qs-card-title">Calendario de Resultados</span>
-              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el calendario" data-tip="Resumen diario del mes: cada celda muestra el balance neto en unidades y los aciertos/fallos de esa jornada. Verde intenso = gran día; rojo = jornada negativa.">?</button>
+              <button type="button" class="qs-tip tip-right" aria-label="Cómo leer el calendario" data-tip="Haz clic en cualquier día con apuestas resueltas para ver cuánto ganaste o perdiste de tu 100% en esa jornada y el aporte exacto de cada deporte y mercado.">?</button>
             </span>
             <select class="qs-filter-select" id="qs-cal-month-select" aria-label="Mes del calendario"></select>
           </div>
@@ -129,6 +162,7 @@
             <span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span>
           </div>
           <div class="qs-cal-grid" id="qs-cal-grid"></div>
+          <div class="qs-day-detail" id="qs-day-detail" style="display:none;"></div>
         </div>
 
         <div class="qs-card">
@@ -258,6 +292,7 @@
           </div>
           <div class="qs-filter-bar" id="qs-hist-filters">
             <input type="search" class="qs-filter-input" id="qs-hist-search" placeholder="Buscar partido o selección..." aria-label="Buscar en historial" />
+            <select class="qs-filter-select" id="qs-hist-sport" aria-label="Filtrar por deporte" style="display:none;"><option value="">Todos los deportes</option></select>
             <select class="qs-filter-select" id="qs-hist-market" aria-label="Filtrar por mercado"><option value="">Todos los mercados</option></select>
             <select class="qs-filter-select" id="qs-hist-league" aria-label="Filtrar por liga"><option value="">Todas las ligas</option></select>
             <select class="qs-filter-select" id="qs-hist-tier" aria-label="Filtrar por tipo">

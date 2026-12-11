@@ -64,6 +64,14 @@ MARKET_LABELS: dict[str, str] = {
     "parlay_2": "Combinada (2 Part.)",
 }
 
+SPORT_LABELS: dict[str, str] = {
+    "football": "Fútbol",
+    "nba": "NBA",
+    "tennis": "Tenis",
+}
+_GLOBAL_SPORT_CODES = ("all", "global")
+_SPORT_DISPLAY_ORDER = ("football", "nba", "tennis")
+
 _MONTH_NAMES_ES = (
     "",
     "Enero",
@@ -2545,13 +2553,36 @@ def summarize_paper_trading(
     *,
     sport_code: str = "football",
 ) -> dict[str, Any]:
-    """Genera el resumen completo de Paper Trading (Simples + Combinadas), totalizado y por mes."""
-    cfg = get_staking_config(sport_code)
-    init_bk = cfg["initial_bankroll_units"]
+    """Genera el resumen completo de Paper Trading (Simples + Combinadas), totalizado y por mes.
 
-    sport = session.scalar(select(Sport).where(Sport.code == sport_code))
-    if sport is None:
-        return {"initial_bankroll": init_bk, "total_picks": 0, "available_months": [], "by_period": {}}
+    Cuando ``sport_code`` es ``"all"`` o ``"global"``, agrega todos los deportes activos sobre una
+    banca compartida de ``100.0 u`` (100 % distribuido entre los deportes) preservando las reglas de
+    ranking de cada deporte y atribuyendo resultados por deporte, mercado y jornada diaria.
+    """
+    is_global = sport_code in _GLOBAL_SPORT_CODES
+    norm_sport = "all" if is_global else sport_code
+    cfg = get_staking_config(None if is_global else sport_code)
+    init_bk = float(cfg["initial_bankroll_units"])
+
+    if is_global:
+        sports_rows = list(session.scalars(select(Sport)).all())
+        sport_map = {int(sp.id): str(sp.code) for sp in sports_rows}
+        sport_ids = list(sport_map.keys())
+    else:
+        sport = session.scalar(select(Sport).where(Sport.code == sport_code))
+        sport_map = {int(sport.id): str(sport.code)} if sport is not None else {}
+        sport_ids = list(sport_map.keys())
+
+    if not sport_ids:
+        return {
+            "sport_code": norm_sport,
+            "is_global": is_global,
+            "initial_bankroll": init_bk,
+            "total_picks": 0,
+            "available_months": [],
+            "by_sport": [],
+            "by_period": {},
+        }
 
     home_p = aliased(Participant)
     away_p = aliased(Participant)
@@ -2565,12 +2596,14 @@ def summarize_paper_trading(
             home_p.canonical_name.label("home_name"),
             away_p.canonical_name.label("away_name"),
             Event.event_datetime_utc,
+            Sport.code.label("sport_code"),
         )
         .join(Event, Event.id == PaperPick.event_id)
+        .join(Sport, Sport.id == Event.sport_id)
         .join(League, League.id == Event.league_id)
         .join(home_p, home_p.id == Event.home_id)
         .join(away_p, away_p.id == Event.away_id)
-        .where(Event.sport_id == sport.id, PaperPick.status != "void_leakage")
+        .where(Event.sport_id.in_(sport_ids), PaperPick.status != "void_leakage")
         .order_by(
             Event.event_date.asc(),
             Event.event_datetime_utc.asc(),
@@ -2579,25 +2612,33 @@ def summarize_paper_trading(
         )
     ).all()
 
-    pick_ranks = rank_event_picks([r[0] for r in rows], sport_code=sport_code)
+    if is_global:
+        pick_ranks: dict[int, int] = {}
+        picks_by_sport: dict[str, list[PaperPick]] = {}
+        for r in rows:
+            picks_by_sport.setdefault(str(r[8]), []).append(r[0])
+        for sp_c, sp_picks in picks_by_sport.items():
+            pick_ranks.update(rank_event_picks(sp_picks, sport_code=sp_c))
+    else:
+        pick_ranks = rank_event_picks([r[0] for r in rows], sport_code=sport_code)
 
-    combo_rows = list(
-        session.scalars(
-            select(PaperCombo)
-            .where(PaperCombo.sport_id == sport.id, PaperCombo.status != "void_leakage")
-            .order_by(
-                PaperCombo.event_date.asc(),
-                PaperCombo.settled_at_utc.asc(),
-                PaperCombo.id.asc(),
-            )
-        ).all()
-    )
+    combo_rows = session.execute(
+        select(PaperCombo, Sport.code.label("sport_code"))
+        .join(Sport, Sport.id == PaperCombo.sport_id)
+        .where(PaperCombo.sport_id.in_(sport_ids), PaperCombo.status != "void_leakage")
+        .order_by(
+            PaperCombo.event_date.asc(),
+            PaperCombo.settled_at_utc.asc(),
+            PaperCombo.id.asc(),
+        )
+    ).all()
 
     entries: list[dict[str, Any]] = []
     for r in rows:
         pk = r[0]
         ev_date = r[1]
         ev_dt = r[7]
+        sp_c = str(r[8])
         sort_dt = (
             ev_dt.replace(tzinfo=timezone.utc)
             if (ev_dt is not None and ev_dt.tzinfo is None)
@@ -2614,6 +2655,8 @@ def summarize_paper_trading(
         entries.append(
             {
                 "id": int(pk.id),
+                "sport_code": sp_c,
+                "sport_label": SPORT_LABELS.get(sp_c, sp_c.upper()),
                 "is_combo": False,
                 "tier": "principal" if is_prin else "secundario",
                 "event_date": ev_date,
@@ -2640,7 +2683,8 @@ def summarize_paper_trading(
             }
         )
 
-    for cb in combo_rows:
+    for cb, sp_c in combo_rows:
+        sp_c = str(sp_c)
         legs = cb.legs_json or []
         leg_leagues = {str(lg.get("league_name") or "") for lg in legs if lg.get("league_name")}
         cb_league = next(iter(leg_leagues)) if len(leg_leagues) == 1 else "Combinadas Multi-Liga"
@@ -2657,6 +2701,8 @@ def summarize_paper_trading(
         entries.append(
             {
                 "id": int(cb.id),
+                "sport_code": sp_c,
+                "sport_label": SPORT_LABELS.get(sp_c, sp_c.upper()),
                 "is_combo": True,
                 "tier": "combinada",
                 "event_date": cb.event_date,
@@ -2797,6 +2843,8 @@ def summarize_paper_trading(
                 {
                     "step": idx,
                     "date": e["event_date"].isoformat(),
+                    "sport_code": e["sport_code"],
+                    "sport_label": e["sport_label"],
                     "kelly": run_k,
                     "kelly_principal": run_kp,
                     "flat": run_f,
@@ -2804,11 +2852,15 @@ def summarize_paper_trading(
                     "drawdown_flat": dd_f,
                     "pnl_kelly": round(e["pnl_kelly"], 2),
                     "pnl_flat": round(e["pnl_flat"], 2),
-                    "label": f"{e['match_label']} · {e['selection_label']}",
+                    "label": (
+                        f"[{e['sport_label']}] {e['match_label']} · {e['selection_label']}"
+                        if is_global
+                        else f"{e['match_label']} · {e['selection_label']}"
+                    ),
                 }
             )
 
-        # Serie diaria (PnL por jornada + calendario heatmap)
+        # Serie diaria (PnL por jornada + desglose por deporte y mercado + calendario heatmap)
         daily_map: dict[str, dict[str, Any]] = {}
         for e in settled_entries:
             d_iso = e["event_date"].isoformat()
@@ -2825,6 +2877,8 @@ def summarize_paper_trading(
                     "pnl_flat": 0.0,
                     "staked_kelly": 0.0,
                     "staked_flat": 0.0,
+                    "_sports": {},
+                    "_markets": {},
                 },
             )
             d_st["settled"] += 1
@@ -2840,6 +2894,75 @@ def summarize_paper_trading(
             d_st["pnl_kelly"] += e["pnl_kelly"]
             d_st["pnl_flat"] += e["pnl_flat"]
 
+            sp_c = e["sport_code"]
+            sp_lbl = e["sport_label"]
+            d_sp = d_st["_sports"].setdefault(
+                sp_c,
+                {
+                    "sport_code": sp_c,
+                    "label": sp_lbl,
+                    "settled": 0,
+                    "won": 0,
+                    "lost": 0,
+                    "void": 0,
+                    "staked_kelly": 0.0,
+                    "pnl_kelly": 0.0,
+                    "staked_flat": 0.0,
+                    "pnl_flat": 0.0,
+                },
+            )
+            d_sp["settled"] += 1
+            if e["status"] == "won":
+                d_sp["won"] += 1
+            elif e["status"] == "lost":
+                d_sp["lost"] += 1
+            else:
+                d_sp["void"] += 1
+            if e["status"] in ("won", "lost"):
+                d_sp["staked_kelly"] += e["stake_kelly"]
+                d_sp["staked_flat"] += e["stake_flat"]
+            d_sp["pnl_kelly"] += e["pnl_kelly"]
+            d_sp["pnl_flat"] += e["pnl_flat"]
+
+            mkt_key = f"{sp_c}::{e['market']}" if is_global else e["market"]
+            mkt_lbl = f"{sp_lbl} · {e['market_label']}" if is_global else e["market_label"]
+            d_mk = d_st["_markets"].setdefault(
+                mkt_key,
+                {
+                    "key": mkt_key,
+                    "sport_code": sp_c,
+                    "sport_label": sp_lbl,
+                    "market": e["market"],
+                    "label": mkt_lbl,
+                    "settled": 0,
+                    "won": 0,
+                    "lost": 0,
+                    "void": 0,
+                    "staked_kelly": 0.0,
+                    "pnl_kelly": 0.0,
+                    "staked_flat": 0.0,
+                    "pnl_flat": 0.0,
+                },
+            )
+            d_mk["settled"] += 1
+            if e["status"] == "won":
+                d_mk["won"] += 1
+            elif e["status"] == "lost":
+                d_mk["lost"] += 1
+            else:
+                d_mk["void"] += 1
+            if e["status"] in ("won", "lost"):
+                d_mk["staked_kelly"] += e["stake_kelly"]
+                d_mk["staked_flat"] += e["stake_flat"]
+            d_mk["pnl_kelly"] += e["pnl_kelly"]
+            d_mk["pnl_flat"] += e["pnl_flat"]
+
+        def _sport_sort_rank(sc: str) -> tuple[int, str]:
+            try:
+                return (_SPORT_DISPLAY_ORDER.index(sc), sc)
+            except ValueError:
+                return (len(_SPORT_DISPLAY_ORDER), sc)
+
         daily_series: list[dict[str, Any]] = []
         d_cum_k = init_bk
         d_cum_f = init_bk
@@ -2847,10 +2970,39 @@ def summarize_paper_trading(
         d_peak_f = init_bk
         for d_iso in sorted(daily_map.keys()):
             ds = daily_map[d_iso]
+            raw_sports = ds.pop("_sports", {})
+            raw_markets = ds.pop("_markets", {})
             ds["pnl_kelly"] = round(ds["pnl_kelly"], 2)
             ds["pnl_flat"] = round(ds["pnl_flat"], 2)
             ds["staked_kelly"] = round(ds["staked_kelly"], 2)
             ds["staked_flat"] = round(ds["staked_flat"], 2)
+            ds["roi_on_bankroll"] = round(ds["pnl_kelly"] / init_bk, 4) if init_bk > 0 else 0.0
+            ds["yield_kelly"] = round(ds["pnl_kelly"] / ds["staked_kelly"], 4) if ds["staked_kelly"] > 0 else None
+
+            by_sp_day: list[dict[str, Any]] = []
+            for sc_k in sorted(raw_sports.keys(), key=_sport_sort_rank):
+                sb = raw_sports[sc_k]
+                sb["staked_kelly"] = round(sb["staked_kelly"], 2)
+                sb["pnl_kelly"] = round(sb["pnl_kelly"], 2)
+                sb["staked_flat"] = round(sb["staked_flat"], 2)
+                sb["pnl_flat"] = round(sb["pnl_flat"], 2)
+                sb["roi_on_bankroll"] = round(sb["pnl_kelly"] / init_bk, 4) if init_bk > 0 else 0.0
+                sb["yield_kelly"] = round(sb["pnl_kelly"] / sb["staked_kelly"], 4) if sb["staked_kelly"] > 0 else None
+                by_sp_day.append(sb)
+            ds["by_sport"] = by_sp_day
+
+            by_mk_day: list[dict[str, Any]] = []
+            for mb in raw_markets.values():
+                mb["staked_kelly"] = round(mb["staked_kelly"], 2)
+                mb["pnl_kelly"] = round(mb["pnl_kelly"], 2)
+                mb["staked_flat"] = round(mb["staked_flat"], 2)
+                mb["pnl_flat"] = round(mb["pnl_flat"], 2)
+                mb["roi_on_bankroll"] = round(mb["pnl_kelly"] / init_bk, 4) if init_bk > 0 else 0.0
+                mb["yield_kelly"] = round(mb["pnl_kelly"] / mb["staked_kelly"], 4) if mb["staked_kelly"] > 0 else None
+                by_mk_day.append(mb)
+            by_mk_day.sort(key=lambda x: (-x["pnl_kelly"], _sport_sort_rank(x["sport_code"]), x["key"]))
+            ds["by_market"] = by_mk_day
+
             d_cum_k = round(max(d_cum_k + ds["pnl_kelly"], 0.0), 2)
             d_cum_f = round(max(d_cum_f + ds["pnl_flat"], 0.0), 2)
             if d_cum_k > d_peak_k:
@@ -3013,12 +3165,50 @@ def summarize_paper_trading(
                 out_list.append(st)
             return out_list
 
-        by_market_list = sorted(
-            _group_settled(lambda e: e["market"], lambda k: MARKET_LABELS.get(k, k)),
-            key=lambda x: -x["pnl_kelly"],
-        )
-        for bm in by_market_list:
-            bm["market"] = bm["key"]
+        # Rendimiento desglosado por Deporte (incluyendo abiertos/pendientes + liquidados)
+        present_sports = sorted({e["sport_code"] for e in subset_entries}, key=_sport_sort_rank)
+        by_sport_list: list[dict[str, Any]] = []
+        for sp_c in present_sports:
+            sp_sub = [e for e in subset_entries if e["sport_code"] == sp_c]
+            sp_agg = _agg_subset(sp_sub, SPORT_LABELS.get(sp_c, sp_c.upper()))
+            sp_dec = [e for e in sp_sub if e["status"] in ("won", "lost")]
+            sp_agg["sport_code"] = sp_c
+            sp_agg["key"] = sp_c
+            sp_agg["total"] = sp_agg["settled_picks"]
+            sp_agg["expected_win_rate"] = (
+                round(sum(e["model_prob"] for e in sp_dec) / len(sp_dec), 4) if sp_dec else None
+            )
+            sp_agg["roi_on_bankroll"] = round(sp_agg["pnl_kelly"] / init_bk, 4) if init_bk > 0 else 0.0
+            by_sport_list.append(sp_agg)
+
+        if is_global:
+            def _mkt_key_global(e: dict[str, Any]) -> str:
+                return f"{e['sport_code']}::{e['market']}"
+
+            def _mkt_label_global(k: str) -> str:
+                sc_p, raw_m = k.split("::", 1)
+                return f"{SPORT_LABELS.get(sc_p, sc_p.upper())} · {MARKET_LABELS.get(raw_m, raw_m)}"
+
+            by_market_list = sorted(
+                _group_settled(_mkt_key_global, _mkt_label_global),
+                key=lambda x: -x["pnl_kelly"],
+            )
+            for bm in by_market_list:
+                sc_p, raw_m = bm["key"].split("::", 1)
+                bm["sport_code"] = sc_p
+                bm["sport_label"] = SPORT_LABELS.get(sc_p, sc_p.upper())
+                bm["market"] = raw_m
+                bm["roi_on_bankroll"] = round(bm["pnl_kelly"] / init_bk, 4) if init_bk > 0 else 0.0
+        else:
+            by_market_list = sorted(
+                _group_settled(lambda e: e["market"], lambda k: MARKET_LABELS.get(k, k)),
+                key=lambda x: -x["pnl_kelly"],
+            )
+            for bm in by_market_list:
+                bm["sport_code"] = sport_code
+                bm["sport_label"] = SPORT_LABELS.get(sport_code, sport_code.upper())
+                bm["market"] = bm["key"]
+                bm["roi_on_bankroll"] = round(bm["pnl_kelly"] / init_bk, 4) if init_bk > 0 else 0.0
 
         by_league_list = sorted(
             _group_settled(lambda e: e["league_name"], lambda k: k),
@@ -3076,14 +3266,28 @@ def summarize_paper_trading(
             ]
             col_fn = _odds_band
 
+        if is_global:
+            def _hm_row_key(e: dict[str, Any]) -> str:
+                return f"{e['sport_code']}::{e['market']}"
+
+            def _hm_row_label(mk: str) -> str:
+                sc_p, raw_m = mk.split("::", 1)
+                return f"{SPORT_LABELS.get(sc_p, sc_p.upper())} · {MARKET_LABELS.get(raw_m, raw_m)}"
+        else:
+            def _hm_row_key(e: dict[str, Any]) -> str:
+                return str(e["market"])
+
+            def _hm_row_label(mk: str) -> str:
+                return MARKET_LABELS.get(mk, mk)
+
         hm_row_keys = sorted(
-            {e["market"] for e in single_settled},
-            key=lambda mk: -sum(e["pnl_kelly"] for e in single_settled if e["market"] == mk),
+            {_hm_row_key(e) for e in single_settled},
+            key=lambda mk: -sum(e["pnl_kelly"] for e in single_settled if _hm_row_key(e) == mk),
         )
-        hm_rows = [{"key": mk, "label": MARKET_LABELS.get(mk, mk)} for mk in hm_row_keys]
+        hm_rows = [{"key": mk, "label": _hm_row_label(mk)} for mk in hm_row_keys]
         hm_cells: dict[str, dict[str, Any]] = {}
         for e in single_settled:
-            ck = f"{e['market']}||{col_fn(e)}"
+            ck = f"{_hm_row_key(e)}||{col_fn(e)}"
             cell = hm_cells.setdefault(
                 ck,
                 {
@@ -3136,8 +3340,11 @@ def summarize_paper_trading(
             "cells": hm_cells,
         }
 
+        recent_limit = 250 if is_global else 150
         recent_settled = [
             {
+                "sport_code": e["sport_code"],
+                "sport_label": e["sport_label"],
                 "event_date": e["event_date"].isoformat(),
                 "month_key": e["month_key"],
                 "league_name": e["league_name"],
@@ -3159,10 +3366,12 @@ def summarize_paper_trading(
                 "clv_pct": e["clv_pct"],
                 "line_move_pp": e.get("line_move_pp"),
             }
-            for e in reversed(settled_entries[-150:])
+            for e in reversed(settled_entries[-recent_limit:])
         ]
 
         return {
+            "sport_code": norm_sport,
+            "is_global": is_global,
             "period_key": period_key,
             "period_label": period_label,
             "config": cfg,
@@ -3206,6 +3415,7 @@ def summarize_paper_trading(
             "daily_series": daily_series,
             "calibration_bins": calibration_bins,
             "heatmap_matrix": heatmap_matrix,
+            "by_sport": by_sport_list,
             "by_tier": by_tier,
             "by_market": by_market_list,
             "by_league": by_league_list,
@@ -3244,6 +3454,78 @@ def summarize_paper_trading(
         "available_months": available_months,
         "by_period": by_period,
     }
+
+
+def _serialize_scope_periods(summary: dict[str, Any]) -> dict[str, Any]:
+    """Serializa ``by_period`` (y fallback ``all``) eliminando objetos de configuración no JSON."""
+    out: dict[str, Any] = {}
+    for p_key, p_data in (summary.get("by_period") or {}).items():
+        out[p_key] = {k: v for k, v in p_data.items() if k != "config"}
+    if "all" not in out:
+        out["all"] = {
+            k: v
+            for k, v in summary.items()
+            if k not in ("config", "by_period", "available_months")
+        }
+    return {
+        "sport_code": summary.get("sport_code", "football"),
+        "is_global": bool(summary.get("is_global", False)),
+        "initial_bankroll": float(summary.get("initial_bankroll", 100.0)),
+        "available_months": summary.get("available_months") or [],
+        "periods": out,
+    }
+
+
+def build_perf_scopes_payload(
+    session: Session,
+    *,
+    primary_summary: dict[str, Any] | None = None,
+    primary_sport_code: str = "football",
+    include_scopes: tuple[str, ...] = ("all", "football", "nba"),
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Construye los datos del Estudio de Rendimiento por alcance (Global 100 u + deportes).
+
+    Reutiliza ``primary_summary`` cuando coincide con ``primary_sport_code`` para evitar consultas
+    duplicadas. Devuelve ``(scopes_dict, scope_pills_meta)``.
+    """
+    existing_sports = {str(c) for c in session.scalars(select(Sport.code)).all()}
+    scopes: dict[str, Any] = {}
+    pills: list[dict[str, Any]] = []
+
+    for sc in include_scopes:
+        norm_sc = "all" if sc in _GLOBAL_SPORT_CODES else sc
+        if primary_summary is not None and norm_sc == primary_sport_code:
+            summary = primary_summary
+        else:
+            summary = summarize_paper_trading(session, sport_code=norm_sc)
+
+        serialized = _serialize_scope_periods(summary)
+        scopes[norm_sc] = serialized
+
+        # Incluimos la píldora si es Global, si es el deporte de la página o si el deporte existe en DB
+        if norm_sc == "all" or norm_sc == primary_sport_code or norm_sc in existing_sports:
+            all_p = (serialized.get("periods") or {}).get("all") or {}
+            init_bk = float(serialized.get("initial_bankroll") or 100.0)
+            pnl_k = float(all_p.get("pnl_kelly") or 0.0)
+            roi_k = float(all_p.get("roi_kelly") if all_p.get("roi_kelly") is not None else (pnl_k / init_bk if init_bk > 0 else 0.0))
+            if norm_sc == "all":
+                label = f"Global ({int(init_bk)} u)"
+            else:
+                label = SPORT_LABELS.get(norm_sc, norm_sc.upper())
+            pills.append(
+                {
+                    "key": norm_sc,
+                    "label": label,
+                    "is_global": norm_sc == "all",
+                    "initial_bankroll": init_bk,
+                    "pnl_kelly": round(pnl_k, 2),
+                    "roi_kelly": roi_k,
+                    "settled_picks": int(all_p.get("settled_picks") or 0),
+                    "pending_picks": int(all_p.get("pending_picks") or 0),
+                }
+            )
+
+    return scopes, pills
 
 
 def prune_redundant_pending_picks(

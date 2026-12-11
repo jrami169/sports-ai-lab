@@ -33,6 +33,7 @@ from src.core.db.models import (
 from src.core.evals.picks import (
     MARKET_LABELS,
     ODDS_SOURCE_PRIORITY,
+    build_perf_scopes_payload,
     build_suggested_parlays,
     classify_confidence_label,
     format_stake_units,
@@ -474,6 +475,12 @@ def collect_nba_dashboard_data(
 
     sport = session.scalar(select(Sport).where(Sport.code == "nba"))
     paper_summary = summarize_paper_trading(session, sport_code="nba")
+    perf_scopes_payload, perf_scope_pills = build_perf_scopes_payload(
+        session,
+        primary_summary=paper_summary,
+        primary_sport_code="nba",
+    )
+    perf_scopes_json = json.dumps(perf_scopes_payload, ensure_ascii=False).replace("</", "<\\/")
     staking_cfg = get_staking_config("nba")
 
     if sport is None:
@@ -496,6 +503,9 @@ def collect_nba_dashboard_data(
             "paper_summary": paper_summary,
             "svg_curve": {"has_data": False},
             "perf_periods_json": "{}",
+            "perf_scopes_json": perf_scopes_json,
+            "perf_scope_pills": perf_scope_pills,
+            "default_perf_scope": "all",
             "kpis": {"upcoming_matches": 0, "today_matches": 0, "briefs_ok": 0, "rag_docs": 0, "llm_calls_ok": 0, "llm_calls_total": 0, "llm_tokens_total": 0},
         }
 
@@ -1039,6 +1049,9 @@ def collect_nba_dashboard_data(
         "paper_summary": paper_summary,
         "svg_curve": svg_curve,
         "perf_periods_json": json.dumps(perf_periods_payload, ensure_ascii=False).replace("</", "<\\/"),
+        "perf_scopes_json": perf_scopes_json,
+        "perf_scope_pills": perf_scope_pills,
+        "default_perf_scope": "all",
         "available_months": paper_summary.get("available_months") or [],
         "kpis": {
             "upcoming_matches": len(matches),

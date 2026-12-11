@@ -37,6 +37,7 @@ from src.core.db.models import (
 )
 from src.core.evals.picks import (
     MARKET_LABELS,
+    build_perf_scopes_payload,
     build_suggested_parlays,
     classify_confidence_label,
     format_stake_units,
@@ -361,8 +362,9 @@ def collect_dashboard_data(
     now_utc = datetime.now(timezone.utc)
     bogota_tz = timezone(timedelta(hours=-5))
     ref_today = today or now_utc.astimezone(bogota_tz).date()
-    odds_cfg = get_sports_config().get("odds", {})
-    sport_cfg = get_sports_config().get("sports", {}).get(sport_code, {})
+    cfg = get_sports_config()
+    odds_cfg = cfg.get("odds", {})
+    sport_cfg = cfg.get("sports", {}).get(sport_code, {})
     espn_slug_by_code = {
         str(lg_cfg.get("code", "")): str(lg_cfg.get("espn_slug", ""))
         for lg_cfg in sport_cfg.get("leagues", [])
@@ -374,18 +376,24 @@ def collect_dashboard_data(
         if lg_cfg.get("code")
     }
     league_logos_by_name: dict[str, dict[str, Any]] = {}
-    for lg_cfg in sport_cfg.get("leagues", []):
-        l_name = str(lg_cfg.get("name", "")).strip()
-        if not l_name:
+    all_sports_cfgs = list((cfg.get("sports") or {}).values())
+    if sport_cfg and sport_cfg not in all_sports_cfgs:
+        all_sports_cfgs.append(sport_cfg)
+    for sp_c_cfg in all_sports_cfgs:
+        if not isinstance(sp_c_cfg, dict):
             continue
-        l_code = str(lg_cfg.get("code", ""))
-        l_country = str(lg_cfg.get("country", ""))
-        league_logos_by_name[l_name] = {
-            "logo": _safe_logo_url(lg_cfg, "logo_url"),
-            "logo_dark": _safe_logo_url(lg_cfg, "logo_dark_url") or _safe_logo_url(lg_cfg, "logo_url"),
-            "badge": _league_badge_code(l_code, l_country, l_name),
-            "hue": _name_hue(l_name),
-        }
+        for lg_cfg in sp_c_cfg.get("leagues", []):
+            l_name = str(lg_cfg.get("name", "")).strip()
+            if not l_name or l_name in league_logos_by_name:
+                continue
+            l_code = str(lg_cfg.get("code", ""))
+            l_country = str(lg_cfg.get("country", ""))
+            league_logos_by_name[l_name] = {
+                "logo": _safe_logo_url(lg_cfg, "logo_url"),
+                "logo_dark": _safe_logo_url(lg_cfg, "logo_dark_url") or _safe_logo_url(lg_cfg, "logo_url"),
+                "badge": _league_badge_code(l_code, l_country, l_name),
+                "hue": _name_hue(l_name),
+            }
     staking_cfg = get_staking_config()
     min_ev = float(odds_cfg.get("value_min_ev", 0.03))
     min_edge = float(odds_cfg.get("value_min_edge", 0.02))
@@ -1509,6 +1517,12 @@ def collect_dashboard_data(
             "svg_curve": svg_curve,
         }
     perf_periods_json = json.dumps(perf_periods_payload, ensure_ascii=False).replace("</", "<\\/")
+    perf_scopes_payload, perf_scope_pills = build_perf_scopes_payload(
+        session,
+        primary_summary=paper_summary,
+        primary_sport_code=sport_code,
+    )
+    perf_scopes_json = json.dumps(perf_scopes_payload, ensure_ascii=False).replace("</", "<\\/")
 
     # === Tab 2: Auditoría de Modelos ===
     leagues_by_id = {
@@ -1860,6 +1874,9 @@ def collect_dashboard_data(
         "paper_summary": paper_summary,
         "svg_curve": svg_curve,
         "perf_periods_json": perf_periods_json,
+        "perf_scopes_json": perf_scopes_json,
+        "perf_scope_pills": perf_scope_pills,
+        "default_perf_scope": "all",
         "active_picks": all_active_picks,
         "today_active_picks": today_active_picks,
         "active_picks_by_day": active_picks_by_day,
